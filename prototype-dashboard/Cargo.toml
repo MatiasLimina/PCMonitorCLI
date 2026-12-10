@@ -1,0 +1,11 @@
+# PROTOTIPO DESCARTABLE — ticket #8 (Comportamiento del dashboard en vivo)
+# Este crate vive solo en la rama prototype/dashboard-en-vivo y no va a main.
+
+[package]
+name = "prototype-dashboard"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ratatui = "0.29"
+crossterm = "0.28"
