@@ -13,13 +13,13 @@ Una magnitud concreta que mide un Componente, como "Temperatura Core 1" o "Venti
 _Avoid_: Métrica, canal
 
 **Tipo de sensor**:
-La clase de magnitud que mide un Sensor: temperatura, consumo (W), ventilador (RPM), carga (%), reloj (MHz) o voltaje.
+La clase de magnitud que mide un Sensor, que además fija su unidad: temperatura (°C), consumo (W), ventilador (RPM), control de ventilador (%), carga (%), reloj (MHz), voltaje (V), corriente (A), datos (GB), throughput (MB/s), tiempo (h), timing o nivel (%). Lo que no encaja en ninguno es "Otro" y no tiene unidad.
 _Avoid_: Categoría, unidad
 
 ## Datos
 
 **Lectura**:
-El valor de un Sensor en un instante dado.
+El valor de un Sensor en un instante dado. Un Sensor detectado puede no tener Lectura.
 _Avoid_: Muestra, sample, dato
 
 **Mín / Máx**:
@@ -29,3 +29,11 @@ _Avoid_: Pico, récord
 **Fuente de sensores**:
 Lo que obtiene las Lecturas del sistema operativo y el hardware; es la pieza intercambiable entre estrategias de captura.
 _Avoid_: Backend, proveedor, driver
+
+**Instantánea**:
+Todo lo que la Fuente de sensores entrega cuando se le pide: el árbol de Componentes con sus Sensores, sus Lecturas y las Limitaciones vigentes, en un mismo instante. Si un Sensor no está en la Instantánea, no existe en ese momento.
+_Avoid_: Snapshot, foto, captura
+
+**Limitación**:
+Una causa que impide a la Fuente de sensores leer todos los Sensores, como correr sin permisos de administrador. Se informa junto con las Lecturas para que el usuario sepa por qué faltan datos.
+_Avoid_: Aviso, advertencia, error
