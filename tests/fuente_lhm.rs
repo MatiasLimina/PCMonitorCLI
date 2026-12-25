@@ -569,7 +569,8 @@ fn ante_el_error_fatal_la_app_deja_la_terminal_como_estaba_y_sale_con_error() {
 
     // Con una consola propia que no se ve, para no tocar la de quien corre los tests.
     let salida = Command::new(app)
-        .arg("real")
+        // Sin la opción, le pediría permisos de administrador a quien corre los tests.
+        .args(["real", "--no-elevate"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .unwrap();
@@ -585,6 +586,16 @@ fn ante_el_error_fatal_la_app_deja_la_terminal_como_estaba_y_sale_con_error() {
     let al_salir = pantalla.rsplit("\x1b[?1049l").next().unwrap();
     assert!(al_salir.len() < 20, "sigue dibujando: {al_salir:?}");
     assert!(pantalla.rfind("\x1b[?25h") > pantalla.rfind("\x1b[?25l"));
+}
+
+/// Con ellas, un programa sin permisos puede hacer que .NET cargue una DLL suya.
+#[test]
+fn el_auxiliar_no_hereda_las_variables_de_entorno() {
+    let instalacion = Instalacion::con_guion(&[&respuesta_con(1)]);
+    pedir(&mut instalacion.fuente()).unwrap();
+
+    let entorno = fs::read_to_string(instalacion.auxiliar().with_file_name("entorno.txt"));
+    assert_eq!(entorno.unwrap(), r#"["SystemRoot"]"#);
 }
 
 #[test]

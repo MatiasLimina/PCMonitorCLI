@@ -32,7 +32,15 @@ cargo run -- real
 
 Con `--release` es igual, pero en `target/release/auxiliar` y sin el argumento `real`.
 
-La temperatura del CPU, los ventiladores y los voltajes de la placa se leen solo desde una terminal de administrador y con el driver [PawnIO](https://pawnio.eu) instalado. Si falta algo de eso, un banner lo avisa. Se revisa una sola vez, al abrir la app.
+La temperatura del CPU, los ventiladores y los voltajes de la placa se leen solo como administrador y con el driver [PawnIO](https://pawnio.eu) instalado. Si falta algo de eso, un banner lo avisa. Se revisa una sola vez, al abrir la app.
+
+Si no es administrador, la app le pide el permiso a Windows y se abre en una ventana nueva. Si lo rechazás, corre en la misma terminal con lo que pueda leer. Con `--no-elevate` no lo pide:
+
+```powershell
+cargo run -- real --no-elevate
+```
+
+Con los datos falsos nunca lo pide.
 
 Los tests no usan el auxiliar real, sino uno de mentira (`examples/auxiliar_de_mentira.rs`), que `cargo test` compila solo. Con `cargo test --test fuente_lhm` no se compila: antes hace falta `cargo build --examples`.
 

@@ -1,24 +1,49 @@
 use std::error::Error;
 use std::process::ExitCode;
 use std::time::Instant;
+use std::{io, panic};
 
 use pcmonitor::dashboard::{Dashboard, Orden};
+use pcmonitor::elevacion::{self, Argumentos};
 use pcmonitor::fuente_lhm::FuenteLhm;
+use pcmonitor::sistema;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
 fn main() -> ExitCode {
-    match correr() {
-        Ok(()) => ExitCode::SUCCESS,
+    let argumentos = Argumentos::new(std::env::args_os().skip(1));
+    // Si el usuario lo rechaza o Windows no puede, la app corre acá mismo y un banner
+    // avisa que faltan permisos.
+    if lee_esta_pc(&argumentos)
+        && argumentos.hay_que_pedir_permiso(sistema::es_admin())
+        && elevacion::abrir_copia_elevada(&argumentos).is_ok()
+    {
+        println!("pcmonitor se abrió como administrador en otra ventana.");
+        return ExitCode::SUCCESS;
+    }
+
+    // Un panic ya mostró su mensaje al llegar acá.
+    let termino_bien = panic::catch_unwind(|| match correr(&argumentos) {
+        Ok(()) => true,
         Err(error) => {
             eprintln!("pcmonitor: {error}");
-            ExitCode::FAILURE
+            false
         }
+    })
+    .unwrap_or(false);
+    if termino_bien {
+        return ExitCode::SUCCESS;
     }
+    if argumentos.es_la_copia_elevada() {
+        // Su ventana se cierra con la app y se llevaría el mensaje.
+        eprintln!("\nApretá Enter para cerrar.");
+        let _ = io::stdin().read_line(&mut String::new());
+    }
+    ExitCode::FAILURE
 }
 
-fn correr() -> Result<(), Box<dyn Error>> {
-    let mut dashboard = abrir_dashboard()?;
+fn correr(argumentos: &Argumentos) -> Result<(), Box<dyn Error>> {
+    let mut dashboard = abrir_dashboard(argumentos)?;
     // Restaura la terminal al volver, también con un error o un panic.
     ratatui::run(|terminal| mostrar(terminal, &mut dashboard))
 }
@@ -39,15 +64,15 @@ fn mostrar(
     }
 }
 
-/// En desarrollo, el primer argumento elige el escenario falso, o `real` para
-/// leer esta PC.
+/// En desarrollo, el primer argumento que no es una opción elige el escenario falso,
+/// o `real` para leer esta PC.
 #[cfg(debug_assertions)]
-fn abrir_dashboard() -> Result<Dashboard, Box<dyn Error>> {
+fn abrir_dashboard(argumentos: &Argumentos) -> Result<Dashboard, Box<dyn Error>> {
     use pcmonitor::fuente_falsa::{Escenario, FuenteFalsa};
 
-    let escenario = match std::env::args().nth(1).as_deref() {
-        Some("real") => return abrir_dashboard_real(),
-        Some(nombre) => Escenario::con_nombre(nombre)?,
+    let escenario = match argumentos.escenario() {
+        Some(_) if lee_esta_pc(argumentos) => return abrir_dashboard_real(),
+        Some(nombre) => Escenario::con_nombre(&nombre.to_string_lossy())?,
         None => Escenario::Normal,
     };
     Ok(Dashboard::new(
@@ -56,8 +81,19 @@ fn abrir_dashboard() -> Result<Dashboard, Box<dyn Error>> {
     ))
 }
 
+/// Los datos falsos no necesitan permisos.
+#[cfg(debug_assertions)]
+fn lee_esta_pc(argumentos: &Argumentos) -> bool {
+    argumentos.escenario().is_some_and(|e| e == "real")
+}
+
 #[cfg(not(debug_assertions))]
-fn abrir_dashboard() -> Result<Dashboard, Box<dyn Error>> {
+fn lee_esta_pc(_: &Argumentos) -> bool {
+    true
+}
+
+#[cfg(not(debug_assertions))]
+fn abrir_dashboard(_: &Argumentos) -> Result<Dashboard, Box<dyn Error>> {
     abrir_dashboard_real()
 }
 

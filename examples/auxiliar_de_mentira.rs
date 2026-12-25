@@ -2,7 +2,8 @@
 //! para que `cargo test` lo compile y `cargo build` no.
 //!
 //! Por cada pedido responde la línea que sigue de `guion.txt`, que está junto al
-//! ejecutable. Cuando el guion se acaba, termina.
+//! ejecutable. Cuando el guion se acaba, termina. En `entorno.txt` deja los nombres
+//! de las variables de entorno que recibió.
 
 use std::fs::{self, File};
 use std::io::{self, BufRead, Write};
@@ -26,6 +27,8 @@ fn main() {
     // El CI busca "auxiliar de mentira" para comprobar que no se distribuye.
     let guion =
         fs::read_to_string(carpeta.join("guion.txt")).expect("auxiliar de mentira: falta el guion");
+    let entorno: Vec<_> = std::env::vars_os().map(|(nombre, _)| nombre).collect();
+    fs::write(carpeta.join("entorno.txt"), format!("{entorno:?}")).unwrap();
     let lineas: Vec<_> = guion.lines().collect();
     let mut partes = lineas.split(|linea| *linea == AL_RELANZAR);
     let primera = partes.next().unwrap_or_default();
