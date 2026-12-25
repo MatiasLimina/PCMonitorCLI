@@ -4,12 +4,12 @@ use std::collections::HashMap;
 
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
-use ratatui::layout::{Constraint, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::{Row, Table};
 
 use crate::acumulado::Acumulado;
-use crate::filas::{Celdas, Contenido, Fila, Nodo, agregar_componente, nodos};
+use crate::filas::{Celdas, Contenido, Fila, Nodo, agregar_componente, anchos, nodos};
 use crate::fuente::{Componente, TipoDeSensor};
 use crate::lista::Lista;
 
@@ -72,16 +72,8 @@ impl Arbol {
         acumulado: &Acumulado,
     ) {
         let filas = self.filas(componentes);
-        let anchos = [
-            Constraint::Fill(1),
-            Constraint::Length(12),
-            // La flecha.
-            Constraint::Length(1),
-            Constraint::Length(12),
-            Constraint::Length(12),
-        ];
         let dibujadas = filas.iter().map(|fila| self.dibujar_fila(fila, acumulado));
-        let tabla = Table::new(dibujadas, anchos)
+        let tabla = Table::new(dibujadas, anchos(12))
             .header(Celdas::encabezado().into())
             .row_highlight_style(Style::new().reversed())
             .highlight_symbol("> ");

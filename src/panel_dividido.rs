@@ -8,7 +8,7 @@ use ratatui::style::{Style, Stylize};
 use ratatui::widgets::{Block, Borders, HighlightSpacing, Row, Table};
 
 use crate::acumulado::Acumulado;
-use crate::filas::{Celdas, Contenido, Fila, Nodo, agregar_contenido, nodos};
+use crate::filas::{Celdas, Contenido, Fila, Nodo, agregar_contenido, anchos, nodos};
 use crate::fuente::{Componente, Id};
 use crate::lista::Lista;
 
@@ -34,7 +34,7 @@ impl PanelDividido {
     /// Incorpora los Componentes de una Instantánea nueva.
     pub fn actualizar(&mut self, anteriores: &[Componente], nuevos: &[Componente]) {
         let filas_anteriores = nodos(&self.filas(anteriores));
-        self.con_componentes(nuevos, |lista| {
+        self.cambiar_elegido(nuevos, |lista| {
             lista.actualizar(&ids(anteriores), &ids(nuevos));
         });
         let filas = nodos(&self.filas(nuevos));
@@ -49,7 +49,7 @@ impl PanelDividido {
             (KeyCode::Right, _) | (KeyCode::Tab, Panel::Componentes) => {
                 self.activo = Panel::Sensores;
             }
-            (_, Panel::Componentes) => self.con_componentes(componentes, |lista| {
+            (_, Panel::Componentes) => self.cambiar_elegido(componentes, |lista| {
                 lista.tecla(tecla, &ids(componentes));
             }),
             (_, Panel::Sensores) => {
@@ -61,7 +61,7 @@ impl PanelDividido {
 
     /// Hace un cambio en la lista de Componentes. Si con eso se elige otro, sus
     /// Sensores se ven desde arriba.
-    fn con_componentes(&mut self, componentes: &[Componente], cambio: impl Fn(&mut Lista<Id>)) {
+    fn cambiar_elegido(&mut self, componentes: &[Componente], cambio: impl Fn(&mut Lista<Id>)) {
         let antes = self.componentes.seleccion().cloned();
         cambio(&mut self.componentes);
         if self.componentes.seleccion() != antes.as_ref() {
@@ -91,15 +91,7 @@ impl PanelDividido {
 
         let filas = self.filas(componentes);
         let celdas: Vec<_> = filas.iter().map(|f| celdas(f, acumulado)).collect();
-        let ancho = ancho_de_valor(&celdas);
-        let anchos = [
-            Constraint::Fill(1),
-            Constraint::Length(ancho),
-            // La flecha.
-            Constraint::Length(1),
-            Constraint::Length(ancho),
-            Constraint::Length(ancho),
-        ];
+        let anchos = anchos(ancho_de_valor(&celdas));
         let tabla = Table::new(celdas, anchos).block(Block::new().borders(Borders::LEFT));
         let tabla = self.resaltar(Panel::Sensores, Celdas::encabezado().into(), tabla);
         self.sensores.dibujar(frame, derecha, &nodos(&filas), tabla);
@@ -127,8 +119,10 @@ impl PanelDividido {
     /// Los Sensores del Componente elegido y de sus subcomponentes, todos a la vista.
     fn filas<'a>(&self, componentes: &'a [Componente]) -> Vec<Fila<'a>> {
         let mut filas = Vec::new();
-        if let Some(elegido) = self.componentes.posicion(&ids(componentes)) {
-            let (_, componente) = aplanar(componentes)[elegido];
+        let elegido = aplanar(componentes)
+            .into_iter()
+            .find(|(_, componente)| Some(&componente.id) == self.componentes.seleccion());
+        if let Some((_, componente)) = elegido {
             agregar_contenido(&mut filas, componente, 0, &|_| true);
         }
         filas

@@ -1,6 +1,7 @@
 //! Las filas `Componente → Tipo de sensor → Sensor` y sus columnas, iguales en
 //! las dos vistas.
 
+use ratatui::layout::Constraint;
 use ratatui::text::Text;
 use ratatui::widgets::{Cell, Row};
 
@@ -87,6 +88,17 @@ pub fn agregar_contenido<'a>(
     for subcomponente in &componente.subcomponentes {
         agregar_componente(filas, subcomponente, nivel, expandida);
     }
+}
+
+pub fn anchos(de_valor: u16) -> [Constraint; 5] {
+    [
+        Constraint::Fill(1),
+        Constraint::Length(de_valor),
+        // La flecha.
+        Constraint::Length(1),
+        Constraint::Length(de_valor),
+        Constraint::Length(de_valor),
+    ]
 }
 
 pub enum Celdas {
