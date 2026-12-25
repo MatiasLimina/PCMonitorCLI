@@ -1,7 +1,9 @@
 //! La Fuente real: lee el hardware con el auxiliar C# de `auxiliar/`. Ver ADR-0001.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -11,11 +13,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use windows_sys::Win32::Foundation::MAX_PATH;
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_LIMIT_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
+use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::fuente::{
@@ -193,6 +197,11 @@ impl Auxiliar {
         let mut proceso = Command::new(ruta)
             // Para que tampoco cargue una DLL de la carpeta actual.
             .current_dir(ruta.parent().expect("la ruta tiene carpeta"))
+            // Un programa sin permisos puede definir variables para la app elevada, y con
+            // algunas (`COR_PROFILER`) .NET carga la DLL que digan. Sin `SystemRoot`,
+            // .NET no arranca.
+            .env_clear()
+            .env("SystemRoot", carpeta_de_windows().map_err(no_abre)?)
             // Sin la consola de la app no puede escribir encima del dashboard.
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
@@ -225,6 +234,18 @@ impl Auxiliar {
 
     fn ya_termino(&mut self) -> bool {
         matches!(self.proceso.try_wait(), Ok(Some(_)))
+    }
+}
+
+/// Se la pide a Windows porque la variable de entorno también se puede cambiar.
+fn carpeta_de_windows() -> io::Result<OsString> {
+    let mut ruta = [0; MAX_PATH as usize];
+    // SAFETY: el tamaño es el de `ruta`.
+    let largo = unsafe { GetSystemWindowsDirectoryW(ruta.as_mut_ptr(), MAX_PATH) } as usize;
+    match ruta.get(..largo) {
+        Some([]) => Err(io::Error::last_os_error()),
+        Some(ruta) => Ok(OsString::from_wide(ruta)),
+        None => Err(io::ErrorKind::InvalidData.into()),
     }
 }
 

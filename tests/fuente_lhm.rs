@@ -588,6 +588,16 @@ fn ante_el_error_fatal_la_app_deja_la_terminal_como_estaba_y_sale_con_error() {
     assert!(pantalla.rfind("\x1b[?25h") > pantalla.rfind("\x1b[?25l"));
 }
 
+/// Con ellas, un programa sin permisos puede hacer que .NET cargue una DLL suya.
+#[test]
+fn el_auxiliar_no_hereda_las_variables_de_entorno() {
+    let instalacion = Instalacion::con_guion(&[&respuesta_con(1)]);
+    pedir(&mut instalacion.fuente()).unwrap();
+
+    let entorno = fs::read_to_string(instalacion.auxiliar().with_file_name("entorno.txt"));
+    assert_eq!(entorno.unwrap(), r#"["SystemRoot"]"#);
+}
+
 #[test]
 fn el_primer_pedido_de_cada_lanzamiento_tiene_mas_margen() {
     let respuesta = respuesta_con(1);
