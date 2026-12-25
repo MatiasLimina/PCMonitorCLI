@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use pcmonitor::dashboard::{Dashboard, Orden};
 use pcmonitor::fuente::{
-    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Sensor, TipoDeSensor,
+    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Limitacion, Sensor, TipoDeSensor,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -832,4 +832,151 @@ fn un_error_fatal_de_la_fuente_llega_con_su_mensaje() {
     let error = d.avanzar(inicio + Duration::from_secs(1)).unwrap_err();
 
     assert_eq!(error.to_string(), "La Fuente dejó de responder");
+}
+
+// Copiados de la tabla de la spec (#15).
+const SIN_ADMIN: &str =
+    "Sin permisos de administrador: faltan Sensores. Volvé a abrir la app y aceptá el permiso.";
+const DRIVER_NO_INSTALADO: &str = "Falta el driver PawnIO (temperatura del CPU, ventiladores). Instalalo con `winget install namazso.PawnIO` o desde pawnio.eu y volvé a abrir la app.";
+const DRIVER_NO_RESPONDE: &str = "PawnIO está instalado pero no responde. Actualizalo o reiniciá Windows; si sigue igual, puede estar bloqueándolo un anti-cheat.";
+
+fn con_limitaciones(limitaciones: Vec<Limitacion>) -> Result<Instantanea, ErrorFatal> {
+    Ok(Instantanea {
+        limitaciones,
+        ..pc()?
+    })
+}
+
+/// Lo que hay entre el título y el encabezado de la tabla.
+fn banner(d: &mut Dashboard, ancho: u16, alto: u16) -> Vec<String> {
+    let filas = pantalla(d, ancho, alto);
+    let encabezado = filas.iter().position(|f| f.starts_with("  Sensor"));
+    filas[1..encabezado.expect("falta la tabla")].to_vec()
+}
+
+#[test]
+fn el_banner_muestra_una_linea_por_limitacion_con_sin_admin_primero() {
+    let admin = Limitacion::sin_admin;
+    let falta = Limitacion::driver_no_instalado;
+    let no_responde = Limitacion::driver_no_responde;
+    let casos = [
+        (vec![], vec![]),
+        (vec![admin()], vec![SIN_ADMIN]),
+        (vec![falta()], vec![DRIVER_NO_INSTALADO]),
+        (vec![no_responde()], vec![DRIVER_NO_RESPONDE]),
+        (vec![admin(), falta()], vec![SIN_ADMIN, DRIVER_NO_INSTALADO]),
+        (vec![falta(), admin()], vec![SIN_ADMIN, DRIVER_NO_INSTALADO]),
+        (
+            vec![no_responde(), admin()],
+            vec![SIN_ADMIN, DRIVER_NO_RESPONDE],
+        ),
+        (
+            vec![falta(), no_responde()],
+            vec![DRIVER_NO_INSTALADO, DRIVER_NO_RESPONDE],
+        ),
+        (
+            vec![falta(), no_responde(), admin()],
+            vec![SIN_ADMIN, DRIVER_NO_INSTALADO, DRIVER_NO_RESPONDE],
+        ),
+    ];
+    for (limitaciones, textos) in casos {
+        let mut d = dashboard([con_limitaciones(limitaciones)]);
+        d.avanzar(Instant::now()).unwrap();
+
+        let esperado: Vec<_> = textos.iter().map(|texto| format!("! {texto}")).collect();
+        assert_eq!(banner(&mut d, 200, 20), esperado);
+    }
+}
+
+fn todas() -> Vec<Limitacion> {
+    vec![
+        Limitacion::sin_admin(),
+        Limitacion::driver_no_instalado(),
+        Limitacion::driver_no_responde(),
+    ]
+}
+
+#[test]
+fn el_texto_del_banner_se_lee_completo_en_una_terminal_angosta() {
+    for ancho in [20, 40, 80, 120] {
+        let mut d = dashboard([con_limitaciones(todas())]);
+        d.avanzar(Instant::now()).unwrap();
+
+        let filas = pantalla(&mut d, ancho, 50);
+        for texto in [SIN_ADMIN, DRIVER_NO_INSTALADO, DRIVER_NO_RESPONDE] {
+            let texto = format!("! {texto}");
+            assert!(
+                filas.join(" ").contains(&texto),
+                "ancho {ancho}: {filas:#?}"
+            );
+        }
+        let comienzos = filas.iter().filter(|fila| fila.starts_with("! "));
+        assert_eq!(comienzos.count(), 3, "cada una empieza en su propia fila");
+    }
+}
+
+#[test]
+fn si_falta_alto_el_arbol_cede_lugar_y_el_titulo_sigue() {
+    let mut d = dashboard([con_limitaciones(todas())]);
+    d.avanzar(Instant::now()).unwrap();
+
+    let filas = pantalla(&mut d, 80, 7);
+    assert!(filas[0].contains("DATOS FALSOS: prueba"), "{filas:#?}");
+    assert_eq!(
+        filas[1..].join(" "),
+        format!("! {SIN_ADMIN} ! {DRIVER_NO_INSTALADO} ! {DRIVER_NO_RESPONDE}")
+    );
+
+    // Ni siquiera entra el banner: el título sigue y nada se rompe.
+    let filas = pantalla(&mut d, 80, 3);
+    assert!(filas[0].contains("DATOS FALSOS: prueba"), "{filas:#?}");
+    assert!(filas[1].starts_with("! Sin permisos"), "{filas:#?}");
+    pantalla(&mut d, 1, 1);
+}
+
+#[test]
+fn el_banner_no_se_puede_descartar_y_se_va_con_la_ultima_limitacion() {
+    let mut d = dashboard([
+        con_limitaciones(vec![Limitacion::sin_admin()]),
+        con_limitaciones(vec![Limitacion::sin_admin()]),
+        con_limitaciones(vec![]),
+    ]);
+    let inicio = Instant::now();
+    let segundo = |i| inicio + Duration::from_secs(i);
+    let visible = [format!("! {SIN_ADMIN}")];
+    d.avanzar(segundo(0)).unwrap();
+
+    apretar(
+        &mut d,
+        [
+            KeyCode::Enter,
+            KeyCode::Char(' '),
+            KeyCode::Char('x'),
+            KeyCode::Char('c'),
+            KeyCode::Char('e'),
+            KeyCode::Char('r'),
+            KeyCode::Delete,
+            KeyCode::End,
+        ],
+    );
+    assert_eq!(banner(&mut d, 200, 20), visible);
+    d.avanzar(segundo(1)).unwrap();
+    assert_eq!(banner(&mut d, 200, 20), visible);
+    d.avanzar(segundo(2)).unwrap();
+    assert_eq!(banner(&mut d, 200, 20), [""; 0]);
+}
+
+#[test]
+fn el_dashboard_muestra_el_texto_de_la_fuente_aunque_no_conozca_el_codigo() {
+    let nueva = Limitacion {
+        codigo: "otra_causa".into(),
+        texto: "Un texto que solo conoce la Fuente.".into(),
+    };
+    let mut d = dashboard([con_limitaciones(vec![nueva])]);
+    d.avanzar(Instant::now()).unwrap();
+
+    assert_eq!(
+        banner(&mut d, 80, 20),
+        ["! Un texto que solo conoce la Fuente."]
+    );
 }

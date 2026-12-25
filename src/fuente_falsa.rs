@@ -1,7 +1,7 @@
 //! Datos inventados para trabajar en el dashboard sin permisos ni hardware real.
 
 use crate::fuente::{
-    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Sensor, TipoDeSensor,
+    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Limitacion, Sensor, TipoDeSensor,
     TipoDeSensor::*,
 };
 use Valor::*;
@@ -10,13 +10,22 @@ use Valor::*;
 pub enum Escenario {
     /// Todo anda: incluye Sensores sin Lectura y estáticos.
     Normal,
+    /// Faltan los Sensores que necesitan permisos de administrador.
+    SinAdmin,
+    /// Hay permisos, pero faltan los Sensores que necesitan PawnIO.
+    SinDriver,
     /// Hay Sensores y Componentes que se van y vuelven, y otros que pierden la
     /// Lectura por un rato.
     SensoresIntermitentes,
 }
 
 impl Escenario {
-    pub const TODOS: [Self; 2] = [Self::Normal, Self::SensoresIntermitentes];
+    pub const TODOS: [Self; 4] = [
+        Self::Normal,
+        Self::SinAdmin,
+        Self::SinDriver,
+        Self::SensoresIntermitentes,
+    ];
 
     pub fn con_nombre(nombre: &str) -> Result<Self, ErrorFatal> {
         let elegido = Self::TODOS.into_iter().find(|e| e.nombre() == nombre);
@@ -29,6 +38,8 @@ impl Escenario {
     pub fn nombre(self) -> &'static str {
         match self {
             Self::Normal => "normal",
+            Self::SinAdmin => "sin-admin",
+            Self::SinDriver => "sin-driver",
             Self::SensoresIntermitentes => "sensores-intermitentes",
         }
     }
@@ -52,14 +63,19 @@ impl FuenteFalsa {
 
 impl FuenteDeSensores for FuenteFalsa {
     fn instantanea(&mut self) -> Result<Instantanea, ErrorFatal> {
-        let componentes = match self.escenario {
-            Escenario::Normal => normal(self.pedido),
-            Escenario::SensoresIntermitentes => sensores_intermitentes(self.pedido),
+        let (componentes, limitaciones) = match self.escenario {
+            Escenario::Normal => (normal(self.pedido), vec![]),
+            Escenario::SinAdmin => (sin_admin(self.pedido), vec![Limitacion::sin_admin()]),
+            Escenario::SinDriver => (
+                sin_driver(self.pedido),
+                vec![Limitacion::driver_no_instalado()],
+            ),
+            Escenario::SensoresIntermitentes => (sensores_intermitentes(self.pedido), vec![]),
         };
         self.pedido += 1;
         Ok(Instantanea {
             componentes,
-            limitaciones: vec![],
+            limitaciones,
         })
     }
 }
@@ -172,6 +188,34 @@ fn normal(pedido: usize) -> Vec<Componente> {
             ],
         ),
     ]
+}
+
+/// Sin PawnIO no se leen el Super I/O, casi nada del CPU ni los timings de la RAM.
+fn sin_driver(pedido: usize) -> Vec<Componente> {
+    let mut componentes = normal(pedido);
+    for componente in &mut componentes {
+        componente.subcomponentes.clear();
+    }
+    dejar_solo(&mut componentes, "cpu", &[Carga]);
+    dejar_solo(&mut componentes, "ram", &[Carga, Datos]);
+    componentes
+}
+
+/// El driver también pide permisos, así que falta lo mismo y el estado del disco.
+fn sin_admin(pedido: usize) -> Vec<Componente> {
+    let mut componentes = sin_driver(pedido);
+    dejar_solo(&mut componentes, "disco", &[Throughput]);
+    componentes
+}
+
+/// Saca los Sensores de los demás Tipos de un Componente principal.
+fn dejar_solo(componentes: &mut [Componente], id: &str, tipos: &[TipoDeSensor]) {
+    let elegidos = componentes.iter_mut().filter(|c| c.id == Id::new(id));
+    for componente in elegidos {
+        componente
+            .sensores
+            .retain(|sensor| tipos.contains(&sensor.tipo));
+    }
 }
 
 /// Lo que va y viene lo hace con períodos distintos, para que se vea por separado.

@@ -133,6 +133,42 @@ pub struct Limitacion {
     pub texto: String,
 }
 
+impl Limitacion {
+    /// Se lista antes que las demás.
+    pub const SIN_ADMIN: &str = "sin_admin";
+
+    pub fn sin_admin() -> Self {
+        Self::new(
+            Self::SIN_ADMIN,
+            "Sin permisos de administrador: faltan Sensores. Volvé a abrir la app y aceptá el \
+             permiso.",
+        )
+    }
+
+    pub fn driver_no_instalado() -> Self {
+        Self::new(
+            "driver_no_instalado",
+            "Falta el driver PawnIO (temperatura del CPU, ventiladores). Instalalo con \
+             `winget install namazso.PawnIO` o desde pawnio.eu y volvé a abrir la app.",
+        )
+    }
+
+    pub fn driver_no_responde() -> Self {
+        Self::new(
+            "driver_no_responde",
+            "PawnIO está instalado pero no responde. Actualizalo o reiniciá Windows; si sigue \
+             igual, puede estar bloqueándolo un anti-cheat.",
+        )
+    }
+
+    fn new(codigo: &str, texto: &str) -> Self {
+        Self {
+            codigo: codigo.into(),
+            texto: texto.into(),
+        }
+    }
+}
+
 /// La Fuente no puede seguir entregando Instantáneas. Lleva el texto para el usuario.
 #[derive(Debug, Clone)]
 pub struct ErrorFatal(pub String);
