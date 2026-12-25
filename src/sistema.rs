@@ -1,0 +1,81 @@
+//! Lo que hace falta de Windows para leer todos los Sensores: permisos de
+//! administrador y el driver PawnIO. LHM no avisa si le falta alguno.
+
+use std::fs::File;
+
+use windows_registry::LOCAL_MACHINE;
+use windows_sys::Win32::UI::Shell::IsUserAnAdmin;
+
+use crate::fuente::Limitacion;
+
+const REGISTRO_DE_PAWNIO: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO";
+/// La misma ruta que abre LHM.
+const DISPOSITIVO_DE_PAWNIO: &str = r"\\?\GLOBALROOT\Device\PawnIO";
+/// `HRESULT` de `ERROR_FILE_NOT_FOUND`: la clave no existe.
+const NO_EXISTE: i32 = 0x8007_0002_u32 as i32;
+
+/// Cómo está Windows en un momento dado.
+#[derive(Debug, Clone)]
+pub struct Sistema {
+    pub admin: bool,
+    /// `None` si no figura en el registro de Windows.
+    pub pawnio: Option<PawnIo>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PawnIo {
+    /// Como figura en el registro. `None` si no se pudo leer.
+    pub version: Option<String>,
+    /// Si se pudo abrir. Sin admin no quiere decir nada: Windows no lo permite.
+    pub abre: bool,
+}
+
+impl Sistema {
+    /// Solo mira: no instala, arranca ni modifica nada.
+    pub fn revisar() -> Self {
+        Self {
+            // SAFETY: no recibe nada ni tiene condiciones.
+            admin: unsafe { IsUserAnAdmin() } != 0,
+            pawnio: PawnIo::revisar(),
+        }
+    }
+
+    pub fn limitaciones(&self) -> Vec<Limitacion> {
+        let mut limitaciones = vec![];
+        if !self.admin {
+            limitaciones.push(Limitacion::sin_admin());
+        }
+        match &self.pawnio {
+            None => limitaciones.push(Limitacion::driver_no_instalado()),
+            Some(pawnio) if self.admin && !pawnio.responde() => {
+                limitaciones.push(Limitacion::driver_no_responde());
+            }
+            Some(_) => {}
+        }
+        limitaciones
+    }
+}
+
+impl PawnIo {
+    fn revisar() -> Option<Self> {
+        let version = match LOCAL_MACHINE.open(REGISTRO_DE_PAWNIO) {
+            Ok(clave) => clave.get_string("DisplayVersion").ok(),
+            Err(error) if error.code().0 == NO_EXISTE => return None,
+            // Está, aunque no se pueda leer.
+            Err(_) => None,
+        };
+        let abre = File::options()
+            .read(true)
+            .write(true)
+            .open(DISPOSITIVO_DE_PAWNIO)
+            .is_ok();
+        Some(Self { version, abre })
+    }
+
+    /// LHM necesita la 2.0 o posterior.
+    fn responde(&self) -> bool {
+        let version = self.version.as_deref();
+        let mayor = version.and_then(|v| v.split('.').next()?.parse::<u32>().ok());
+        self.abre && mayor.is_none_or(|mayor| mayor >= 2)
+    }
+}

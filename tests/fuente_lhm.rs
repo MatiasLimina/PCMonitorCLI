@@ -16,6 +16,7 @@ use pcmonitor::fuente::{
     Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Sensor, TipoDeSensor,
 };
 use pcmonitor::fuente_lhm::{Esperas, FuenteLhm};
+use pcmonitor::sistema::{PawnIo, Sistema};
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -49,7 +50,11 @@ impl Instalacion {
     }
 
     fn fuente(&self) -> FuenteLhm {
-        FuenteLhm::lanzar(&self.0).unwrap()
+        self.fuente_en(sin_limitaciones())
+    }
+
+    fn fuente_en(&self, sistema: Sistema) -> FuenteLhm {
+        FuenteLhm::lanzar_con(&self.0, Esperas::MEDIDAS, sistema).unwrap()
     }
 
     /// Da por colgado al auxiliar enseguida, salvo en el primer pedido.
@@ -58,7 +63,7 @@ impl Instalacion {
             primer_pedido: Duration::from_secs(30),
             siguientes: Duration::from_millis(300),
         };
-        FuenteLhm::con_esperas(&self.0, esperas).unwrap()
+        FuenteLhm::lanzar_con(&self.0, esperas, sin_limitaciones()).unwrap()
     }
 
     /// El número de proceso de cada lanzamiento del auxiliar de mentira.
@@ -85,6 +90,21 @@ fn insistir(borrar: impl Fn() -> io::Result<()>) -> io::Result<()> {
             return resultado;
         }
         thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn pawnio(version: &str, abre: bool) -> Option<PawnIo> {
+    Some(PawnIo {
+        version: Some(version.into()),
+        abre,
+    })
+}
+
+/// Los tests no dependen de los permisos ni del driver de la máquina que los corre.
+fn sin_limitaciones() -> Sistema {
+    Sistema {
+        admin: true,
+        pawnio: pawnio("2.1.0.0", true),
     }
 }
 
@@ -154,6 +174,61 @@ fn la_respuesta_del_auxiliar_se_traduce_a_una_instantanea() {
             ("CPU Fan", TipoDeSensor::ControlDeVentilador, None),
         ]
     );
+}
+
+#[test]
+fn las_limitaciones_dicen_que_falta_para_leer_todos_los_sensores() {
+    const ADMIN: &str = "sin_admin";
+    const FALTA: &str = "driver_no_instalado";
+    const NO_RESPONDE: &str = "driver_no_responde";
+    let sin_version = Some(PawnIo {
+        version: None,
+        abre: true,
+    });
+    let casos: [(bool, Option<PawnIo>, &[&str]); 14] = [
+        (true, pawnio("2.1.0.0", true), &[]),
+        (true, pawnio("2.0.0.0", true), &[]),
+        (true, pawnio("10.0", true), &[]),
+        (true, None, &[FALTA]),
+        (true, pawnio("2.1.0.0", false), &[NO_RESPONDE]),
+        (true, pawnio("1.9.9.0", true), &[NO_RESPONDE]),
+        (true, pawnio("1.2.0.0", false), &[NO_RESPONDE]),
+        // Si anda, no se avisa nada por no saber la versión.
+        (true, sin_version, &[]),
+        (true, pawnio("rara", true), &[]),
+        (true, pawnio("rara", false), &[NO_RESPONDE]),
+        // Sin admin no se puede saber si el driver responde.
+        (false, pawnio("2.1.0.0", true), &[ADMIN]),
+        (false, pawnio("2.1.0.0", false), &[ADMIN]),
+        (false, pawnio("1.2.0.0", false), &[ADMIN]),
+        (false, None, &[ADMIN, FALTA]),
+    ];
+    for (admin, pawnio, esperadas) in casos {
+        let sistema = Sistema { admin, pawnio };
+        let caso = format!("{sistema:?}");
+        let instalacion = Instalacion::con_guion(&[&respuesta_con(1)]);
+
+        let instantanea = pedir(&mut instalacion.fuente_en(sistema)).unwrap();
+
+        let codigos = instantanea.limitaciones.iter().map(|l| l.codigo.as_str());
+        assert_eq!(codigos.collect::<Vec<_>>(), esperadas, "{caso}");
+    }
+}
+
+#[test]
+fn las_limitaciones_siguen_en_cada_instantanea_aunque_se_relance_el_auxiliar() {
+    let respuesta = respuesta_con(1);
+    // Cada lanzamiento responde dos veces y se cierra.
+    let instalacion = Instalacion::con_guion(&[&respuesta, &respuesta]);
+    let mut fuente = instalacion.fuente_en(Sistema {
+        admin: false,
+        pawnio: None,
+    });
+
+    let cantidades = [(); 4].map(|()| pedir(&mut fuente).unwrap().limitaciones.len());
+
+    assert_eq!(cantidades, [2; 4]);
+    assert_eq!(instalacion.lanzamientos().len(), 2);
 }
 
 #[test]
