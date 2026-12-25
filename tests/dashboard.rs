@@ -71,9 +71,9 @@ fn tecla(codigo: KeyCode) -> KeyEvent {
 
 /// Las filas del Árbol sin los valores, en una terminal con lugar para `alto` filas.
 fn arbol(dashboard: &mut Dashboard, alto: u16) -> Vec<String> {
-    // Arriba van el título y el encabezado. Los valores ocupan 39 columnas.
+    // Arriba van el título y el encabezado. Los valores ocupan 41 columnas.
     let filas = pantalla(dashboard, 80, alto + 2).split_off(2);
-    let sin_valores = |fila: String| fila.chars().take(41).collect::<String>();
+    let sin_valores = |fila: String| fila.chars().take(39).collect::<String>();
     filas
         .into_iter()
         .map(|fila| sin_valores(fila).trim_end().to_string())
@@ -490,16 +490,16 @@ fn muestra_el_arbol_con_subcomponentes_y_columnas_a_la_derecha() {
     assert_eq!(
         pantalla(&mut d, 60, 11)[1..],
         [
-            "  Sensor                     Valor          Mín          Máx",
+            "  Sensor                   Valor            Mín          Máx",
             "> ▼ Placa madre",
             "    ▼ Temperatura",
-            "        Zona               41.0 °C            —            —",
+            "        Zona             41.0 °C        41.0 °C      41.0 °C",
             "    ▼ Super I/O",
             "      ▼ Temperatura",
-            "          System           36.3 °C            —            —",
-            "          VRM             108.5 °C            —            —",
+            "          System         36.3 °C        36.3 °C      36.3 °C",
+            "          VRM           108.5 °C       108.5 °C     108.5 °C",
             "      ▼ Ventilador",
-            "          CPU Fan         1220 RPM            —            —",
+            "          CPU Fan       1220 RPM       1220 RPM     1220 RPM",
         ]
     );
 }
@@ -533,12 +533,10 @@ fn cada_valor_lleva_la_unidad_de_su_tipo_de_sensor() {
         d.avanzar(Instant::now()).unwrap();
         d.tecla(tecla(KeyCode::Char('e')));
 
-        // Sin la columna del nombre: Valor, Mín y Máx, tal cual se ven.
-        let fila = &pantalla(&mut d, 60, 5)[4];
-        let valores = fila.trim_start().strip_prefix('X').unwrap().trim();
+        // Valor, Mín y Máx.
         assert_eq!(
-            valores,
-            format!("{esperado}            —            —"),
+            valores(&mut d, "X"),
+            format!("{esperado} {esperado} {esperado}"),
             "{tipo:?}"
         );
     }
@@ -562,18 +560,181 @@ fn un_sensor_sin_lectura_muestra_una_raya_y_no_un_cero() {
     assert_eq!(
         pantalla(&mut d, 60, 6)[4..],
         [
-            "        Vacío                    —            —            —",
-            "        Quieto               0.0 %            —            —",
+            "        Vacío                  —              —            —",
+            "        Quieto             0.0 %          0.0 %        0.0 %",
         ]
     );
 }
 
+/// Avanza un refresco por segundo y devuelve, tras cada uno, lo que muestra el
+/// Sensor "CPU".
+fn refrescar(d: &mut Dashboard, cantidad: usize) -> Vec<String> {
+    let ahora = Instant::now();
+    let inicio = ahora + d.espera(ahora);
+    (0..cantidad)
+        .map(|i| {
+            d.avanzar(inicio + Duration::from_secs(i as u64)).unwrap();
+            valores(d, "CPU")
+        })
+        .collect()
+}
+
+/// Lo que muestra un Sensor: Valor, flecha, Mín y Máx, separados por un espacio.
+fn valores(d: &mut Dashboard, sensor: &str) -> String {
+    let filas = pantalla(d, 60, 20);
+    let columnas = |fila: &String| fila.split_whitespace().map(String::from).collect();
+    filas
+        .iter()
+        .map(columnas)
+        .find(|columnas: &Vec<String>| columnas.first().is_some_and(|c| c == sensor))
+        .unwrap_or_else(|| panic!("no está el Sensor {sensor}: {filas:#?}"))[1..]
+        .join(" ")
+}
+
+#[test]
+fn min_y_max_se_acumulan_por_id() {
+    // Dos Sensores con el mismo nombre, uno en un subcomponente.
+    let placa = |arriba, abajo| {
+        let sensor = |id: &str, lectura| Sensor {
+            id: Id::new(id),
+            ..sensor("Zona", TipoDeSensor::Temperatura, Some(lectura))
+        };
+        let chip = componente("Chip", vec![sensor("b", abajo)], vec![]);
+        Ok(instantanea(vec![componente(
+            "Placa",
+            vec![sensor("a", arriba)],
+            vec![chip],
+        )]))
+    };
+    let mut d = dashboard([placa(41.0, 70.0), placa(45.5, 60.0), placa(43.0, 65.0)]);
+    let inicio = Instant::now();
+    for segundo in 0..3 {
+        d.avanzar(inicio + Duration::from_secs(segundo)).unwrap();
+    }
+
+    assert_eq!(
+        pantalla(&mut d, 60, 8)[4..],
+        [
+            "        Zona             43.0 °C ↓      41.0 °C      45.5 °C",
+            "    ▼ Chip",
+            "      ▼ Temperatura",
+            "          Zona           65.0 °C ↑      60.0 °C      70.0 °C",
+        ]
+    );
+}
+
+#[test]
+fn r_reinicia_min_y_max_desde_ese_momento() {
+    let mut d = dashboard([41.0, 45.5, 43.0, 44.0].map(con_temperatura));
+    refrescar(&mut d, 3);
+
+    apretar(&mut d, [KeyCode::Char('r')]);
+    assert!(
+        valores(&mut d, "CPU").ends_with("43.0 °C 43.0 °C"),
+        "al apretar"
+    );
+
+    let filas = refrescar(&mut d, 1);
+    assert!(filas[0].ends_with("43.0 °C 44.0 °C"), "{filas:?}");
+}
+
+#[test]
+fn la_flecha_dice_como_cambio_la_lectura_desde_el_refresco_anterior() {
+    let mut d = dashboard([41.0, 45.5, 45.5, 38.0].map(con_temperatura));
+
+    assert_eq!(
+        refrescar(&mut d, 4),
+        [
+            "41.0 °C 41.0 °C 41.0 °C",
+            "45.5 °C ↑ 41.0 °C 45.5 °C",
+            "45.5 °C 41.0 °C 45.5 °C",
+            "38.0 °C ↓ 38.0 °C 45.5 °C",
+        ]
+    );
+}
+
+/// Un Sensor "CPU" con esa Lectura, o ninguna, y otro que nunca falta.
+fn cpu(lectura: Option<f64>) -> Vec<Sensor> {
+    vec![
+        sensor("CPU", TipoDeSensor::Temperatura, lectura),
+        sensor("Fijo", TipoDeSensor::Temperatura, Some(30.0)),
+    ]
+}
+
+fn con_sensores_de_pc(sensores: Vec<Sensor>) -> Result<Instantanea, ErrorFatal> {
+    Ok(instantanea(vec![componente("PC", sensores, vec![])]))
+}
+
+#[test]
+fn sin_lectura_no_hay_flecha_y_se_conservan_min_y_max() {
+    let lecturas = [None, Some(41.0), None, Some(45.5), Some(44.0)];
+    let mut d = dashboard(lecturas.map(|l| con_sensores_de_pc(cpu(l))));
+
+    assert_eq!(
+        refrescar(&mut d, 5),
+        [
+            "— — —",
+            "41.0 °C 41.0 °C 41.0 °C",
+            "— 41.0 °C 41.0 °C",
+            // La anterior no tenía Lectura: no hay con qué comparar.
+            "45.5 °C 41.0 °C 45.5 °C",
+            "44.0 °C ↓ 41.0 °C 45.5 °C",
+        ]
+    );
+}
+
+#[test]
+fn r_sin_lectura_deja_min_y_max_vacios_hasta_la_proxima() {
+    let lecturas = [Some(41.0), None, Some(45.5)];
+    let mut d = dashboard(lecturas.map(|l| con_sensores_de_pc(cpu(l))));
+    refrescar(&mut d, 2);
+
+    apretar(&mut d, [KeyCode::Char('r')]);
+    assert_eq!(valores(&mut d, "CPU"), "— — —");
+
+    assert_eq!(refrescar(&mut d, 1), ["45.5 °C 45.5 °C 45.5 °C"]);
+}
+
+/// Un Sensor que está, desaparece y vuelve con otra Lectura.
+fn intermitente() -> Dashboard {
+    let sin_cpu = cpu(None).split_off(1);
+    dashboard([
+        con_sensores_de_pc(cpu(Some(41.0))),
+        con_sensores_de_pc(sin_cpu),
+        con_sensores_de_pc(cpu(Some(38.0))),
+    ])
+}
+
+#[test]
+fn un_sensor_que_desaparece_no_se_muestra_y_si_vuelve_retoma_min_y_max() {
+    let mut d = intermitente();
+    let inicio = Instant::now();
+    d.avanzar(inicio).unwrap();
+    assert_eq!(valores(&mut d, "CPU"), "41.0 °C 41.0 °C 41.0 °C");
+
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+    assert_eq!(arbol(&mut d, 10)[2..], ["        Fijo"]);
+
+    d.avanzar(inicio + Duration::from_secs(2)).unwrap();
+    assert_eq!(valores(&mut d, "CPU"), "38.0 °C 38.0 °C 41.0 °C");
+}
+
+#[test]
+fn r_tambien_reinicia_los_sensores_que_no_estan() {
+    let mut d = intermitente();
+    let inicio = Instant::now();
+    d.avanzar(inicio).unwrap();
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+
+    apretar(&mut d, [KeyCode::Char('r')]);
+
+    d.avanzar(inicio + Duration::from_secs(2)).unwrap();
+    assert_eq!(valores(&mut d, "CPU"), "38.0 °C 38.0 °C 38.0 °C");
+}
+
 fn con_temperatura(lectura: f64) -> Result<Instantanea, ErrorFatal> {
-    Ok(instantanea(vec![componente(
-        "PC",
-        vec![sensor("CPU", TipoDeSensor::Temperatura, Some(lectura))],
-        vec![],
-    )]))
+    let cpu = sensor("CPU", TipoDeSensor::Temperatura, Some(lectura));
+    con_sensores_de_pc(vec![cpu])
 }
 
 #[test]

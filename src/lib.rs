@@ -1,3 +1,4 @@
+mod acumulado;
 mod arbol;
 pub mod dashboard;
 pub mod fuente;

@@ -43,7 +43,10 @@ fn mostrar(
 fn abrir_dashboard() -> Result<Dashboard, ErrorFatal> {
     use pcmonitor::fuente_falsa::{Escenario, FuenteFalsa};
 
-    let escenario = Escenario::Normal;
+    let escenario = match std::env::args().nth(1) {
+        Some(nombre) => Escenario::con_nombre(&nombre)?,
+        None => Escenario::Normal,
+    };
     Ok(Dashboard::new(
         Box::new(FuenteFalsa::new(escenario)),
         Some(escenario.nombre().into()),
