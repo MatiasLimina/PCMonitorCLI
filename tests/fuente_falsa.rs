@@ -9,7 +9,7 @@ use pcmonitor::fuente_falsa::{Escenario, FuenteFalsa};
 fn pedidos(escenario: Escenario, cantidad: usize) -> Vec<Vec<Componente>> {
     let mut fuente = FuenteFalsa::new(escenario);
     (0..cantidad)
-        .map(|_| fuente.instantanea().unwrap().componentes)
+        .map(|_| fuente.instantanea().unwrap().unwrap().componentes)
         .collect()
 }
 
@@ -120,7 +120,7 @@ fn los_ids_son_unicos_y_estables() {
 }
 
 fn codigos(escenario: Escenario) -> Vec<String> {
-    let instantanea = FuenteFalsa::new(escenario).instantanea().unwrap();
+    let instantanea = FuenteFalsa::new(escenario).instantanea().unwrap().unwrap();
     let limitaciones = instantanea.limitaciones.into_iter();
     limitaciones.map(|limitacion| limitacion.codigo).collect()
 }

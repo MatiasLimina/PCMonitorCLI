@@ -14,6 +14,8 @@ use crate::panel_dividido::PanelDividido;
 
 /// Cada cuánto se pide una Instantánea.
 const REFRESCO: Duration = Duration::from_secs(1);
+/// Cada cuánto se fija si llegó la Instantánea que pidió.
+const SONDEO: Duration = Duration::from_millis(50);
 
 /// Qué tiene que hacer la app después de una tecla.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +39,9 @@ pub struct Dashboard {
     /// Las dos vistas se actualizan siempre, así cada una vuelve como estaba.
     arbol: Arbol,
     panel_dividido: PanelDividido,
-    /// `None` hasta el primer pedido.
+    /// Cuándo se hizo el pedido que la Fuente todavía no respondió.
+    pedido_en_curso: Option<Instant>,
+    /// `None` hasta la primera respuesta.
     proximo_pedido: Option<Instant>,
 }
 
@@ -52,27 +56,38 @@ impl Dashboard {
             vista: Vista::Arbol,
             arbol: Arbol::default(),
             panel_dividido: PanelDividido::default(),
+            pedido_en_curso: None,
             proximo_pedido: None,
         }
     }
 
-    /// Pide una Instantánea si ya le toca.
+    /// Pide una Instantánea si ya le toca, o se fija si llegó la que pidió. No
+    /// espera a la Fuente, así el teclado anda siempre.
     pub fn avanzar(&mut self, ahora: Instant) -> Result<(), ErrorFatal> {
-        if self.espera(ahora).is_zero() {
-            let nueva = self.fuente.instantanea()?;
-            self.arbol
-                .actualizar(&self.instantanea.componentes, &nueva.componentes);
-            self.panel_dividido
-                .actualizar(&self.instantanea.componentes, &nueva.componentes);
-            self.acumulado.actualizar(&nueva.componentes);
-            self.instantanea = nueva;
-            self.proximo_pedido = Some(ahora + REFRESCO);
+        if self.pedido_en_curso.is_none() && !self.espera(ahora).is_zero() {
+            return Ok(());
         }
+        let pedido = *self.pedido_en_curso.get_or_insert(ahora);
+        let Some(respuesta) = self.fuente.instantanea() else {
+            return Ok(());
+        };
+        let nueva = respuesta?;
+        self.arbol
+            .actualizar(&self.instantanea.componentes, &nueva.componentes);
+        self.panel_dividido
+            .actualizar(&self.instantanea.componentes, &nueva.componentes);
+        self.acumulado.actualizar(&nueva.componentes);
+        self.instantanea = nueva;
+        self.pedido_en_curso = None;
+        self.proximo_pedido = Some(pedido + REFRESCO);
         Ok(())
     }
 
-    /// Cuánto falta para el próximo pedido.
+    /// Cuánto falta para que haya que volver a llamar a `avanzar`.
     pub fn espera(&self, ahora: Instant) -> Duration {
+        if self.pedido_en_curso.is_some() {
+            return SONDEO;
+        }
         self.proximo_pedido.map_or(Duration::ZERO, |pedido| {
             pedido.saturating_duration_since(ahora)
         })
@@ -121,6 +136,10 @@ impl Dashboard {
         .areas(frame.area());
         frame.render_widget(self.titulo(), titulo);
         frame.render_widget(banner, area_banner);
+        if self.proximo_pedido.is_none() {
+            frame.render_widget("Leyendo los Sensores...", cuerpo);
+            return;
+        }
         let componentes = &self.instantanea.componentes;
         match self.vista {
             Vista::Arbol => self
