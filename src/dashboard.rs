@@ -10,6 +10,7 @@ use ratatui::widgets::{Paragraph, Wrap};
 use crate::acumulado::Acumulado;
 use crate::arbol::Arbol;
 use crate::fuente::{ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
+use crate::panel_dividido::PanelDividido;
 
 /// Cada cuánto se pide una Instantánea.
 const REFRESCO: Duration = Duration::from_secs(1);
@@ -21,12 +22,21 @@ pub enum Orden {
     Salir,
 }
 
+#[derive(Clone, Copy)]
+enum Vista {
+    Arbol,
+    PanelDividido,
+}
+
 pub struct Dashboard {
     fuente: Box<dyn FuenteDeSensores>,
     escenario: Option<String>,
     instantanea: Instantanea,
     acumulado: Acumulado,
+    vista: Vista,
+    /// Las dos vistas se actualizan siempre, así cada una vuelve como estaba.
     arbol: Arbol,
+    panel_dividido: PanelDividido,
     /// `None` hasta el primer pedido.
     proximo_pedido: Option<Instant>,
 }
@@ -39,7 +49,9 @@ impl Dashboard {
             escenario,
             instantanea: Instantanea::default(),
             acumulado: Acumulado::default(),
+            vista: Vista::Arbol,
             arbol: Arbol::default(),
+            panel_dividido: PanelDividido::default(),
             proximo_pedido: None,
         }
     }
@@ -49,6 +61,8 @@ impl Dashboard {
         if self.espera(ahora).is_zero() {
             let nueva = self.fuente.instantanea()?;
             self.arbol
+                .actualizar(&self.instantanea.componentes, &nueva.componentes);
+            self.panel_dividido
                 .actualizar(&self.instantanea.componentes, &nueva.componentes);
             self.acumulado.actualizar(&nueva.componentes);
             self.instantanea = nueva;
@@ -78,8 +92,19 @@ impl Dashboard {
                 self.acumulado.reiniciar();
                 Orden::Seguir
             }
+            KeyCode::Char('v') => {
+                self.vista = match self.vista {
+                    Vista::Arbol => Vista::PanelDividido,
+                    Vista::PanelDividido => Vista::Arbol,
+                };
+                Orden::Seguir
+            }
             otra => {
-                self.arbol.tecla(otra, &self.instantanea.componentes);
+                let componentes = &self.instantanea.componentes;
+                match self.vista {
+                    Vista::Arbol => self.arbol.tecla(otra, componentes),
+                    Vista::PanelDividido => self.panel_dividido.tecla(otra, componentes),
+                }
                 Orden::Seguir
             }
         }
@@ -96,12 +121,16 @@ impl Dashboard {
         .areas(frame.area());
         frame.render_widget(self.titulo(), titulo);
         frame.render_widget(banner, area_banner);
-        self.arbol.dibujar(
-            frame,
-            cuerpo,
-            &self.instantanea.componentes,
-            &self.acumulado,
-        );
+        let componentes = &self.instantanea.componentes;
+        match self.vista {
+            Vista::Arbol => self
+                .arbol
+                .dibujar(frame, cuerpo, componentes, &self.acumulado),
+            Vista::PanelDividido => {
+                self.panel_dividido
+                    .dibujar(frame, cuerpo, componentes, &self.acumulado);
+            }
+        }
     }
 
     /// Una línea por Limitación, con `sin_admin` primero. La marca muestra dónde
