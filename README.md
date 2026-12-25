@@ -35,3 +35,15 @@ Con `--release` es igual, pero en `target/release/auxiliar` y sin el argumento `
 La temperatura del CPU, los ventiladores y los voltajes de la placa se leen solo desde una terminal de administrador y con el driver [PawnIO](https://pawnio.eu) instalado.
 
 Los tests no usan el auxiliar real, sino uno de mentira (`examples/auxiliar_de_mentira.rs`), que `cargo test` compila solo. Con `cargo test --test fuente_lhm` no se compila: antes hace falta `cargo build --examples`.
+
+### Grabar la PC de referencia
+
+La traducción de LHM se prueba con `tests/grabaciones/pc-de-referencia.jsonl`: dos respuestas seguidas del auxiliar real, tomadas como administrador. Para grabar de nuevo, con el auxiliar ya compilado:
+
+```powershell
+cargo build --examples
+Start-Process target/debug/examples/grabar_lhm.exe -Verb RunAs -Wait    # tarda cerca de un minuto
+Get-Content target/debug/grabacion/informe.txt    # cuánto tardó cada pedido, o por qué falló
+```
+
+En `target/debug/grabacion`, que git ignora, quedan `cruda.jsonl` y `limpia.jsonl`, que es la misma sin las redes ni el uso de los discos. El repo es público: `cruda.jsonl` no se sube nunca, y `limpia.jsonl` se copia a `tests/grabaciones` recién después de leerla entera. Si cambió algún Componente, `tests/grabacion.rs` falla hasta que se agregue a los revisados.

@@ -5,11 +5,12 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pcmonitor::fuente::{Componente, FuenteDeSensores, Id, TipoDeSensor};
+use pcmonitor::fuente::{Componente, FuenteDeSensores, Id, Sensor, TipoDeSensor};
 use pcmonitor::fuente_lhm::FuenteLhm;
 
 /// Una carpeta como la de la app instalada. Se borra al terminar el test.
@@ -30,7 +31,7 @@ impl Instalacion {
         let instalacion = Self::sin_auxiliar();
         let auxiliar = instalacion.auxiliar();
         fs::create_dir(auxiliar.parent().unwrap()).unwrap();
-        fs::copy(auxiliar_de_mentira(), &auxiliar).unwrap();
+        fs::copy(example("auxiliar_de_mentira.exe"), &auxiliar).unwrap();
         fs::write(auxiliar.with_file_name("guion.txt"), guion.join("\n")).unwrap();
         instalacion
     }
@@ -63,13 +64,13 @@ fn insistir(borrar: impl Fn() -> io::Result<()>) -> io::Result<()> {
     }
 }
 
-fn auxiliar_de_mentira() -> PathBuf {
-    // Está en `target/<perfil>/examples`; los tests, más adentro del mismo perfil.
+fn example(nombre: &str) -> PathBuf {
+    // Están en `target/<perfil>/examples`; los tests, más adentro del mismo perfil.
     let test = std::env::current_exe().unwrap();
     test.ancestors()
-        .map(|carpeta| carpeta.join("examples").join("auxiliar_de_mentira.exe"))
+        .map(|carpeta| carpeta.join("examples").join(nombre))
         .find(|ruta| ruta.exists())
-        .expect("falta compilar el auxiliar de mentira: cargo build --examples")
+        .expect("falta compilar los examples: cargo build --examples")
 }
 
 /// Un Componente sin subcomponentes, como lo escribe el auxiliar.
@@ -80,7 +81,7 @@ fn componente_json(sensores: &str) -> String {
 }
 
 /// Los Sensores de la primera Instantánea de un auxiliar con un solo Componente.
-fn sensores(sensores: &str) -> Vec<pcmonitor::fuente::Sensor> {
+fn sensores(sensores: &str) -> Vec<Sensor> {
     let respuesta = format!(r#"{{"componentes":[{}]}}"#, componente_json(sensores));
     let instalacion = Instalacion::con_guion(&[&respuesta]);
     let instantanea = instalacion.fuente().instantanea().unwrap();
@@ -207,6 +208,114 @@ fn los_ids_son_unicos_y_estables_aunque_lhm_repita_identificadores() {
     assert_eq!(primero[2], pedir()[1]);
 }
 
+/// Dos respuestas seguidas del auxiliar real, como administrador, en la PC de
+/// referencia. La hizo `examples/grabar_lhm.rs`.
+const GRABACION: &str = include_str!("grabaciones/pc-de-referencia.jsonl");
+
+/// Todos los Sensores, con el nombre de su Componente.
+fn aplanar(componentes: &[Componente]) -> Vec<(&str, &Sensor)> {
+    componentes
+        .iter()
+        .flat_map(|c| {
+            let propios = c.sensores.iter().map(|s| (c.nombre.as_str(), s));
+            propios.chain(aplanar(&c.subcomponentes))
+        })
+        .collect()
+}
+
+fn buscar<'a>(
+    componentes: &'a [Componente],
+    componente: &str,
+    sensor: &str,
+    tipo: TipoDeSensor,
+) -> &'a Sensor {
+    let mut sensores = aplanar(componentes).into_iter();
+    let encontrado =
+        sensores.find(|(c, s)| *c == componente && s.nombre == sensor && s.tipo == tipo);
+    encontrado
+        .unwrap_or_else(|| panic!("no está {sensor} de {componente}"))
+        .1
+}
+
+#[test]
+fn la_grabacion_de_la_pc_de_referencia_llega_entera_a_la_instantanea() {
+    let instalacion = Instalacion::con_guion(&GRABACION.lines().collect::<Vec<_>>());
+    let mut fuente = instalacion.fuente();
+    let primera = fuente.instantanea().unwrap().componentes;
+    let segunda = fuente.instantanea().unwrap().componentes;
+
+    // El Super I/O es un subcomponente de la placa madre.
+    assert_eq!(primera.len(), 10);
+    assert_eq!(primera[0].nombre, "Gigabyte B550M AORUS ELITE");
+    assert_eq!(primera[0].subcomponentes[0].nombre, "ITE IT8688E");
+    assert_eq!(aplanar(&primera).len(), 200);
+
+    // LHM les pone `/gpu-nvidia/0/load/3` a los dos.
+    let gpu = |nombre| {
+        let gpu = "NVIDIA GeForce GTX 1660 SUPER";
+        &buscar(&primera, gpu, nombre, TipoDeSensor::Carga).id
+    };
+    assert_ne!(gpu("GPU Bus"), gpu("GPU Memory"));
+    let ids_primera = ids(&primera);
+    assert_eq!(ids_primera.len(), 11 + 200);
+    assert_eq!(ids_primera.iter().collect::<HashSet<_>>().len(), 11 + 200);
+    assert_eq!(ids_primera, ids(&segunda));
+
+    let casos = [
+        // Necesitan administrador y PawnIO.
+        (
+            "AMD Ryzen 7 3700X",
+            "Core (Tctl/Tdie)",
+            TipoDeSensor::Temperatura,
+            Some("54.8 °C"),
+        ),
+        (
+            "ITE IT8688E",
+            "System Fan #1",
+            TipoDeSensor::Ventilador,
+            Some("1090 RPM"),
+        ),
+        // Estáticos.
+        (
+            "Corsair - CMW16GX4M2C3200C16 (#2)",
+            "Capacity",
+            TipoDeSensor::Datos,
+            Some("8.0 GB"),
+        ),
+        (
+            "NVIDIA GeForce GTX 1660 SUPER",
+            "GPU Memory Total",
+            TipoDeSensor::Datos,
+            Some("6.0 GB"),
+        ),
+        // Sin Lectura.
+        (
+            "ITE IT8688E",
+            "CPU Fan",
+            TipoDeSensor::ControlDeVentilador,
+            None,
+        ),
+        (
+            "ST1000DM010-2EP102",
+            "Read Rate",
+            TipoDeSensor::Throughput,
+            None,
+        ),
+    ];
+    for (componente, sensor, tipo, esperado) in casos {
+        let lectura = buscar(&primera, componente, sensor, tipo).lectura;
+        let lectura = lectura.map(|lectura| tipo.formatear(lectura));
+        assert_eq!(lectura.as_deref(), esperado, "{componente}, {sensor}");
+    }
+    let sin_lectura = |c| {
+        aplanar(c)
+            .iter()
+            .filter(|(_, s)| s.lectura.is_none())
+            .count()
+    };
+    assert_eq!((sin_lectura(&primera), sin_lectura(&segunda)), (9, 3));
+}
+
 fn error_de(instalacion: &Instalacion) -> String {
     let error = instalacion.fuente().instantanea().unwrap_err();
     error.to_string()
@@ -285,4 +394,62 @@ fn el_auxiliar_no_queda_corriendo_aunque_este_colgado() {
     drop(fuente);
 
     insistir(borrar).expect("el auxiliar sigue corriendo");
+}
+
+/// Corre `examples/grabar_lhm.rs` con un arranque de dos pedidos, como si la PC
+/// se llamara `MI-PC`. Devuelve si terminó bien.
+fn grabar(instalacion: &Instalacion) -> bool {
+    Command::new(example("grabar_lhm.exe"))
+        .args([instalacion.0.as_os_str(), "1".as_ref(), "2".as_ref()])
+        .env("COMPUTERNAME", "MI-PC")
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[test]
+fn la_grabadora_guarda_la_respuesta_cruda_y_otra_sin_redes_ni_uso_de_los_discos() {
+    let red =
+        r#"{"identificador":"/nic/%7B0A%7D","nombre":"Mi VPN","sensores":[],"subcomponentes":[]}"#;
+    let otro = componente_json(
+        r#"{"identificador":"/x/0/load/0","nombre":"Total","tipo":"Load","valor":0.25}"#,
+    );
+    let disco = |sensores: &str| {
+        format!(
+            r#"{{"identificador":"/nvme/0","nombre":"Disco","sensores":[{sensores}],"subcomponentes":[]}}"#
+        )
+    };
+    let temperatura = r#"{"identificador":"/nvme/0/temperature/0","nombre":"Temperature","tipo":"Temperature","valor":40.5}"#;
+    let horas = r#"{"identificador":"/nvme/0/factor/24","nombre":"Power On Hours","tipo":"Factor","valor":100}"#;
+    let disco_crudo = disco(&format!("{temperatura},{horas}"));
+    let cruda = format!(r#"{{"componentes":[{red},{otro},{disco_crudo}]}}"#);
+    let instalacion = Instalacion::con_guion(&[&cruda, &cruda]);
+
+    assert!(grabar(&instalacion));
+
+    let leer = |archivo: &str| fs::read_to_string(instalacion.0.join("grabacion").join(archivo));
+    assert_eq!(leer("cruda.jsonl").unwrap(), format!("{cruda}\n{cruda}\n"));
+    let limpia = format!(r#"{{"componentes":[{otro},{}]}}"#, disco(temperatura));
+    assert_eq!(
+        leer("limpia.jsonl").unwrap(),
+        format!("{limpia}\n{limpia}\n")
+    );
+    let informe = leer("informe.txt").unwrap();
+    assert!(informe.contains("Primer pedido"), "{informe}");
+    assert!(informe.contains("Siguientes"), "{informe}");
+}
+
+#[test]
+fn la_grabadora_no_deja_una_limpia_si_aparece_el_nombre_de_la_maquina() {
+    let respuesta = r#"{"componentes":[{"identificador":"/x","nombre":"Disco de mi-pc","sensores":[],"subcomponentes":[]}]}"#;
+    let instalacion = Instalacion::con_guion(&[respuesta, respuesta]);
+    let grabacion = instalacion.0.join("grabacion");
+    fs::create_dir(&grabacion).unwrap();
+    fs::write(grabacion.join("limpia.jsonl"), "de una corrida anterior").unwrap();
+
+    assert!(!grabar(&instalacion));
+
+    assert!(!grabacion.join("limpia.jsonl").exists());
+    let informe = fs::read_to_string(grabacion.join("informe.txt")).unwrap();
+    assert!(informe.contains("nombre de la máquina"), "{informe}");
 }
