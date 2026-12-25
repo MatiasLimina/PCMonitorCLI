@@ -6,6 +6,7 @@ pub mod fuente;
 pub mod fuente_lhm;
 mod lista;
 mod panel_dividido;
+pub mod sistema;
 
 // Los datos falsos existen solo al desarrollar: con `--release` no se compilan.
 #[cfg(debug_assertions)]

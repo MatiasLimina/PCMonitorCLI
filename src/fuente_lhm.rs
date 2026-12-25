@@ -19,8 +19,9 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::fuente::{
-    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Sensor, TipoDeSensor,
+    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Limitacion, Sensor, TipoDeSensor,
 };
+use crate::sistema::Sistema;
 
 /// Cuánto se espera al auxiliar antes de darlo por colgado.
 #[derive(Debug, Clone, Copy)]
@@ -33,7 +34,7 @@ pub struct Esperas {
 impl Esperas {
     /// Salen de medir LHM en la PC de referencia (#22): hasta 6 s el primer pedido
     /// y 0,3 s los siguientes. El margen es para una PC ocupada.
-    const MEDIDAS: Self = Self {
+    pub const MEDIDAS: Self = Self {
         primer_pedido: Duration::from_secs(30),
         siguientes: Duration::from_secs(10),
     };
@@ -50,6 +51,8 @@ pub struct FuenteLhm {
     auxiliar: Auxiliar,
     estado: Estado,
     relanzado: bool,
+    /// Las del arranque de la app: el sistema no se vuelve a revisar.
+    limitaciones: Vec<Limitacion>,
 }
 
 #[derive(Clone, Copy)]
@@ -68,11 +71,16 @@ impl FuenteLhm {
     /// ningún otro lado: corre con los permisos de la app, que pueden ser de
     /// administrador.
     pub fn lanzar(carpeta: &Path) -> Result<Self, ErrorFatal> {
-        Self::con_esperas(carpeta, Esperas::MEDIDAS)
+        Self::lanzar_con(carpeta, Esperas::MEDIDAS, Sistema::revisar())
     }
 
-    /// Como `lanzar`, para los tests: no pueden esperar tanto.
-    pub fn con_esperas(carpeta: &Path, esperas: Esperas) -> Result<Self, ErrorFatal> {
+    /// Como `lanzar`, para los tests: no pueden esperar tanto ni depender de la
+    /// máquina que los corre.
+    pub fn lanzar_con(
+        carpeta: &Path,
+        esperas: Esperas,
+        sistema: Sistema,
+    ) -> Result<Self, ErrorFatal> {
         let ruta = carpeta.join("auxiliar").join("pcmonitor-auxiliar.exe");
         Ok(Self {
             auxiliar: Auxiliar::lanzar(&ruta)?,
@@ -80,11 +88,12 @@ impl FuenteLhm {
             ruta,
             esperas,
             relanzado: false,
+            limitaciones: sistema.limitaciones(),
         })
     }
 
     /// `None` si todavía hay que esperar. El error es cómo se cayó.
-    fn respuesta(&self, limite: Instant) -> Option<Result<Instantanea, String>> {
+    fn respuesta(&self, limite: Instant) -> Option<Result<Vec<Componente>, String>> {
         match self.auxiliar.respuestas.try_recv() {
             Ok(linea) => Some(leer(&linea)),
             Err(TryRecvError::Disconnected) => Some(Err("se cerró sin responder".into())),
@@ -110,9 +119,12 @@ impl FuenteDeSensores for FuenteLhm {
                 None
             }
             Estado::Esperando { limite } => match self.respuesta(limite)? {
-                Ok(instantanea) => {
+                Ok(componentes) => {
                     self.estado = Estado::Libre { limite: None };
-                    Some(Ok(instantanea))
+                    Some(Ok(Instantanea {
+                        componentes,
+                        limitaciones: self.limitaciones.clone(),
+                    }))
                 }
                 Err(motivo) if self.relanzado => Some(Err(ErrorFatal(format!(
                     "El auxiliar que lee los Sensores falló dos veces. La última, {motivo}"
@@ -143,12 +155,11 @@ impl FuenteDeSensores for FuenteLhm {
 }
 
 /// El error completa la frase "El auxiliar que lee los Sensores...".
-fn leer(linea: &[u8]) -> Result<Instantanea, String> {
+fn leer(linea: &[u8]) -> Result<Vec<Componente>, String> {
     match serde_json::from_slice(linea) {
-        Ok(Respuesta::Componentes(componentes)) => Ok(Instantanea {
-            componentes: Traduccion::default().componentes(componentes),
-            limitaciones: vec![],
-        }),
+        Ok(Respuesta::Componentes(componentes)) => {
+            Ok(Traduccion::default().componentes(componentes))
+        }
         Ok(Respuesta::Error(motivo)) => Err(format!("no pudo leerlos: {motivo}")),
         Err(error) => Err(format!("respondió algo que no se entiende: {error}")),
     }
