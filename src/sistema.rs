@@ -30,12 +30,16 @@ pub struct PawnIo {
     pub abre: bool,
 }
 
+pub fn es_admin() -> bool {
+    // SAFETY: no recibe nada ni tiene condiciones.
+    unsafe { IsUserAnAdmin() != 0 }
+}
+
 impl Sistema {
     /// Solo mira: no instala, arranca ni modifica nada.
     pub fn revisar() -> Self {
         Self {
-            // SAFETY: no recibe nada ni tiene condiciones.
-            admin: unsafe { IsUserAnAdmin() } != 0,
+            admin: es_admin(),
             pawnio: PawnIo::revisar(),
         }
     }

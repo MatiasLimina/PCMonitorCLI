@@ -569,7 +569,8 @@ fn ante_el_error_fatal_la_app_deja_la_terminal_como_estaba_y_sale_con_error() {
 
     // Con una consola propia que no se ve, para no tocar la de quien corre los tests.
     let salida = Command::new(app)
-        .arg("real")
+        // Sin la opción, le pediría permisos de administrador a quien corre los tests.
+        .args(["real", "--no-elevate"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .unwrap();

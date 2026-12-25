@@ -1,6 +1,7 @@
 mod acumulado;
 mod arbol;
 pub mod dashboard;
+pub mod elevacion;
 mod filas;
 pub mod fuente;
 pub mod fuente_lhm;
