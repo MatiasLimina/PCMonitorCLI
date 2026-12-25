@@ -126,7 +126,7 @@ fn resumir(mut tiempos: Vec<Duration>) -> String {
     tiempos.sort();
     let segundos = |tiempo: Option<&Duration>| tiempo.map_or(0.0, Duration::as_secs_f64);
     format!(
-        "{} muestras, mínimo {:.3} s, mediana {:.3} s, máximo {:.3} s",
+        "{} mediciones, mínimo {:.3} s, mediana {:.3} s, máximo {:.3} s",
         tiempos.len(),
         segundos(tiempos.first()),
         segundos(tiempos.get(tiempos.len() / 2)),
@@ -175,7 +175,9 @@ fn limpiar(cruda: &str) -> Resultado<String> {
     Ok(limpia)
 }
 
-fn es_de(componente: &Value, clases: &[&str]) -> bool {
+fn es_de(componente: &Value, prefijos: &[&str]) -> bool {
     let identificador = componente["identificador"].as_str().unwrap_or_default();
-    clases.iter().any(|clase| identificador.starts_with(clase))
+    prefijos
+        .iter()
+        .any(|prefijo| identificador.starts_with(prefijo))
 }

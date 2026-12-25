@@ -58,7 +58,9 @@ struct Sensor {
     _valor: Option<f64>,
 }
 
-/// Lo que no se puede publicar de una grabación. `maquina` es el nombre de esta PC.
+/// Lo que no se puede publicar de una grabación. `maquina` es el nombre de esta PC:
+/// el de la PC grabada no puede estar en el repo, así que en otra lo cuidan `REVISADOS`
+/// y la grabadora, que no deja una limpia que lo tenga.
 fn datos_personales(grabacion: &str, maquina: &str) -> Vec<String> {
     let mut hallazgos = Vec::new();
     if grabacion.to_lowercase().contains(&maquina.to_lowercase()) {

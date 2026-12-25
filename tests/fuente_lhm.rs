@@ -223,6 +223,20 @@ fn aplanar(componentes: &[Componente]) -> Vec<(&str, &Sensor)> {
         .collect()
 }
 
+fn buscar<'a>(
+    componentes: &'a [Componente],
+    componente: &str,
+    sensor: &str,
+    tipo: TipoDeSensor,
+) -> &'a Sensor {
+    let mut sensores = aplanar(componentes).into_iter();
+    let encontrado =
+        sensores.find(|(c, s)| *c == componente && s.nombre == sensor && s.tipo == tipo);
+    encontrado
+        .unwrap_or_else(|| panic!("no está {sensor} de {componente}"))
+        .1
+}
+
 #[test]
 fn la_grabacion_de_la_pc_de_referencia_llega_entera_a_la_instantanea() {
     let instalacion = Instalacion::con_guion(&GRABACION.lines().collect::<Vec<_>>());
@@ -234,13 +248,12 @@ fn la_grabacion_de_la_pc_de_referencia_llega_entera_a_la_instantanea() {
     assert_eq!(primera.len(), 10);
     assert_eq!(primera[0].nombre, "Gigabyte B550M AORUS ELITE");
     assert_eq!(primera[0].subcomponentes[0].nombre, "ITE IT8688E");
-    let sensores = aplanar(&primera);
-    assert_eq!(sensores.len(), 200);
+    assert_eq!(aplanar(&primera).len(), 200);
 
     // LHM les pone `/gpu-nvidia/0/load/3` a los dos.
     let gpu = |nombre| {
-        let es = |(_, s): &&(&str, &Sensor)| s.nombre == nombre && s.tipo == TipoDeSensor::Carga;
-        &sensores.iter().find(es).unwrap().1.id
+        let gpu = "NVIDIA GeForce GTX 1660 SUPER";
+        &buscar(&primera, gpu, nombre, TipoDeSensor::Carga).id
     };
     assert_ne!(gpu("GPU Bus"), gpu("GPU Memory"));
     let ids_primera = ids(&primera);
@@ -248,13 +261,6 @@ fn la_grabacion_de_la_pc_de_referencia_llega_entera_a_la_instantanea() {
     assert_eq!(ids_primera.iter().collect::<HashSet<_>>().len(), 11 + 200);
     assert_eq!(ids_primera, ids(&segunda));
 
-    let texto = |componentes: &[Componente], componente: &str, sensor: &str, tipo| {
-        let sensores = aplanar(componentes);
-        let es =
-            |(c, s): &&(&str, &Sensor)| *c == componente && s.nombre == sensor && s.tipo == tipo;
-        let (_, sensor) = sensores.iter().find(es).unwrap();
-        sensor.lectura.map(|lectura| tipo.formatear(lectura))
-    };
     let casos = [
         // Necesitan administrador y PawnIO.
         (
@@ -297,7 +303,8 @@ fn la_grabacion_de_la_pc_de_referencia_llega_entera_a_la_instantanea() {
         ),
     ];
     for (componente, sensor, tipo, esperado) in casos {
-        let lectura = texto(&primera, componente, sensor, tipo);
+        let lectura = buscar(&primera, componente, sensor, tipo).lectura;
+        let lectura = lectura.map(|lectura| tipo.formatear(lectura));
         assert_eq!(lectura.as_deref(), esperado, "{componente}, {sensor}");
     }
     let sin_lectura = |c| {
