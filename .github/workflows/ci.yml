@@ -20,13 +20,29 @@ jobs:
       - run: cargo test --locked
       # Con --release no se compilan los datos falsos: tiene que andar igual.
       - run: cargo test --locked --release
-      - name: La versión de distribución no contiene los datos falsos
+      - name: El auxiliar compila y responde
         shell: pwsh
         run: |
+          dotnet build auxiliar -c Release -o target/release/auxiliar -p:RestoreLockedMode=true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Una línea es un pedido. Después se cierra stdin y el auxiliar termina.
+          $respuesta = '' | & target/release/auxiliar/pcmonitor-auxiliar.exe
+          if ($LASTEXITCODE) { throw "El auxiliar falló: $respuesta" }
+          if (-not ($respuesta | ConvertFrom-Json -Depth 100).componentes) { throw 'El auxiliar no encontró ningún Componente.' }
+      - name: La versión de distribución no contiene nada de mentira
+        shell: pwsh
+        run: |
+          cargo build --locked --examples
           cargo build --locked
           cargo build --locked --release
           # Los Componentes principales de los datos falsos se llaman "... de ejemplo".
-          $desarrollo = Select-String -Path target/debug/pcmonitor.exe -SimpleMatch 'de ejemplo' -Quiet
-          $distribucion = Select-String -Path target/release/pcmonitor.exe -SimpleMatch 'de ejemplo' -Quiet
-          if (-not $desarrollo) { throw 'La marca no aparece en la compilación de desarrollo: el chequeo no sirve.' }
-          if ($distribucion) { throw 'La versión de distribución contiene los datos falsos.' }
+          # El auxiliar de mentira se nombra a sí mismo en un mensaje de error.
+          $marcas = @{
+            'de ejemplo' = 'target/debug/pcmonitor.exe'
+            'auxiliar de mentira' = 'target/debug/examples/auxiliar_de_mentira.exe'
+          }
+          $distribucion = @('target/release/pcmonitor.exe') + (Get-ChildItem target/release/auxiliar -File).FullName
+          foreach ($marca in $marcas.Keys) {
+            if (-not (Select-String -Path $marcas[$marca] -SimpleMatch $marca -Quiet)) { throw "La marca '$marca' no aparece en $($marcas[$marca]): el chequeo no sirve." }
+            if (Select-String -Path $distribucion -SimpleMatch $marca -Quiet) { throw "La versión de distribución contiene '$marca'." }
+          }
