@@ -86,16 +86,16 @@ impl Dashboard {
     }
 
     pub fn dibujar(&mut self, frame: &mut Frame) {
-        let limitaciones = self.banner();
-        let alto = limitaciones.line_count(frame.area().width) as u16;
-        let [titulo, banner, cuerpo] = Layout::vertical([
+        let banner = self.banner();
+        let alto = banner.line_count(frame.area().width) as u16;
+        let [titulo, area_banner, cuerpo] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(alto),
             Constraint::Fill(1),
         ])
         .areas(frame.area());
         frame.render_widget(self.titulo(), titulo);
-        frame.render_widget(limitaciones, banner);
+        frame.render_widget(banner, area_banner);
         self.arbol.dibujar(
             frame,
             cuerpo,

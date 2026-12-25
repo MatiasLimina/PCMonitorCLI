@@ -190,31 +190,34 @@ fn normal(pedido: usize) -> Vec<Componente> {
     ]
 }
 
-/// Sin PawnIO no se leen el Super I/O, casi nada del CPU ni los timings de la RAM.
+/// Sin PawnIO no se leen el Super I/O, casi nada del CPU ni lo que informa
+/// cada módulo de RAM.
 fn sin_driver(pedido: usize) -> Vec<Componente> {
     let mut componentes = normal(pedido);
     for componente in &mut componentes {
         componente.subcomponentes.clear();
     }
-    dejar_solo(&mut componentes, "cpu", &[Carga]);
-    dejar_solo(&mut componentes, "ram", &[Carga, Datos]);
+    dejar_solo(&mut componentes, "cpu", |sensor| sensor.tipo == Carga);
+    dejar_solo(&mut componentes, "ram", |sensor| {
+        ["Memoria", "Usada"].contains(&sensor.nombre.as_str())
+    });
     componentes
 }
 
 /// El driver también pide permisos, así que falta lo mismo y el estado del disco.
 fn sin_admin(pedido: usize) -> Vec<Componente> {
     let mut componentes = sin_driver(pedido);
-    dejar_solo(&mut componentes, "disco", &[Throughput]);
+    dejar_solo(&mut componentes, "disco", |sensor| {
+        sensor.tipo == Throughput
+    });
     componentes
 }
 
-/// Saca los Sensores de los demás Tipos de un Componente principal.
-fn dejar_solo(componentes: &mut [Componente], id: &str, tipos: &[TipoDeSensor]) {
+/// Saca de un Componente principal los Sensores que no cumplen la condición.
+fn dejar_solo(componentes: &mut [Componente], id: &str, queda: impl Fn(&Sensor) -> bool) {
     let elegidos = componentes.iter_mut().filter(|c| c.id == Id::new(id));
     for componente in elegidos {
-        componente
-            .sensores
-            .retain(|sensor| tipos.contains(&sensor.tipo));
+        componente.sensores.retain(&queda);
     }
 }
 

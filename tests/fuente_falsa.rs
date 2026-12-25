@@ -147,10 +147,14 @@ fn sin_admin_y_sin_driver_traen_solo_los_sensores_que_se_podrian_leer() {
     use TipoDeSensor::*;
 
     for escenario in [Escenario::SinAdmin, Escenario::SinDriver] {
-        // Necesitan el driver: el Super I/O, casi todo el CPU y los timings.
+        // Necesitan el driver: el Super I/O, casi todo el CPU y lo que informa
+        // cada módulo de RAM.
         assert_eq!(tipos(escenario, "placa"), HashSet::new());
         assert_eq!(tipos(escenario, "cpu"), HashSet::from([Carga]));
-        assert_eq!(tipos(escenario, "ram"), HashSet::from([Carga, Datos]));
+        let pedidos = pedidos(escenario, 1);
+        let ram = pedidos[0].iter().find(|c| c.id == Id::new("ram")).unwrap();
+        let nombres: Vec<_> = ram.sensores.iter().map(|s| s.nombre.as_str()).collect();
+        assert_eq!(nombres, ["Memoria", "Usada"]);
         assert_eq!(tipos(escenario, "gpu"), tipos(Escenario::Normal, "gpu"));
     }
     // El estado del disco no usa el driver, pero sí pide permisos.
