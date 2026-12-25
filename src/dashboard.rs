@@ -5,10 +5,11 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::Stylize;
 use ratatui::text::Line;
+use ratatui::widgets::{Paragraph, Wrap};
 
 use crate::acumulado::Acumulado;
 use crate::arbol::Arbol;
-use crate::fuente::{ErrorFatal, FuenteDeSensores, Instantanea};
+use crate::fuente::{ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
 
 /// Cada cuánto se pide una Instantánea.
 const REFRESCO: Duration = Duration::from_secs(1);
@@ -85,15 +86,35 @@ impl Dashboard {
     }
 
     pub fn dibujar(&mut self, frame: &mut Frame) {
-        let [titulo, cuerpo] =
-            Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(frame.area());
+        let banner = self.banner();
+        let alto = banner.line_count(frame.area().width) as u16;
+        let [titulo, area_banner, cuerpo] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(alto),
+            Constraint::Fill(1),
+        ])
+        .areas(frame.area());
         frame.render_widget(self.titulo(), titulo);
+        frame.render_widget(banner, area_banner);
         self.arbol.dibujar(
             frame,
             cuerpo,
             &self.instantanea.componentes,
             &self.acumulado,
         );
+    }
+
+    /// Una línea por Limitación, con `sin_admin` primero. La marca muestra dónde
+    /// empieza cada una.
+    fn banner(&self) -> Paragraph<'static> {
+        let mut limitaciones: Vec<_> = self.instantanea.limitaciones.iter().collect();
+        limitaciones.sort_by_key(|limitacion| limitacion.codigo != Limitacion::SIN_ADMIN);
+        let lineas = limitaciones
+            .into_iter()
+            .map(|limitacion| Line::from(format!("! {}", limitacion.texto)));
+        Paragraph::new(lineas.collect::<Vec<_>>())
+            .wrap(Wrap { trim: true })
+            .yellow()
     }
 
     /// El escenario va primero para que se lea aunque la terminal sea angosta.

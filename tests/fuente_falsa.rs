@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use pcmonitor::fuente::{Componente, FuenteDeSensores, Id, Sensor};
+use pcmonitor::fuente::{Componente, FuenteDeSensores, Id, Sensor, TipoDeSensor};
 use pcmonitor::fuente_falsa::{Escenario, FuenteFalsa};
 
 /// Los Componentes de varios pedidos seguidos a una Fuente recién creada.
@@ -119,6 +119,55 @@ fn los_ids_son_unicos_y_estables() {
     }
 }
 
+fn codigos(escenario: Escenario) -> Vec<String> {
+    let instantanea = FuenteFalsa::new(escenario).instantanea().unwrap();
+    let limitaciones = instantanea.limitaciones.into_iter();
+    limitaciones.map(|limitacion| limitacion.codigo).collect()
+}
+
+#[test]
+fn cada_escenario_trae_las_limitaciones_que_le_tocan() {
+    assert_eq!(codigos(Escenario::SinAdmin), ["sin_admin"]);
+    assert_eq!(codigos(Escenario::SinDriver), ["driver_no_instalado"]);
+    assert_eq!(codigos(Escenario::Normal), [""; 0]);
+    assert_eq!(codigos(Escenario::SensoresIntermitentes), [""; 0]);
+}
+
+/// Los Tipos de sensor que trae el Componente principal con ese id.
+fn tipos(escenario: Escenario, id: &str) -> HashSet<TipoDeSensor> {
+    let pedidos = pedidos(escenario, 1);
+    let componente = pedidos[0].iter().find(|c| c.id == Id::new(id));
+    let componente = componente.unwrap_or_else(|| panic!("falta {id} en {escenario:?}"));
+    let sensores = sensores(std::slice::from_ref(componente));
+    sensores.iter().map(|sensor| sensor.tipo).collect()
+}
+
+#[test]
+fn sin_admin_y_sin_driver_traen_solo_los_sensores_que_se_podrian_leer() {
+    use TipoDeSensor::*;
+
+    for escenario in [Escenario::SinAdmin, Escenario::SinDriver] {
+        // Necesitan el driver: el Super I/O, casi todo el CPU y lo que informa
+        // cada módulo de RAM.
+        assert_eq!(tipos(escenario, "placa"), HashSet::new());
+        assert_eq!(tipos(escenario, "cpu"), HashSet::from([Carga]));
+        let pedidos = pedidos(escenario, 1);
+        let ram = pedidos[0].iter().find(|c| c.id == Id::new("ram")).unwrap();
+        let nombres: Vec<_> = ram.sensores.iter().map(|s| s.nombre.as_str()).collect();
+        assert_eq!(nombres, ["Memoria", "Usada"]);
+        assert_eq!(tipos(escenario, "gpu"), tipos(Escenario::Normal, "gpu"));
+    }
+    // El estado del disco no usa el driver, pero sí pide permisos.
+    assert_eq!(
+        tipos(Escenario::SinDriver, "disco"),
+        tipos(Escenario::Normal, "disco")
+    );
+    assert_eq!(
+        tipos(Escenario::SinAdmin, "disco"),
+        HashSet::from([Throughput])
+    );
+}
+
 /// El CI busca esta marca para comprobar que la versión de distribución no los trae.
 #[test]
 fn los_componentes_principales_se_llaman_de_ejemplo() {
@@ -135,12 +184,18 @@ fn los_componentes_principales_se_llaman_de_ejemplo() {
 
 #[test]
 fn cada_escenario_se_elige_por_su_nombre() {
-    for nombre in ["normal", "sensores-intermitentes"] {
+    let nombres = [
+        "normal",
+        "sin-admin",
+        "sin-driver",
+        "sensores-intermitentes",
+    ];
+    for nombre in nombres {
         assert_eq!(Escenario::con_nombre(nombre).unwrap().nombre(), nombre);
     }
 
     let error = Escenario::con_nombre("inventado").unwrap_err().to_string();
-    for texto in ["inventado", "normal", "sensores-intermitentes"] {
+    for texto in nombres.into_iter().chain(["inventado"]) {
         assert!(error.contains(texto), "falta {texto}: {error}");
     }
 }

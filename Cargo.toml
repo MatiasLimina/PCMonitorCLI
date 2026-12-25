@@ -6,4 +6,5 @@ description = "Monitor de hardware para la terminal"
 publish = false
 
 [dependencies]
-ratatui = "0.30.2"
+# `Paragraph::line_count`, para saber cuánto ocupa el banner, todavía es inestable.
+ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }

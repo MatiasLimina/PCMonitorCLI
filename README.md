@@ -15,6 +15,8 @@ cargo test
 | Escenario | Qué muestra |
 |---|---|
 | `normal` (por defecto) | Todo anda. Incluye Sensores sin Lectura y estáticos |
+| `sin-admin` | El banner de la Limitación por falta de permisos, sin los Sensores que los necesitan |
+| `sin-driver` | El banner de la Limitación por falta de PawnIO, sin los Sensores que lo necesitan |
 | `sensores-intermitentes` | Sensores y Componentes que desaparecen y vuelven, y uno que pierde la Lectura por un rato |
 
 Los datos falsos existen solo en la compilación de desarrollo. Con `--release` no se compilan y, hasta que exista la Fuente real, la app sale con un aviso.
