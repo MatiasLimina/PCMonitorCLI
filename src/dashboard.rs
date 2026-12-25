@@ -64,7 +64,9 @@ impl Dashboard {
         }
         match tecla.code {
             KeyCode::Char('q') | KeyCode::Esc => Orden::Salir,
-            KeyCode::Char('c') if tecla.modifiers.contains(KeyModifiers::CONTROL) => Orden::Salir,
+            KeyCode::Char('c' | 'C') if tecla.modifiers.contains(KeyModifiers::CONTROL) => {
+                Orden::Salir
+            }
             _ => Orden::Seguir,
         }
     }

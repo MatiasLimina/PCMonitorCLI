@@ -25,7 +25,7 @@ jobs:
         run: |
           cargo build --locked
           cargo build --locked --release
-          # Todos los Componentes del escenario falso se llaman "... de ejemplo".
+          # Los Componentes principales de los datos falsos se llaman "... de ejemplo".
           $desarrollo = Select-String -Path target/debug/pcmonitor.exe -SimpleMatch 'de ejemplo' -Quiet
           $distribucion = Select-String -Path target/release/pcmonitor.exe -SimpleMatch 'de ejemplo' -Quiet
           if (-not $desarrollo) { throw 'La marca no aparece en la compilación de desarrollo: el chequeo no sirve.' }

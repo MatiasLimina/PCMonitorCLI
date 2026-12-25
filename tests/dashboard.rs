@@ -226,6 +226,8 @@ fn q_esc_y_ctrl_c_cierran_la_app() {
         tecla(KeyCode::Char('q'), KeyModifiers::NONE),
         tecla(KeyCode::Esc, KeyModifiers::NONE),
         tecla(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        // Así llega con Bloq Mayús.
+        tecla(KeyCode::Char('C'), KeyModifiers::CONTROL),
     ] {
         assert_eq!(d.tecla(salir), Orden::Salir, "{salir:?}");
     }
