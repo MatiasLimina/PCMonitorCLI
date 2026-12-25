@@ -267,12 +267,14 @@ fn re_pag_y_av_pag_avanzan_lo_que_entra_en_pantalla() {
 }
 
 #[test]
-fn al_agrandar_la_terminal_no_queda_lugar_vacio() {
+fn al_cambiar_el_alto_la_seleccion_sigue_visible_y_no_queda_lugar_vacio() {
     let mut d = lista_larga();
     apretar(&mut d, [KeyCode::End]);
-    assert_eq!(arbol(&mut d, 5).len(), 5);
+    assert_eq!(seleccion(&mut d, 30), "T20");
 
-    assert_eq!(arbol(&mut d, 30).len(), 22);
+    assert_eq!(seleccion(&mut d, 5), "T20", "al achicar");
+    assert_eq!(arbol(&mut d, 5).len(), 5);
+    assert_eq!(arbol(&mut d, 30).len(), 22, "al agrandar");
 }
 
 #[test]
