@@ -53,7 +53,7 @@ fn instantanea(componentes: Vec<Componente>) -> Instantanea {
     }
 }
 
-fn pantalla(dashboard: &Dashboard, ancho: u16, alto: u16) -> Vec<String> {
+fn pantalla(dashboard: &mut Dashboard, ancho: u16, alto: u16) -> Vec<String> {
     let mut terminal = Terminal::new(TestBackend::new(ancho, alto)).unwrap();
     terminal.draw(|frame| dashboard.dibujar(frame)).unwrap();
     let buffer = terminal.backend().buffer();
@@ -63,6 +63,406 @@ fn pantalla(dashboard: &Dashboard, ancho: u16, alto: u16) -> Vec<String> {
         .map(|fila| fila.iter().map(|c| c.symbol()).collect::<String>())
         .map(|fila| fila.trim_end().to_string())
         .collect()
+}
+
+fn tecla(codigo: KeyCode) -> KeyEvent {
+    KeyEvent::new(codigo, KeyModifiers::NONE)
+}
+
+/// Las filas del Árbol sin los valores, en una terminal con lugar para `alto` filas.
+fn arbol(dashboard: &mut Dashboard, alto: u16) -> Vec<String> {
+    // Arriba van el título y el encabezado. Los valores ocupan 39 columnas.
+    let filas = pantalla(dashboard, 80, alto + 2).split_off(2);
+    let sin_valores = |fila: String| fila.chars().take(41).collect::<String>();
+    filas
+        .into_iter()
+        .map(|fila| sin_valores(fila).trim_end().to_string())
+        .filter(|fila| !fila.is_empty())
+        .collect()
+}
+
+#[test]
+fn al_abrir_solo_se_ven_los_caminos_hasta_temperatura() {
+    let s = |tipo| sensor("X", tipo, Some(1.0));
+    let mut d = dashboard([Ok(instantanea(vec![
+        componente(
+            "Placa",
+            vec![s(TipoDeSensor::Voltaje)],
+            vec![
+                componente(
+                    "Super I/O",
+                    vec![s(TipoDeSensor::Ventilador), s(TipoDeSensor::Temperatura)],
+                    vec![],
+                ),
+                componente("Red", vec![s(TipoDeSensor::Throughput)], vec![]),
+            ],
+        ),
+        componente("RAM", vec![s(TipoDeSensor::Carga)], vec![]),
+    ]))]);
+
+    d.avanzar(Instant::now()).unwrap();
+
+    assert_eq!(
+        arbol(&mut d, 20),
+        [
+            "> ▼ Placa",
+            "    ► Voltaje",
+            "    ▼ Super I/O",
+            "      ▼ Temperatura",
+            "          X",
+            "      ► Ventilador",
+            "    ► Red",
+            "  ► RAM",
+        ]
+    );
+}
+
+/// Un CPU con dos Tipos de sensor y una placa con un subcomponente.
+fn pc() -> Result<Instantanea, ErrorFatal> {
+    Ok(instantanea(vec![
+        componente(
+            "CPU",
+            vec![
+                sensor("Tdie", TipoDeSensor::Temperatura, Some(50.0)),
+                sensor("Total", TipoDeSensor::Carga, Some(10.0)),
+            ],
+            vec![],
+        ),
+        componente(
+            "Placa",
+            vec![],
+            vec![componente(
+                "Super I/O",
+                vec![sensor("VRM", TipoDeSensor::Temperatura, Some(48.0))],
+                vec![],
+            )],
+        ),
+    ]))
+}
+
+#[test]
+fn e_expande_todo_y_c_colapsa_todo() {
+    let mut d = dashboard([pc()]);
+    d.avanzar(Instant::now()).unwrap();
+
+    d.tecla(tecla(KeyCode::Char('c')));
+    assert_eq!(arbol(&mut d, 20), ["> ► CPU", "  ► Placa"]);
+
+    d.tecla(tecla(KeyCode::Char('e')));
+    assert_eq!(
+        arbol(&mut d, 20),
+        [
+            "> ▼ CPU",
+            "    ▼ Temperatura",
+            "        Tdie",
+            "    ▼ Carga",
+            "        Total",
+            "  ▼ Placa",
+            "    ▼ Super I/O",
+            "      ▼ Temperatura",
+            "          VRM",
+        ]
+    );
+}
+
+fn apretar(d: &mut Dashboard, teclas: impl IntoIterator<Item = KeyCode>) {
+    for codigo in teclas {
+        d.tecla(tecla(codigo));
+    }
+}
+
+/// La fila seleccionada, sin sangría ni marcas. Falla si no está en pantalla.
+fn seleccion(d: &mut Dashboard, alto: u16) -> String {
+    let filas = arbol(d, alto);
+    let marcadas: Vec<_> = filas.iter().filter_map(|f| f.strip_prefix('>')).collect();
+    assert_eq!(
+        marcadas.len(),
+        1,
+        "tiene que haber una selección: {filas:#?}"
+    );
+    marcadas[0].trim_start_matches([' ', '▼', '►']).to_string()
+}
+
+/// Un Componente "PC" con los Sensores T1 a T20: 22 filas a la vista.
+fn lista_larga() -> Dashboard {
+    let sensores = (1..=20)
+        .map(|i| sensor(&format!("T{i}"), TipoDeSensor::Temperatura, Some(40.0)))
+        .collect();
+    let mut d = dashboard([Ok(instantanea(vec![componente("PC", sensores, vec![])]))]);
+    d.avanzar(Instant::now()).unwrap();
+    d
+}
+
+#[test]
+fn las_flechas_y_j_k_mueven_de_a_una_fila_sin_pasarse() {
+    for (abajo, arriba) in [
+        (KeyCode::Down, KeyCode::Up),
+        (KeyCode::Char('j'), KeyCode::Char('k')),
+    ] {
+        let mut d = lista_larga();
+
+        apretar(&mut d, [abajo, abajo]);
+        assert_eq!(seleccion(&mut d, 30), "T1");
+        apretar(&mut d, [arriba]);
+        assert_eq!(seleccion(&mut d, 30), "Temperatura");
+        apretar(&mut d, [arriba, arriba, arriba]);
+        assert_eq!(seleccion(&mut d, 30), "PC");
+        apretar(&mut d, [abajo; 50]);
+        assert_eq!(seleccion(&mut d, 30), "T20");
+    }
+}
+
+#[test]
+fn home_end_y_g_van_a_los_extremos() {
+    for (inicio, fin) in [
+        (KeyCode::Home, KeyCode::End),
+        (KeyCode::Char('g'), KeyCode::Char('G')),
+    ] {
+        let mut d = lista_larga();
+
+        apretar(&mut d, [fin]);
+        assert_eq!(seleccion(&mut d, 5), "T20");
+        apretar(&mut d, [inicio]);
+        assert_eq!(seleccion(&mut d, 5), "PC");
+    }
+}
+
+#[test]
+fn la_seleccion_queda_visible_y_la_pantalla_se_mueve_solo_si_hace_falta() {
+    let mut d = lista_larga();
+    let primera = |d: &mut Dashboard| arbol(d, 5)[0].trim_start_matches([' ', '>']).to_string();
+
+    for _ in 0..21 {
+        apretar(&mut d, [KeyCode::Down]);
+        seleccion(&mut d, 5);
+    }
+    assert_eq!(primera(&mut d), "T16");
+
+    apretar(&mut d, [KeyCode::Up; 4]);
+    assert_eq!(seleccion(&mut d, 5), "T16");
+    assert_eq!(primera(&mut d), "T16", "todavía entraba");
+
+    apretar(&mut d, [KeyCode::Up]);
+    assert_eq!(primera(&mut d), "T15");
+}
+
+#[test]
+fn re_pag_y_av_pag_avanzan_lo_que_entra_en_pantalla() {
+    let mut d = lista_larga();
+    assert_eq!(seleccion(&mut d, 5), "PC");
+
+    apretar(&mut d, [KeyCode::PageDown]);
+    assert_eq!(seleccion(&mut d, 5), "T4");
+    assert_eq!(arbol(&mut d, 5)[4].trim(), "T8", "pasa la página entera");
+
+    apretar(&mut d, [KeyCode::PageDown; 9]);
+    assert_eq!(seleccion(&mut d, 5), "T20");
+    assert_eq!(arbol(&mut d, 5).len(), 5, "no deja lugar vacío al final");
+
+    apretar(&mut d, [KeyCode::PageUp]);
+    assert_eq!(seleccion(&mut d, 5), "T15");
+
+    apretar(&mut d, [KeyCode::PageUp; 9]);
+    assert_eq!(seleccion(&mut d, 5), "PC");
+}
+
+#[test]
+fn al_agrandar_la_terminal_no_queda_lugar_vacio() {
+    let mut d = lista_larga();
+    apretar(&mut d, [KeyCode::End]);
+    assert_eq!(arbol(&mut d, 5).len(), 5);
+
+    assert_eq!(arbol(&mut d, 30).len(), 22);
+}
+
+#[test]
+fn moverse_sin_componentes_no_rompe_nada() {
+    let mut d = dashboard([Ok(instantanea(vec![]))]);
+    let teclas = [
+        KeyCode::Down,
+        KeyCode::Up,
+        KeyCode::PageDown,
+        KeyCode::PageUp,
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::Enter,
+        KeyCode::Left,
+        KeyCode::Right,
+        KeyCode::Char('e'),
+        KeyCode::Char('c'),
+    ];
+
+    apretar(&mut d, teclas);
+    d.avanzar(Instant::now()).unwrap();
+    apretar(&mut d, teclas);
+
+    assert_eq!(arbol(&mut d, 5), [""; 0]);
+}
+
+#[test]
+fn enter_y_espacio_alternan_la_rama_seleccionada() {
+    for alternar in [KeyCode::Enter, KeyCode::Char(' ')] {
+        let mut d = dashboard([pc()]);
+        d.avanzar(Instant::now()).unwrap();
+        let abierto = arbol(&mut d, 20);
+
+        apretar(&mut d, [alternar]);
+        assert_eq!(
+            arbol(&mut d, 20),
+            [
+                "> ► CPU",
+                "  ▼ Placa",
+                "    ▼ Super I/O",
+                "      ▼ Temperatura",
+                "          VRM",
+            ]
+        );
+        apretar(&mut d, [alternar]);
+        assert_eq!(arbol(&mut d, 20), abierto);
+
+        // Un Sensor no tiene nada que abrir.
+        apretar(&mut d, [KeyCode::Down, KeyCode::Down]);
+        let en_sensor = arbol(&mut d, 20);
+        apretar(&mut d, [alternar]);
+        assert_eq!(arbol(&mut d, 20), en_sensor);
+    }
+}
+
+#[test]
+fn izquierda_colapsa_o_sube_al_padre_y_derecha_expande() {
+    let mut d = dashboard([pc()]);
+    d.avanzar(Instant::now()).unwrap();
+    apretar(&mut d, [KeyCode::End]);
+    assert_eq!(seleccion(&mut d, 20), "VRM");
+
+    apretar(&mut d, [KeyCode::Left]);
+    assert_eq!(seleccion(&mut d, 20), "Temperatura");
+    apretar(&mut d, [KeyCode::Left]);
+    assert_eq!(arbol(&mut d, 20)[6..], [">     ► Temperatura"]);
+    apretar(&mut d, [KeyCode::Left]);
+    assert_eq!(seleccion(&mut d, 20), "Super I/O");
+    apretar(&mut d, [KeyCode::Left, KeyCode::Left]);
+    assert_eq!(seleccion(&mut d, 20), "Placa");
+    // Colapsa la raíz; de ahí no hay adónde subir.
+    apretar(&mut d, [KeyCode::Left, KeyCode::Left]);
+    let cerrado = arbol(&mut d, 20);
+    assert_eq!(cerrado[4..], ["> ► Placa"]);
+
+    // Las ramas de adentro vuelven como estaban.
+    apretar(&mut d, [KeyCode::Right]);
+    assert_eq!(arbol(&mut d, 20)[4..], ["> ▼ Placa", "    ► Super I/O"]);
+    // Sobre una rama ya abierta no hace nada.
+    apretar(&mut d, [KeyCode::Right]);
+    assert_eq!(arbol(&mut d, 20)[4..], ["> ▼ Placa", "    ► Super I/O"]);
+}
+
+#[test]
+fn colapsar_todo_deja_la_seleccion_en_el_componente_que_la_contenia() {
+    let mut d = dashboard([pc()]);
+    d.avanzar(Instant::now()).unwrap();
+    apretar(&mut d, [KeyCode::End, KeyCode::Char('c')]);
+
+    assert_eq!(arbol(&mut d, 20), ["  ► CPU", "> ► Placa"]);
+}
+
+#[test]
+fn expandir_todo_no_mueve_la_seleccion() {
+    let mut d = dashboard([pc()]);
+    d.avanzar(Instant::now()).unwrap();
+    apretar(&mut d, [KeyCode::End, KeyCode::Char('e')]);
+
+    assert_eq!(seleccion(&mut d, 4), "VRM");
+}
+
+/// Un Componente con esos Sensores, todos de Temperatura.
+fn con_sensores(nombre: &str, sensores: &[&str]) -> Componente {
+    let sensor = |s: &&str| sensor(s, TipoDeSensor::Temperatura, Some(40.0));
+    componente(nombre, sensores.iter().map(sensor).collect(), vec![])
+}
+
+#[test]
+fn un_refresco_no_cambia_la_seleccion_ni_lo_expandido() {
+    let gpu = componente(
+        "GPU",
+        vec![sensor("Núcleo", TipoDeSensor::Temperatura, Some(44.0))],
+        vec![],
+    );
+    let mut con_gpu = pc().unwrap();
+    con_gpu.componentes.insert(0, gpu);
+    let mut d = dashboard([pc(), pc(), Ok(con_gpu)]);
+    let inicio = Instant::now();
+    d.avanzar(inicio).unwrap();
+    // Al revés de como arranca: Carga abierta y Temperatura cerrada.
+    apretar(&mut d, [KeyCode::Down, KeyCode::Left]);
+    apretar(&mut d, [KeyCode::Down, KeyCode::Right, KeyCode::Down]);
+    let antes = arbol(&mut d, 20);
+    assert_eq!(
+        antes[..4],
+        [
+            "  ▼ CPU",
+            "    ► Temperatura",
+            "    ▼ Carga",
+            ">       Total",
+        ]
+    );
+
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+    assert_eq!(arbol(&mut d, 20), antes);
+
+    // Aparece un Componente arriba: la selección sigue en el mismo Sensor.
+    d.avanzar(inicio + Duration::from_secs(2)).unwrap();
+    let despues = arbol(&mut d, 20);
+    assert_eq!(despues[0], "  ▼ GPU");
+    assert_eq!(despues[3..], antes);
+}
+
+#[test]
+fn si_desaparece_lo_seleccionado_la_seleccion_pasa_a_lo_mas_cercano() {
+    let mut d = dashboard([
+        Ok(instantanea(vec![
+            con_sensores("CPU", &["A", "B", "C"]),
+            con_sensores("GPU", &["D"]),
+        ])),
+        Ok(instantanea(vec![
+            con_sensores("CPU", &["A", "C"]),
+            con_sensores("GPU", &["D"]),
+        ])),
+        Ok(instantanea(vec![con_sensores("CPU", &["A", "C"])])),
+        Ok(instantanea(vec![])),
+        Ok(instantanea(vec![con_sensores("CPU", &["A"])])),
+    ]);
+    let inicio = Instant::now();
+    let segundo = |s| inicio + Duration::from_secs(s);
+
+    d.avanzar(segundo(0)).unwrap();
+    apretar(&mut d, [KeyCode::Down; 3]);
+    assert_eq!(seleccion(&mut d, 20), "B");
+
+    d.avanzar(segundo(1)).unwrap();
+    assert_eq!(seleccion(&mut d, 20), "C", "la que sigue");
+
+    apretar(&mut d, [KeyCode::End]);
+    d.avanzar(segundo(2)).unwrap();
+    assert_eq!(seleccion(&mut d, 20), "C", "no hay siguiente: la anterior");
+
+    d.avanzar(segundo(3)).unwrap();
+    assert_eq!(arbol(&mut d, 20), [""; 0]);
+    d.avanzar(segundo(4)).unwrap();
+    assert_eq!(seleccion(&mut d, 20), "CPU", "vuelve a haber filas");
+}
+
+#[test]
+fn una_rama_que_desaparece_vuelve_como_estaba() {
+    let vacia = || Ok(instantanea(vec![]));
+    let mut d = dashboard([pc(), vacia(), pc()]);
+    let inicio = Instant::now();
+    d.avanzar(inicio).unwrap();
+    apretar(&mut d, [KeyCode::Char('c')]);
+
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+    d.avanzar(inicio + Duration::from_secs(2)).unwrap();
+
+    assert_eq!(arbol(&mut d, 20), ["> ► CPU", "  ► Placa"]);
 }
 
 #[test]
@@ -83,19 +483,21 @@ fn muestra_el_arbol_con_subcomponentes_y_columnas_a_la_derecha() {
 
     d.avanzar(Instant::now()).unwrap();
 
+    d.tecla(tecla(KeyCode::Char('e')));
+
     assert_eq!(
-        pantalla(&d, 60, 11)[1..],
+        pantalla(&mut d, 60, 11)[1..],
         [
-            "Sensor                       Valor          Mín          Máx",
-            "Placa madre",
-            "  Temperatura",
-            "    Zona                   41.0 °C            —            —",
-            "  Super I/O",
-            "    Temperatura",
-            "      System               36.3 °C            —            —",
-            "      VRM                 108.5 °C            —            —",
-            "    Ventilador",
-            "      CPU Fan             1220 RPM            —            —",
+            "  Sensor                     Valor          Mín          Máx",
+            "> ▼ Placa madre",
+            "    ▼ Temperatura",
+            "        Zona               41.0 °C            —            —",
+            "    ▼ Super I/O",
+            "      ▼ Temperatura",
+            "          System           36.3 °C            —            —",
+            "          VRM             108.5 °C            —            —",
+            "      ▼ Ventilador",
+            "          CPU Fan         1220 RPM            —            —",
         ]
     );
 }
@@ -127,9 +529,10 @@ fn cada_valor_lleva_la_unidad_de_su_tipo_de_sensor() {
             vec![],
         )]))]);
         d.avanzar(Instant::now()).unwrap();
+        d.tecla(tecla(KeyCode::Char('e')));
 
         // Sin la columna del nombre: Valor, Mín y Máx, tal cual se ven.
-        let fila = &pantalla(&d, 60, 5)[4];
+        let fila = &pantalla(&mut d, 60, 5)[4];
         let valores = fila.trim_start().strip_prefix('X').unwrap().trim();
         assert_eq!(
             valores,
@@ -152,11 +555,13 @@ fn un_sensor_sin_lectura_muestra_una_raya_y_no_un_cero() {
 
     d.avanzar(Instant::now()).unwrap();
 
+    d.tecla(tecla(KeyCode::Char('e')));
+
     assert_eq!(
-        pantalla(&d, 60, 6)[4..],
+        pantalla(&mut d, 60, 6)[4..],
         [
-            "    Vacío                        —            —            —",
-            "    Quieto                   0.0 %            —            —",
+            "        Vacío                    —            —            —",
+            "        Quieto               0.0 %            —            —",
         ]
     );
 }
@@ -178,33 +583,39 @@ fn pide_una_instantanea_por_segundo() {
     ]);
     let inicio = Instant::now();
     let ms = Duration::from_millis;
-    let visible = |d: &Dashboard, valor: &str| pantalla(d, 60, 5)[4].contains(valor);
+    let visible = |d: &mut Dashboard, valor: &str| pantalla(d, 60, 5)[4].contains(valor);
 
     d.avanzar(inicio).unwrap();
-    assert!(visible(&d, "41.0 °C"));
+    assert!(visible(&mut d, "41.0 °C"));
     assert_eq!(d.espera(inicio), ms(1000));
 
     d.avanzar(inicio + ms(999)).unwrap();
-    assert!(visible(&d, "41.0 °C"));
+    assert!(visible(&mut d, "41.0 °C"));
     assert_eq!(d.espera(inicio + ms(999)), ms(1));
 
     d.avanzar(inicio + ms(1000)).unwrap();
-    assert!(visible(&d, "42.0 °C"));
+    assert!(visible(&mut d, "42.0 °C"));
 
     // Tras una pausa larga pide una sola vez: no intenta recuperar las perdidas.
     d.avanzar(inicio + ms(9000)).unwrap();
     d.avanzar(inicio + ms(9001)).unwrap();
-    assert!(visible(&d, "43.0 °C"));
+    assert!(visible(&mut d, "43.0 °C"));
 }
 
 #[test]
 fn el_nombre_del_escenario_esta_siempre_en_pantalla() {
     let mut d = dashboard([con_temperatura(41.0)]);
-    assert!(pantalla(&d, 60, 5)[0].contains("prueba"), "antes de pedir");
+    assert!(
+        pantalla(&mut d, 60, 5)[0].contains("prueba"),
+        "antes de pedir"
+    );
 
     d.avanzar(Instant::now()).unwrap();
-    assert!(pantalla(&d, 60, 5)[0].contains("prueba"));
-    assert!(pantalla(&d, 24, 1)[0].contains("prueba"), "terminal chica");
+    assert!(pantalla(&mut d, 60, 5)[0].contains("prueba"));
+    assert!(
+        pantalla(&mut d, 24, 1)[0].contains("prueba"),
+        "terminal chica"
+    );
 }
 
 #[test]
@@ -214,20 +625,20 @@ fn sin_escenario_no_habla_de_datos_falsos() {
 
     d.avanzar(Instant::now()).unwrap();
 
-    assert_eq!(pantalla(&d, 60, 5)[0], "PCMonitor");
+    assert_eq!(pantalla(&mut d, 60, 5)[0], "PCMonitor");
 }
 
 #[test]
 fn q_esc_y_ctrl_c_cierran_la_app() {
     let mut d = dashboard([]);
-    let tecla = |codigo, modificadores| KeyEvent::new(codigo, modificadores);
+    let ctrl = |codigo| KeyEvent::new(codigo, KeyModifiers::CONTROL);
 
     for salir in [
-        tecla(KeyCode::Char('q'), KeyModifiers::NONE),
-        tecla(KeyCode::Esc, KeyModifiers::NONE),
-        tecla(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        tecla(KeyCode::Char('q')),
+        tecla(KeyCode::Esc),
+        ctrl(KeyCode::Char('c')),
         // Así llega con Bloq Mayús.
-        tecla(KeyCode::Char('C'), KeyModifiers::CONTROL),
+        ctrl(KeyCode::Char('C')),
     ] {
         assert_eq!(d.tecla(salir), Orden::Salir, "{salir:?}");
     }
@@ -238,8 +649,8 @@ fn q_esc_y_ctrl_c_cierran_la_app() {
         KeyEventKind::Release,
     );
     for seguir in [
-        tecla(KeyCode::Char('c'), KeyModifiers::NONE),
-        tecla(KeyCode::Char('x'), KeyModifiers::NONE),
+        tecla(KeyCode::Char('c')),
+        tecla(KeyCode::Char('x')),
         soltar_q,
     ] {
         assert_eq!(d.tecla(seguir), Orden::Seguir, "{seguir:?}");
