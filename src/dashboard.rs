@@ -6,6 +6,7 @@ use ratatui::layout::{Constraint, Layout};
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 
+use crate::acumulado::Acumulado;
 use crate::arbol::Arbol;
 use crate::fuente::{ErrorFatal, FuenteDeSensores, Instantanea};
 
@@ -23,6 +24,7 @@ pub struct Dashboard {
     fuente: Box<dyn FuenteDeSensores>,
     escenario: Option<String>,
     instantanea: Instantanea,
+    acumulado: Acumulado,
     arbol: Arbol,
     /// `None` hasta el primer pedido.
     proximo_pedido: Option<Instant>,
@@ -35,6 +37,7 @@ impl Dashboard {
             fuente,
             escenario,
             instantanea: Instantanea::default(),
+            acumulado: Acumulado::default(),
             arbol: Arbol::default(),
             proximo_pedido: None,
         }
@@ -46,6 +49,7 @@ impl Dashboard {
             let nueva = self.fuente.instantanea()?;
             self.arbol
                 .actualizar(&self.instantanea.componentes, &nueva.componentes);
+            self.acumulado.actualizar(&nueva.componentes);
             self.instantanea = nueva;
             self.proximo_pedido = Some(ahora + REFRESCO);
         }
@@ -69,6 +73,10 @@ impl Dashboard {
             KeyCode::Char('c' | 'C') if tecla.modifiers.contains(KeyModifiers::CONTROL) => {
                 Orden::Salir
             }
+            KeyCode::Char('r') => {
+                self.acumulado.reiniciar();
+                Orden::Seguir
+            }
             otra => {
                 self.arbol.tecla(otra, &self.instantanea.componentes);
                 Orden::Seguir
@@ -80,8 +88,12 @@ impl Dashboard {
         let [titulo, cuerpo] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(frame.area());
         frame.render_widget(self.titulo(), titulo);
-        self.arbol
-            .dibujar(frame, cuerpo, &self.instantanea.componentes);
+        self.arbol.dibujar(
+            frame,
+            cuerpo,
+            &self.instantanea.componentes,
+            &self.acumulado,
+        );
     }
 
     /// El escenario va primero para que se lea aunque la terminal sea angosta.

@@ -9,6 +9,7 @@ use ratatui::style::Style;
 use ratatui::text::Text;
 use ratatui::widgets::{Row, Table, TableState};
 
+use crate::acumulado::{Acumulado, Cambio};
 use crate::fuente::{Componente, Id, Sensor, TipoDeSensor};
 
 /// Lo que se muestra donde no hay valor, para distinguirlo de un cero.
@@ -101,16 +102,25 @@ impl Arbol {
         }
     }
 
-    pub fn dibujar(&mut self, frame: &mut Frame, area: Rect, componentes: &[Componente]) {
+    pub fn dibujar(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        componentes: &[Componente],
+        acumulado: &Acumulado,
+    ) {
         let filas = self.filas(componentes);
         let anchos = [
             Constraint::Fill(1),
             Constraint::Length(12),
+            // La flecha.
+            Constraint::Length(1),
             Constraint::Length(12),
             Constraint::Length(12),
         ];
-        let tabla = Table::new(filas.iter().map(|fila| self.dibujar_fila(fila)), anchos)
-            .header(fila_con_valores("Sensor", "Valor", "Mín", "Máx"))
+        let dibujadas = filas.iter().map(|fila| self.dibujar_fila(fila, acumulado));
+        let tabla = Table::new(dibujadas, anchos)
+            .header(fila_con_valores("Sensor", "Valor", "", "Mín", "Máx"))
             .row_highlight_style(Style::new().reversed())
             .highlight_symbol("> ");
 
@@ -248,7 +258,7 @@ impl Arbol {
         }
     }
 
-    fn dibujar_fila(&self, fila: &Fila) -> Row<'static> {
+    fn dibujar_fila(&self, fila: &Fila, acumulado: &Acumulado) -> Row<'static> {
         let sangria = "  ".repeat(fila.nivel);
         match fila.contenido {
             Contenido::Rama(nombre) => {
@@ -260,13 +270,25 @@ impl Arbol {
                 Row::new([format!("{sangria}{marca} {nombre}")])
             }
             Contenido::Sensor(sensor) => {
-                let valor = match sensor.lectura {
-                    Some(lectura) => sensor.tipo.formatear(lectura),
+                let formatear = |valor: Option<f64>| match valor {
+                    Some(valor) => sensor.tipo.formatear(valor),
                     None => SIN_VALOR.to_string(),
                 };
+                let flecha = match acumulado.cambio(&sensor.id) {
+                    Some(Cambio::Subio) => "↑",
+                    Some(Cambio::Bajo) => "↓",
+                    None => "",
+                };
+                let extremos = acumulado.min_max(&sensor.id);
                 // Dos espacios en el lugar de la marca de las ramas.
                 let nombre = format!("{sangria}  {}", sensor.nombre);
-                fila_con_valores(&nombre, &valor, SIN_VALOR, SIN_VALOR)
+                fila_con_valores(
+                    &nombre,
+                    &formatear(sensor.lectura),
+                    flecha,
+                    &formatear(extremos.map(|e| e.min)),
+                    &formatear(extremos.map(|e| e.max)),
+                )
             }
         }
     }
@@ -283,11 +305,12 @@ enum Contenido<'a> {
     Sensor(&'a Sensor),
 }
 
-fn fila_con_valores(sensor: &str, valor: &str, min: &str, max: &str) -> Row<'static> {
+fn fila_con_valores(sensor: &str, valor: &str, flecha: &str, min: &str, max: &str) -> Row<'static> {
     let a_la_derecha = |texto: &str| Text::from(texto.to_string()).right_aligned();
     Row::new([
         Text::from(sensor.to_string()),
         a_la_derecha(valor),
+        Text::from(flecha.to_string()),
         a_la_derecha(min),
         a_la_derecha(max),
     ])

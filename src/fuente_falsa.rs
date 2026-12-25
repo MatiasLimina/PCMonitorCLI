@@ -2,18 +2,34 @@
 
 use crate::fuente::{
     Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Sensor, TipoDeSensor,
+    TipoDeSensor::*,
 };
+use Valor::*;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Escenario {
     /// Todo anda: incluye Sensores sin Lectura y estáticos.
     Normal,
+    /// Hay Sensores y Componentes que se van y vuelven, y otros que pierden la
+    /// Lectura por un rato.
+    SensoresIntermitentes,
 }
 
 impl Escenario {
+    pub const TODOS: [Self; 2] = [Self::Normal, Self::SensoresIntermitentes];
+
+    pub fn con_nombre(nombre: &str) -> Result<Self, ErrorFatal> {
+        let elegido = Self::TODOS.into_iter().find(|e| e.nombre() == nombre);
+        elegido.ok_or_else(|| {
+            let todos = Self::TODOS.map(Self::nombre).join(", ");
+            ErrorFatal(format!("no existe el escenario \"{nombre}\". Hay: {todos}"))
+        })
+    }
+
     pub fn nombre(self) -> &'static str {
         match self {
             Self::Normal => "normal",
+            Self::SensoresIntermitentes => "sensores-intermitentes",
         }
     }
 }
@@ -38,6 +54,7 @@ impl FuenteDeSensores for FuenteFalsa {
     fn instantanea(&mut self) -> Result<Instantanea, ErrorFatal> {
         let componentes = match self.escenario {
             Escenario::Normal => normal(self.pedido),
+            Escenario::SensoresIntermitentes => sensores_intermitentes(self.pedido),
         };
         self.pedido += 1;
         Ok(Instantanea {
@@ -58,33 +75,36 @@ enum Valor {
 /// cambia en cada pedido.
 const ONDA: [f64; 8] = [0.0, 0.4, 0.9, 0.5, -0.1, -0.6, -1.0, -0.3];
 
-fn normal(pedido: usize) -> Vec<Componente> {
-    use TipoDeSensor::*;
-    use Valor::*;
+/// Un Componente sin subcomponentes, como se ve en ese pedido.
+fn componente(
+    pedido: usize,
+    id: &str,
+    nombre: &str,
+    sensores: Vec<(TipoDeSensor, &str, Valor)>,
+) -> Componente {
+    let sensores = sensores.into_iter().enumerate();
+    Componente {
+        id: Id::new(id),
+        nombre: nombre.into(),
+        sensores: sensores
+            .map(|(i, (tipo, nombre, valor))| Sensor {
+                id: Id::new(format!("{id}/{tipo:?}/{nombre}")),
+                nombre: nombre.into(),
+                tipo,
+                lectura: match valor {
+                    // Cada Sensor arranca en otro punto del ciclo.
+                    Vivo(base, amplitud) => Some(base + amplitud * ONDA[(pedido + i) % ONDA.len()]),
+                    Estatico(valor) => Some(valor),
+                    SinLectura => None,
+                },
+            })
+            .collect(),
+        subcomponentes: vec![],
+    }
+}
 
-    let componente = |id: &str, nombre: &str, sensores: Vec<(TipoDeSensor, &str, Valor)>| {
-        let sensores = sensores.into_iter().enumerate();
-        Componente {
-            id: Id::new(id),
-            nombre: nombre.into(),
-            sensores: sensores
-                .map(|(i, (tipo, nombre, valor))| Sensor {
-                    id: Id::new(format!("{id}/{tipo:?}/{nombre}")),
-                    nombre: nombre.into(),
-                    tipo,
-                    lectura: match valor {
-                        // Cada Sensor arranca en otro punto del ciclo.
-                        Vivo(base, amplitud) => {
-                            Some(base + amplitud * ONDA[(pedido + i) % ONDA.len()])
-                        }
-                        Estatico(valor) => Some(valor),
-                        SinLectura => None,
-                    },
-                })
-                .collect(),
-            subcomponentes: vec![],
-        }
-    };
+fn normal(pedido: usize) -> Vec<Componente> {
+    let componente = |id, nombre, sensores| componente(pedido, id, nombre, sensores);
 
     let super_io = componente(
         "placa/super-io",
@@ -152,4 +172,38 @@ fn normal(pedido: usize) -> Vec<Componente> {
             ],
         ),
     ]
+}
+
+/// Lo que va y viene lo hace con períodos distintos, para que se vea por separado.
+fn sensores_intermitentes(pedido: usize) -> Vec<Componente> {
+    let componente = |id, nombre, sensores| componente(pedido, id, nombre, sensores);
+    // Está la primera mitad de cada período y falta la segunda.
+    let esta = |periodo: usize| pedido % periodo < periodo / 2;
+
+    let mut placa = vec![(Temperatura, "Sistema", Vivo(36.0, 0.8))];
+    if esta(10) {
+        placa.push((Temperatura, "Se va y vuelve", Vivo(48.0, 2.5)));
+    }
+    let pierde_la_lectura = if esta(6) { Vivo(53.5, 6.0) } else { SinLectura };
+
+    let mut componentes = vec![
+        componente("placa", "Placa madre de ejemplo", placa),
+        componente(
+            "cpu",
+            "CPU de ejemplo",
+            vec![
+                (Temperatura, "Siempre está", Vivo(51.0, 4.0)),
+                (Temperatura, "Pierde la Lectura", pierde_la_lectura),
+                (Carga, "Total", Vivo(18.0, 9.0)),
+            ],
+        ),
+    ];
+    if esta(14) {
+        componentes.push(componente(
+            "disco-usb",
+            "Disco USB de ejemplo",
+            vec![(Temperatura, "Disco", Vivo(33.0, 1.0))],
+        ));
+    }
+    componentes
 }
