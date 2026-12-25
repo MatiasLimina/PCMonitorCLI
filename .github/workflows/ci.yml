@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      # Con --release no se compilan los datos falsos: tiene que andar igual.
+      - run: cargo test --locked --release
+      - name: La versión de distribución no contiene los datos falsos
+        shell: pwsh
+        run: |
+          cargo build --locked
+          cargo build --locked --release
+          # Todos los Componentes del escenario falso se llaman "... de ejemplo".
+          $desarrollo = Select-String -Path target/debug/pcmonitor.exe -SimpleMatch 'de ejemplo' -Quiet
+          $distribucion = Select-String -Path target/release/pcmonitor.exe -SimpleMatch 'de ejemplo' -Quiet
+          if (-not $desarrollo) { throw 'La marca no aparece en la compilación de desarrollo: el chequeo no sirve.' }
+          if ($distribucion) { throw 'La versión de distribución contiene los datos falsos.' }
