@@ -14,7 +14,7 @@ use crate::panel_dividido::PanelDividido;
 
 /// Cada cuánto se pide una Instantánea.
 const REFRESCO: Duration = Duration::from_secs(1);
-/// Cada cuánto se fija si llegó la que pidió.
+/// Cada cuánto se fija si llegó la Instantánea que pidió.
 const SONDEO: Duration = Duration::from_millis(50);
 
 /// Qué tiene que hacer la app después de una tecla.

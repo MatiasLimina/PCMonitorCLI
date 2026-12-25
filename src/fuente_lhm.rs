@@ -54,8 +54,8 @@ pub struct FuenteLhm {
 
 #[derive(Clone, Copy)]
 enum Estado {
-    /// Sin pedidos pendientes. `limite` es el del próximo, si es el primero de este
-    /// auxiliar.
+    /// Sin pedidos pendientes. Hay `limite` solo antes del primer pedido, porque el
+    /// suyo cuenta desde el lanzamiento.
     Libre { limite: Option<Instant> },
     /// Con un pedido hecho.
     Esperando { limite: Instant },
@@ -118,14 +118,14 @@ impl FuenteDeSensores for FuenteLhm {
                     "El auxiliar que lee los Sensores falló dos veces. La última, {motivo}"
                 )))),
                 Err(_) => {
-                    self.auxiliar.terminar();
+                    self.auxiliar.matar();
                     self.estado = Estado::Cerrando {
                         limite: Instant::now() + ESPERA_DEL_CIERRE,
                     };
                     None
                 }
             },
-            Estado::Cerrando { .. } if self.auxiliar.termino() => {
+            Estado::Cerrando { .. } if self.auxiliar.ya_termino() => {
                 match Auxiliar::lanzar(&self.ruta) {
                     Ok(auxiliar) => self.auxiliar = auxiliar,
                     Err(error) => return Some(Err(error)),
@@ -136,20 +136,20 @@ impl FuenteDeSensores for FuenteLhm {
             }
             Estado::Cerrando { limite } if Instant::now() < limite => None,
             Estado::Cerrando { .. } => Some(Err(ErrorFatal(
-                "El auxiliar que lee los Sensores se colgó y Windows no lo pudo terminar".into(),
+                "El auxiliar que lee los Sensores falló y Windows no lo pudo terminar".into(),
             ))),
         }
     }
 }
 
-/// El error es para completar "El auxiliar...".
+/// El error completa la frase "El auxiliar que lee los Sensores...".
 fn leer(linea: &[u8]) -> Result<Instantanea, String> {
     match serde_json::from_slice(linea) {
         Ok(Respuesta::Componentes(componentes)) => Ok(Instantanea {
             componentes: Traduccion::default().componentes(componentes),
             limitaciones: vec![],
         }),
-        Ok(Respuesta::Error(motivo)) => Err(format!("no pudo leer el hardware: {motivo}")),
+        Ok(Respuesta::Error(motivo)) => Err(format!("no pudo leerlos: {motivo}")),
         Err(error) => Err(format!("respondió algo que no se entiende: {error}")),
     }
 }
@@ -207,12 +207,12 @@ impl Auxiliar {
         let _ = self.pedidos.write_all(b"\n");
     }
 
-    fn terminar(&mut self) {
-        // Si falla, `termino` nunca lo confirma.
+    fn matar(&mut self) {
+        // Si no se pudo, `ya_termino` no lo confirma.
         let _ = self.proceso.kill();
     }
 
-    fn termino(&mut self) -> bool {
+    fn ya_termino(&mut self) -> bool {
         matches!(self.proceso.try_wait(), Ok(Some(_)))
     }
 }

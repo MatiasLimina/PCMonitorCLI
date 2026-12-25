@@ -114,6 +114,14 @@ fn componente_json(sensores: &str) -> String {
     )
 }
 
+/// La respuesta de un auxiliar que anda, con una sola Lectura.
+fn respuesta_con(valor: u32) -> String {
+    let total = format!(
+        r#"{{"identificador":"/x/0/load/0","nombre":"Total","tipo":"Load","valor":{valor}}}"#
+    );
+    format!(r#"{{"componentes":[{}]}}"#, componente_json(&total))
+}
+
 /// Los Sensores de la primera Instantánea de un auxiliar con un solo Componente.
 fn sensores(sensores: &str) -> Vec<Sensor> {
     let respuesta = format!(r#"{{"componentes":[{}]}}"#, componente_json(sensores));
@@ -150,13 +158,7 @@ fn la_respuesta_del_auxiliar_se_traduce_a_una_instantanea() {
 
 #[test]
 fn cada_pedido_trae_las_lecturas_de_ese_momento() {
-    let con_valor = |valor: &str| {
-        let total = format!(
-            r#"{{"identificador":"/x/0/load/0","nombre":"Total","tipo":"Load","valor":{valor}}}"#
-        );
-        format!(r#"{{"componentes":[{}]}}"#, componente_json(&total))
-    };
-    let instalacion = Instalacion::con_guion(&[&con_valor("10"), &con_valor("20")]);
+    let instalacion = Instalacion::con_guion(&[&respuesta_con(10), &respuesta_con(20)]);
     let mut fuente = instalacion.fuente();
 
     let mut lectura = || pedir(&mut fuente).unwrap().componentes[0].sensores[0].lectura;
@@ -379,14 +381,6 @@ fn un_auxiliar_que_no_se_puede_ejecutar_es_un_error_fatal() {
     let error = FuenteLhm::lanzar(&instalacion.0).err().unwrap().to_string();
 
     assert!(error.contains("No se pudo abrir el auxiliar"), "{error}");
-}
-
-/// La respuesta de un auxiliar que anda, con una sola Lectura.
-fn respuesta_con(valor: u32) -> String {
-    let total = format!(
-        r#"{{"identificador":"/x/0/load/0","nombre":"Total","tipo":"Load","valor":{valor}}}"#
-    );
-    format!(r#"{{"componentes":[{}]}}"#, componente_json(&total))
 }
 
 fn lectura(instantanea: &Instantanea) -> Option<f64> {
