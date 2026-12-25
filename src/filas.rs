@@ -2,7 +2,7 @@
 //! las dos vistas.
 
 use ratatui::text::Text;
-use ratatui::widgets::Row;
+use ratatui::widgets::{Cell, Row};
 
 use crate::acumulado::{Acumulado, Cambio};
 use crate::fuente::{Componente, Id, Sensor, TipoDeSensor};
@@ -89,17 +89,16 @@ pub fn agregar_contenido<'a>(
     }
 }
 
-/// Lo que va en cada columna: Sensor, Valor, flecha, Mín y Máx.
-pub struct Celdas(pub [String; 5]);
+pub enum Celdas {
+    /// Una rama: su nombre ocupa todo el ancho.
+    Rama(String),
+    /// Una por columna: Sensor, Valor, flecha, Mín y Máx.
+    Columnas([String; 5]),
+}
 
 impl Celdas {
     pub fn encabezado() -> Self {
-        Self(["Sensor", "Valor", "", "Mín", "Máx"].map(String::from))
-    }
-
-    /// Una fila sin valores.
-    pub fn solo_nombre(nombre: String) -> Self {
-        Self([nombre, "".into(), "".into(), "".into(), "".into()])
+        Self::Columnas(["Sensor", "Valor", "", "Mín", "Máx"].map(String::from))
     }
 
     /// `nombre` es el del Sensor, con la sangría de la vista.
@@ -114,7 +113,7 @@ impl Celdas {
             None => "",
         };
         let extremos = acumulado.min_max(&sensor.id);
-        Self([
+        Self::Columnas([
             nombre,
             formatear(sensor.lectura),
             flecha.into(),
@@ -125,7 +124,11 @@ impl Celdas {
 }
 
 impl From<Celdas> for Row<'static> {
-    fn from(Celdas([sensor, valor, flecha, min, max]): Celdas) -> Self {
+    fn from(celdas: Celdas) -> Self {
+        let [sensor, valor, flecha, min, max] = match celdas {
+            Celdas::Rama(nombre) => return Row::new([Cell::new(nombre).column_span(5)]),
+            Celdas::Columnas(columnas) => columnas,
+        };
         let a_la_derecha = |texto| Text::from(texto).right_aligned();
         Row::new([
             Text::from(sensor),

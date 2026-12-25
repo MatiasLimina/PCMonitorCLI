@@ -152,7 +152,7 @@ impl Arbol {
                 } else {
                     "►"
                 };
-                Celdas::solo_nombre(format!("{sangria}{marca} {nombre}"))
+                Celdas::Rama(format!("{sangria}{marca} {nombre}"))
             }
             Contenido::Sensor(sensor) => {
                 // Dos espacios en el lugar de la marca de las ramas.

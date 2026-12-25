@@ -980,3 +980,374 @@ fn el_dashboard_muestra_el_texto_de_la_fuente_aunque_no_conozca_el_codigo() {
         ["! Un texto que solo conoce la Fuente."]
     );
 }
+
+/// Las filas de cada panel, sin las vacías del final.
+fn paneles(d: &mut Dashboard, ancho: u16, alto: u16) -> [Vec<String>; 2] {
+    // Arriba va el título.
+    let filas = pantalla(d, ancho, alto + 1).split_off(1);
+    let partidas: Vec<_> = filas
+        .iter()
+        .map(|fila| fila.split_once('│').expect("no se ve el Panel dividido"))
+        .collect();
+    let panel = |filas: Vec<&str>| {
+        let mut filas: Vec<_> = filas.iter().map(|f| f.trim_end().to_string()).collect();
+        while filas.last().is_some_and(String::is_empty) {
+            filas.pop();
+        }
+        filas
+    };
+    [
+        panel(partidas.iter().map(|(izquierdo, _)| *izquierdo).collect()),
+        panel(partidas.iter().map(|(_, derecho)| *derecho).collect()),
+    ]
+}
+
+/// Una placa con un subcomponente, un CPU y un disco.
+fn pc_con_disco() -> Result<Instantanea, ErrorFatal> {
+    use TipoDeSensor::*;
+    Ok(instantanea(vec![
+        componente(
+            "Placa",
+            vec![
+                sensor("Batería", Voltaje, Some(3.1)),
+                sensor("Zona", Temperatura, Some(41.0)),
+            ],
+            vec![componente(
+                "Super I/O",
+                vec![
+                    sensor("CPU Fan", Ventilador, Some(1220.0)),
+                    sensor("VRM", Temperatura, None),
+                ],
+                vec![],
+            )],
+        ),
+        con_sensores("CPU", &["Tdie", "Tctl"]),
+        con_sensores("Disco", &["Compuesta"]),
+    ]))
+}
+
+/// Un dashboard en el Panel dividido, con el primer refresco hecho.
+fn dividido(guion: impl IntoIterator<Item = Result<Instantanea, ErrorFatal>>) -> Dashboard {
+    let mut d = dashboard(guion);
+    d.avanzar(Instant::now()).unwrap();
+    apretar(&mut d, [KeyCode::Char('v')]);
+    d
+}
+
+#[test]
+fn v_alterna_entre_el_arbol_y_el_panel_dividido() {
+    let mut d = dashboard([pc_con_disco()]);
+    d.avanzar(Instant::now()).unwrap();
+    apretar(&mut d, [KeyCode::Down, KeyCode::Down]);
+    let antes = pantalla(&mut d, 80, 20);
+
+    apretar(&mut d, [KeyCode::Char('v')]);
+    let [izquierdo, derecho] = paneles(&mut d, 68, 20);
+    assert_eq!(
+        izquierdo,
+        [
+            "  Componentes",
+            "> Placa",
+            "    Super I/O",
+            "  CPU",
+            "  Disco"
+        ]
+    );
+    // El padre incluye los Sensores del subcomponente, todos a la vista.
+    assert_eq!(
+        derecho,
+        [
+            "  Sensor           Valor        Mín      Máx",
+            "· Temperatura",
+            "    Zona         41.0 °C    41.0 °C  41.0 °C",
+            "  Voltaje",
+            "    Batería      3.100 V    3.100 V  3.100 V",
+            "  Super I/O",
+            "    Temperatura",
+            "      VRM              —          —        —",
+            "    Ventilador",
+            "      CPU Fan   1220 RPM   1220 RPM 1220 RPM",
+        ]
+    );
+
+    apretar(&mut d, [KeyCode::Char('v')]);
+    assert_eq!(pantalla(&mut d, 80, 20), antes, "vuelve como estaba");
+}
+
+/// Las filas marcadas con `>` de cada panel. Solo el activo tiene una.
+fn activas(d: &mut Dashboard, alto: u16) -> [Option<String>; 2] {
+    paneles(d, 80, alto).map(|filas| {
+        let marcadas: Vec<_> = filas.iter().filter_map(|f| f.strip_prefix('>')).collect();
+        assert!(marcadas.len() <= 1, "{filas:#?}");
+        marcadas.first().map(|fila| nombre(fila))
+    })
+}
+
+/// El nombre de una fila, sin sangría ni valores.
+fn nombre(fila: &str) -> String {
+    let nombre = fila.trim_start().split("  ").next().unwrap();
+    nombre.to_string()
+}
+
+fn activa_izquierda(nombre: &str) -> [Option<String>; 2] {
+    [Some(nombre.into()), None]
+}
+
+fn activa_derecha(nombre: &str) -> [Option<String>; 2] {
+    [None, Some(nombre.into())]
+}
+
+#[test]
+fn tab_y_las_flechas_cambian_de_panel() {
+    use KeyCode::{Left, Right, Tab};
+    let mut d = dividido([pc_con_disco()]);
+    let izquierda = activa_izquierda("Placa");
+    let derecha = activa_derecha("Temperatura");
+    assert_eq!(activas(&mut d, 20), izquierda, "al abrir");
+
+    for (codigo, esperado) in [
+        (Tab, &derecha),
+        (Tab, &izquierda),
+        // No hay nada más a la izquierda, ni después a la derecha.
+        (Left, &izquierda),
+        (Right, &derecha),
+        (Right, &derecha),
+        (Left, &izquierda),
+    ] {
+        apretar(&mut d, [codigo]);
+        assert_eq!(&activas(&mut d, 20), esperado, "{codigo:?}");
+    }
+}
+
+#[test]
+fn las_teclas_de_movimiento_actuan_solo_sobre_el_panel_activo() {
+    use KeyCode::*;
+    let casos = [
+        // Tecla, Componente y fila de Sensores que quedan elegidos en cada panel.
+        (Down, "Super I/O", "Voltaje"),
+        (Char('j'), "CPU", "Batería"),
+        (Up, "Super I/O", "Voltaje"),
+        (Char('k'), "Placa", "Zona"),
+        (End, "Disco", "CPU Fan"),
+        (Home, "Placa", "Temperatura"),
+        (Char('G'), "Disco", "CPU Fan"),
+        (Char('g'), "Placa", "Temperatura"),
+        (PageDown, "CPU", "Voltaje"),
+        (PageUp, "Placa", "Temperatura"),
+    ];
+
+    let mut d = dividido([pc_con_disco()]);
+    for (codigo, componente, _) in casos {
+        // Dos filas por página.
+        activas(&mut d, 3);
+        apretar(&mut d, [codigo]);
+        assert_eq!(
+            activas(&mut d, 3),
+            activa_izquierda(componente),
+            "{codigo:?}"
+        );
+    }
+
+    let mut d = dividido([pc_con_disco()]);
+    apretar(&mut d, [Tab, Down]);
+    assert_eq!(activas(&mut d, 3), activa_derecha("Zona"));
+    for (codigo, _, fila) in casos {
+        activas(&mut d, 3);
+        apretar(&mut d, [codigo]);
+        assert_eq!(activas(&mut d, 3), activa_derecha(fila), "{codigo:?}");
+    }
+    let [izquierdo, _] = paneles(&mut d, 80, 20);
+    assert_eq!(izquierdo[1], "· Placa", "el Componente elegido no cambió");
+}
+
+#[test]
+fn al_elegir_otro_componente_el_panel_derecho_muestra_sus_sensores_desde_arriba() {
+    let mut d = dividido([pc_con_disco()]);
+    apretar(&mut d, [KeyCode::Tab, KeyCode::End, KeyCode::Tab]);
+
+    apretar(&mut d, [KeyCode::Down]);
+    let [_, derecho] = paneles(&mut d, 80, 20);
+    let nombres: Vec<_> = derecho.iter().map(|fila| nombre(fila)).collect();
+    assert_eq!(
+        nombres,
+        ["Sensor", "· Temperatura", "VRM", "Ventilador", "CPU Fan"]
+    );
+
+    // Volver al padre tampoco recuerda dónde se había quedado.
+    apretar(&mut d, [KeyCode::Up, KeyCode::Tab]);
+    assert_eq!(activas(&mut d, 20), activa_derecha("Temperatura"));
+}
+
+#[test]
+fn si_desaparece_el_componente_elegido_la_seleccion_pasa_a_otro() {
+    let sin = |fuera: &[&str]| {
+        let mut pc = pc_con_disco().unwrap();
+        pc.componentes
+            .retain(|c| !fuera.contains(&c.nombre.as_str()));
+        Ok(pc)
+    };
+    let mut d = dividido([
+        pc_con_disco(),
+        sin(&["CPU"]),
+        sin(&["CPU", "Disco"]),
+        Ok(instantanea(vec![])),
+        pc_con_disco(),
+    ]);
+    apretar(&mut d, [KeyCode::Down, KeyCode::Down]);
+    assert_eq!(activas(&mut d, 20), activa_izquierda("CPU"));
+    // Se va con el foco puesto en sus Sensores.
+    apretar(&mut d, [KeyCode::Tab, KeyCode::End]);
+    let refrescar = |d: &mut Dashboard| {
+        let ahora = Instant::now();
+        d.avanzar(ahora + d.espera(ahora)).unwrap();
+    };
+    let elegido = |d: &mut Dashboard| {
+        let [izquierdo, _] = paneles(d, 80, 20);
+        let elegido = izquierdo.iter().find_map(|f| f.strip_prefix("· "));
+        elegido.map(nombre)
+    };
+
+    refrescar(&mut d);
+    assert_eq!(elegido(&mut d).as_deref(), Some("Disco"), "el que sigue");
+    assert_eq!(activas(&mut d, 20), activa_derecha("Temperatura"));
+
+    refrescar(&mut d);
+    assert_eq!(
+        elegido(&mut d).as_deref(),
+        Some("Super I/O"),
+        "no hay siguiente: el anterior"
+    );
+
+    refrescar(&mut d);
+    assert_eq!(
+        paneles(&mut d, 80, 20).map(|filas| filas.len()),
+        [1, 1],
+        "solo los encabezados"
+    );
+    apretar(
+        &mut d,
+        [
+            KeyCode::Down,
+            KeyCode::Tab,
+            KeyCode::End,
+            KeyCode::PageUp,
+            KeyCode::Right,
+        ],
+    );
+
+    refrescar(&mut d);
+    assert_eq!(elegido(&mut d).as_deref(), Some("Placa"), "vuelve a haber");
+    assert_eq!(activas(&mut d, 20), activa_derecha("Temperatura"));
+}
+
+#[test]
+fn un_refresco_no_mueve_el_panel_dividido() {
+    let mut sin_zona = pc_con_disco().unwrap();
+    sin_zona.componentes[0].sensores.pop();
+    let mut d = dividido([pc_con_disco(), pc_con_disco(), Ok(sin_zona)]);
+    apretar(&mut d, [KeyCode::Tab, KeyCode::Down]);
+    assert_eq!(activas(&mut d, 20), activa_derecha("Zona"));
+    let ahora = Instant::now();
+
+    d.avanzar(ahora + d.espera(ahora)).unwrap();
+    assert_eq!(activas(&mut d, 20), activa_derecha("Zona"));
+
+    // El Sensor se va: pasa al que sigue, dentro del mismo Componente.
+    d.avanzar(ahora + d.espera(ahora)).unwrap();
+    assert_eq!(activas(&mut d, 20), activa_derecha("Voltaje"));
+    assert_eq!(paneles(&mut d, 80, 20)[0][1], "· Placa");
+}
+
+#[test]
+fn las_teclas_del_panel_dividido_no_tocan_el_arbol() {
+    let mut d = dashboard([pc_con_disco()]);
+    d.avanzar(Instant::now()).unwrap();
+    let antes = pantalla(&mut d, 80, 20);
+
+    apretar(
+        &mut d,
+        [
+            KeyCode::Char('v'),
+            KeyCode::Down,
+            KeyCode::Char('c'),
+            KeyCode::Enter,
+            KeyCode::Tab,
+            KeyCode::Char('v'),
+        ],
+    );
+    assert_eq!(pantalla(&mut d, 80, 20), antes);
+
+    apretar(&mut d, [KeyCode::Tab]);
+    assert_eq!(pantalla(&mut d, 80, 20), antes, "Tab no hace nada acá");
+    apretar(&mut d, [KeyCode::Char('v')]);
+    assert_eq!(activas(&mut d, 20), activa_derecha("Temperatura"));
+}
+
+#[test]
+fn el_panel_activo_se_distingue_aunque_no_tenga_filas() {
+    let mut d = dividido([Ok(instantanea(vec![componente("Vacío", vec![], vec![])]))]);
+    let encabezado = |d: &mut Dashboard| {
+        let mut terminal = Terminal::new(TestBackend::new(80, 5)).unwrap();
+        terminal.draw(|frame| d.dibujar(frame)).unwrap();
+        let buffer = terminal.backend().buffer();
+        // El comienzo de "Componentes" y el de "Sensor".
+        [(2, 1), (30, 1)].map(|posicion| buffer[posicion].style())
+    };
+
+    let [componentes, sensores] = encabezado(&mut d);
+    assert_ne!(componentes, sensores);
+    apretar(&mut d, [KeyCode::Tab]);
+    assert_eq!(encabezado(&mut d), [sensores, componentes]);
+}
+
+#[test]
+fn el_banner_y_r_andan_igual_en_el_panel_dividido() {
+    let con = |lectura| {
+        let mut instantanea = con_temperatura(lectura)?;
+        instantanea.limitaciones = vec![Limitacion::sin_admin()];
+        Ok(instantanea)
+    };
+    let mut d = dividido([con(41.0), con(45.5)]);
+    let ahora = Instant::now();
+    d.avanzar(ahora + d.espera(ahora)).unwrap();
+    let valores = |d: &mut Dashboard| {
+        let filas = pantalla(d, 100, 5);
+        assert_eq!(filas[1], format!("! {SIN_ADMIN}"));
+        let columnas: Vec<_> = filas[4].split_whitespace().collect();
+        columnas.join(" ")
+    };
+
+    assert_eq!(valores(&mut d), "│ CPU 45.5 °C ↑ 41.0 °C 45.5 °C");
+    apretar(&mut d, [KeyCode::Char('r')]);
+    assert_eq!(valores(&mut d), "│ CPU 45.5 °C ↑ 45.5 °C 45.5 °C");
+}
+
+#[test]
+fn en_80_columnas_los_titulos_del_panel_derecho_se_leen_completos() {
+    let nombre = "Un chip con un nombre bastante largo";
+    let chip = componente(
+        nombre,
+        vec![sensor("F1", TipoDeSensor::ControlDeVentilador, Some(46.0))],
+        vec![],
+    );
+    let mut d = dividido([Ok(instantanea(vec![componente(
+        "Placa",
+        vec![],
+        vec![chip],
+    )]))]);
+
+    let [_, derecho] = paneles(&mut d, 80, 20);
+    assert_eq!(derecho[1], format!("· {nombre}"));
+    assert_eq!(derecho[2], "    Control de ventilador");
+}
+
+#[test]
+fn el_encabezado_no_se_corre_si_el_componente_no_tiene_sensores() {
+    let vacio = componente("Vacío", vec![], vec![]);
+    let mut d = dividido([Ok(instantanea(vec![vacio, con_sensores("CPU", &["Tdie"])]))]);
+
+    let encabezado = |d: &mut Dashboard| paneles(d, 80, 20)[1][0].clone();
+    let sin_sensores = encabezado(&mut d);
+    apretar(&mut d, [KeyCode::Down]);
+    assert_eq!(sin_sensores, encabezado(&mut d));
+}
