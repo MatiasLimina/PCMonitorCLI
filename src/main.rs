@@ -23,7 +23,7 @@ fn main() -> ExitCode {
     }
 
     // Un panic ya mostró su mensaje al llegar acá.
-    let bien = panic::catch_unwind(|| match correr(&argumentos) {
+    let termino_bien = panic::catch_unwind(|| match correr(&argumentos) {
         Ok(()) => true,
         Err(error) => {
             eprintln!("pcmonitor: {error}");
@@ -31,7 +31,7 @@ fn main() -> ExitCode {
         }
     })
     .unwrap_or(false);
-    if bien {
+    if termino_bien {
         return ExitCode::SUCCESS;
     }
     if argumentos.es_la_copia_elevada() {

@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use pcmonitor::elevacion::Argumentos;
@@ -99,12 +100,22 @@ fn conserva_los_argumentos_que_no_son_unicode_valido() {
     assert_eq!(separar(&linea), ["--elevada".into(), raro]);
 }
 
+/// Se borra al terminar el test, también si falla.
+struct Carpeta(PathBuf);
+
+impl Drop for Carpeta {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Corre la app en una carpeta sin auxiliar: con `real` falla siempre, y sin llegar
 /// a tocar la terminal.
 fn app_sin_auxiliar(nombre: &str, argumentos: &[&str], probar: impl FnOnce(Command)) {
     let carpeta = std::env::temp_dir().join(format!("pcmonitor-{nombre}-{}", std::process::id()));
-    fs::create_dir_all(&carpeta).unwrap();
-    let ejecutable = carpeta.join("pcmonitor.exe");
+    let carpeta = Carpeta(carpeta);
+    fs::create_dir_all(&carpeta.0).unwrap();
+    let ejecutable = carpeta.0.join("pcmonitor.exe");
     fs::copy(env!("CARGO_BIN_EXE_pcmonitor"), &ejecutable).unwrap();
     let mut app = Command::new(&ejecutable);
     app.args(argumentos)
@@ -114,7 +125,6 @@ fn app_sin_auxiliar(nombre: &str, argumentos: &[&str], probar: impl FnOnce(Comma
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     probar(app);
-    fs::remove_dir_all(&carpeta).unwrap();
 }
 
 /// Lee hasta que la app pide Enter, revisa que siga abierta y recién ahí lo aprieta.
