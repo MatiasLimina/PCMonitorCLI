@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use pcmonitor::dashboard::{Dashboard, Orden};
-use pcmonitor::fuente::ErrorFatal;
+use pcmonitor::fuente_lhm::FuenteLhm;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
@@ -39,12 +39,15 @@ fn mostrar(
     }
 }
 
+/// En desarrollo, el primer argumento elige el escenario falso, o `real` para
+/// leer esta PC.
 #[cfg(debug_assertions)]
-fn abrir_dashboard() -> Result<Dashboard, ErrorFatal> {
+fn abrir_dashboard() -> Result<Dashboard, Box<dyn Error>> {
     use pcmonitor::fuente_falsa::{Escenario, FuenteFalsa};
 
-    let escenario = match std::env::args().nth(1) {
-        Some(nombre) => Escenario::con_nombre(&nombre)?,
+    let escenario = match std::env::args().nth(1).as_deref() {
+        Some("real") => return abrir_dashboard_real(),
+        Some(nombre) => Escenario::con_nombre(nombre)?,
         None => Escenario::Normal,
     };
     Ok(Dashboard::new(
@@ -54,8 +57,14 @@ fn abrir_dashboard() -> Result<Dashboard, ErrorFatal> {
 }
 
 #[cfg(not(debug_assertions))]
-fn abrir_dashboard() -> Result<Dashboard, ErrorFatal> {
-    Err(ErrorFatal(
-        "esta versión todavía no lee los Sensores reales".into(),
-    ))
+fn abrir_dashboard() -> Result<Dashboard, Box<dyn Error>> {
+    abrir_dashboard_real()
+}
+
+fn abrir_dashboard_real() -> Result<Dashboard, Box<dyn Error>> {
+    let ejecutable = std::env::current_exe()?;
+    let carpeta = ejecutable
+        .parent()
+        .ok_or("el ejecutable no tiene carpeta")?;
+    Ok(Dashboard::new(Box::new(FuenteLhm::lanzar(carpeta)?), None))
 }

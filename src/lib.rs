@@ -3,6 +3,7 @@ mod arbol;
 pub mod dashboard;
 mod filas;
 pub mod fuente;
+pub mod fuente_lhm;
 mod lista;
 mod panel_dividido;
 

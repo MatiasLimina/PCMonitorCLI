@@ -1,10 +1,10 @@
 # PCMonitorCLI
 
-Monitor de hardware para la terminal de Windows. En desarrollo: por ahora muestra datos inventados.
+Monitor de hardware para la terminal de Windows. En desarrollo: todavía no hay una versión para instalar.
 
 ## Desarrollo
 
-Hace falta [Rust](https://rustup.rs) estable.
+Hace falta [Rust](https://rustup.rs) estable. Para leer los Sensores de la PC, también el [SDK de .NET](https://dotnet.microsoft.com/download) 10: con él se compila el auxiliar en C#. Correr la app no pide instalar ningún runtime.
 
 ```powershell
 cargo run    # abre el dashboard con datos falsos; se cierra con q, Esc o Ctrl+C
@@ -19,4 +19,19 @@ cargo test
 | `sin-driver` | El banner de la Limitación por falta de PawnIO, sin los Sensores que lo necesitan |
 | `sensores-intermitentes` | Sensores y Componentes que desaparecen y vuelven, y uno que pierde la Lectura por un rato |
 
-Los datos falsos existen solo en la compilación de desarrollo. Con `--release` no se compilan y, hasta que exista la Fuente real, la app sale con un aviso.
+Los datos falsos existen solo en la compilación de desarrollo. Con `--release` no se compilan y la app muestra siempre los Sensores de la PC.
+
+### Con los Sensores de la PC
+
+La app busca el auxiliar solo en la subcarpeta `auxiliar` junto a su ejecutable, así que se compila ahí:
+
+```powershell
+dotnet build auxiliar -c Release -o target/debug/auxiliar
+cargo run -- real
+```
+
+Con `--release` es igual, pero en `target/release/auxiliar` y sin el argumento `real`.
+
+La temperatura del CPU, los ventiladores y los voltajes de la placa se leen solo desde una terminal de administrador y con el driver [PawnIO](https://pawnio.eu) instalado.
+
+Los tests no usan el auxiliar real, sino uno de mentira (`examples/auxiliar_de_mentira.rs`), que `cargo test` compila solo. Con `cargo test --test fuente_lhm` no se compila: antes hace falta `cargo build --examples`.
