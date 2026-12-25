@@ -23,7 +23,7 @@ El valor de un Sensor en un instante dado. Un Sensor detectado puede no tener Le
 _Avoid_: Muestra, sample, dato
 
 **Mín / Máx**:
-El menor y el mayor valor de Lectura de un Sensor desde que se abrió la app.
+El menor y el mayor valor de Lectura de un Sensor desde que se abrió la app o desde el último reinicio.
 _Avoid_: Pico, récord
 
 **Fuente de sensores**:

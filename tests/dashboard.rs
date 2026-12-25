@@ -683,6 +683,18 @@ fn sin_lectura_no_hay_flecha_y_se_conservan_min_y_max() {
     );
 }
 
+#[test]
+fn r_sin_lectura_deja_min_y_max_vacios_hasta_la_proxima() {
+    let lecturas = [Some(41.0), None, Some(45.5)];
+    let mut d = dashboard(lecturas.map(|l| con_sensores_de_pc(cpu(l))));
+    refrescar(&mut d, 2);
+
+    apretar(&mut d, [KeyCode::Char('r')]);
+    assert_eq!(valores(&mut d, "CPU"), "— — —");
+
+    assert_eq!(refrescar(&mut d, 1), ["45.5 °C 45.5 °C 45.5 °C"]);
+}
+
 /// Un Sensor que está, desaparece y vuelve con otra Lectura.
 fn intermitente() -> Dashboard {
     let sin_cpu = cpu(None).split_off(1);
@@ -721,11 +733,8 @@ fn r_tambien_reinicia_los_sensores_que_no_estan() {
 }
 
 fn con_temperatura(lectura: f64) -> Result<Instantanea, ErrorFatal> {
-    Ok(instantanea(vec![componente(
-        "PC",
-        vec![sensor("CPU", TipoDeSensor::Temperatura, Some(lectura))],
-        vec![],
-    )]))
+    let cpu = sensor("CPU", TipoDeSensor::Temperatura, Some(lectura));
+    con_sensores_de_pc(vec![cpu])
 }
 
 #[test]
