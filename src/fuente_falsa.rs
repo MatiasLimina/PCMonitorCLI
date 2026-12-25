@@ -62,7 +62,7 @@ impl FuenteFalsa {
 }
 
 impl FuenteDeSensores for FuenteFalsa {
-    fn instantanea(&mut self) -> Result<Instantanea, ErrorFatal> {
+    fn instantanea(&mut self) -> Option<Result<Instantanea, ErrorFatal>> {
         let (componentes, limitaciones) = match self.escenario {
             Escenario::Normal => (normal(self.pedido), vec![]),
             Escenario::SinAdmin => (sin_admin(self.pedido), vec![Limitacion::sin_admin()]),
@@ -73,10 +73,10 @@ impl FuenteDeSensores for FuenteFalsa {
             Escenario::SensoresIntermitentes => (sensores_intermitentes(self.pedido), vec![]),
         };
         self.pedido += 1;
-        Ok(Instantanea {
+        Some(Ok(Instantanea {
             componentes,
             limitaciones,
-        })
+        }))
     }
 }
 

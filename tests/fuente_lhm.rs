@@ -2,16 +2,24 @@
 //! mentira, que corre como proceso de verdad. Ver `examples/auxiliar_de_mentira.rs`.
 
 use std::collections::HashSet;
-use std::fs;
+use std::fs::{self, File};
 use std::io;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pcmonitor::fuente::{Componente, FuenteDeSensores, Id, Sensor, TipoDeSensor};
-use pcmonitor::fuente_lhm::FuenteLhm;
+use pcmonitor::fuente::{
+    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Sensor, TipoDeSensor,
+};
+use pcmonitor::fuente_lhm::{Esperas, FuenteLhm};
+use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::System::Threading::{
+    CREATE_NO_WINDOW, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 
 /// Una carpeta como la de la app instalada. Se borra al terminar el test.
 struct Instalacion(PathBuf);
@@ -43,6 +51,22 @@ impl Instalacion {
     fn fuente(&self) -> FuenteLhm {
         FuenteLhm::lanzar(&self.0).unwrap()
     }
+
+    /// Da por colgado al auxiliar enseguida, salvo en el primer pedido.
+    fn fuente_impaciente(&self) -> FuenteLhm {
+        let esperas = Esperas {
+            primer_pedido: Duration::from_secs(30),
+            siguientes: Duration::from_millis(300),
+        };
+        FuenteLhm::con_esperas(&self.0, esperas).unwrap()
+    }
+
+    /// El número de proceso de cada lanzamiento del auxiliar de mentira.
+    fn lanzamientos(&self) -> Vec<u32> {
+        let anotados = self.auxiliar().with_file_name("lanzamientos.txt");
+        let anotados = fs::read_to_string(anotados).unwrap();
+        anotados.lines().map(|pid| pid.parse().unwrap()).collect()
+    }
 }
 
 impl Drop for Instalacion {
@@ -61,6 +85,16 @@ fn insistir(borrar: impl Fn() -> io::Result<()>) -> io::Result<()> {
             return resultado;
         }
         thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Una Instantánea, esperando lo que haga falta.
+fn pedir(fuente: &mut FuenteLhm) -> Result<Instantanea, ErrorFatal> {
+    loop {
+        if let Some(respuesta) = fuente.instantanea() {
+            return respuesta;
+        }
+        thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -84,7 +118,7 @@ fn componente_json(sensores: &str) -> String {
 fn sensores(sensores: &str) -> Vec<Sensor> {
     let respuesta = format!(r#"{{"componentes":[{}]}}"#, componente_json(sensores));
     let instalacion = Instalacion::con_guion(&[&respuesta]);
-    let instantanea = instalacion.fuente().instantanea().unwrap();
+    let instantanea = pedir(&mut instalacion.fuente()).unwrap();
     instantanea.componentes.into_iter().next().unwrap().sensores
 }
 
@@ -93,7 +127,7 @@ fn la_respuesta_del_auxiliar_se_traduce_a_una_instantanea() {
     let respuesta = r#"{"componentes":[{"identificador":"/motherboard","nombre":"Placa","sensores":[],"subcomponentes":[{"identificador":"/lpc/it8688e/0","nombre":"ITE IT8688E","sensores":[{"identificador":"/lpc/it8688e/0/temperature/0","nombre":"Módulo","tipo":"Temperature","valor":36.5},{"identificador":"/lpc/it8688e/0/control/0","nombre":"CPU Fan","tipo":"Control","valor":null}],"subcomponentes":[]}]},{"identificador":"/ram","nombre":"Total Memory","sensores":[],"subcomponentes":[]}]}"#;
     let instalacion = Instalacion::con_guion(&[respuesta]);
 
-    let instantanea = instalacion.fuente().instantanea().unwrap();
+    let instantanea = pedir(&mut instalacion.fuente()).unwrap();
 
     assert!(instantanea.limitaciones.is_empty());
     let nombres = |componentes: &[Componente]| -> Vec<String> {
@@ -125,7 +159,7 @@ fn cada_pedido_trae_las_lecturas_de_ese_momento() {
     let instalacion = Instalacion::con_guion(&[&con_valor("10"), &con_valor("20")]);
     let mut fuente = instalacion.fuente();
 
-    let mut lectura = || fuente.instantanea().unwrap().componentes[0].sensores[0].lectura;
+    let mut lectura = || pedir(&mut fuente).unwrap().componentes[0].sensores[0].lectura;
 
     assert_eq!([lectura(), lectura()], [Some(10.0), Some(20.0)]);
 }
@@ -198,14 +232,14 @@ fn los_ids_son_unicos_y_estables_aunque_lhm_repita_identificadores() {
         &con_sensores(&[bus]),
     ]);
     let mut fuente = instalacion.fuente();
-    let mut pedir = || ids(&fuente.instantanea().unwrap().componentes);
+    let mut pedir_ids = || ids(&pedir(&mut fuente).unwrap().componentes);
 
-    let primero = pedir();
+    let primero = pedir_ids();
     assert_eq!(primero.len(), 8);
     assert_eq!(primero.iter().collect::<HashSet<_>>().len(), 8);
-    assert_eq!(primero, pedir());
+    assert_eq!(primero, pedir_ids());
     // Que desaparezca GPU Memory no le cambia el id a GPU Bus.
-    assert_eq!(primero[2], pedir()[1]);
+    assert_eq!(primero[2], pedir_ids()[1]);
 }
 
 /// Dos respuestas seguidas del auxiliar real, como administrador, en la PC de
@@ -241,8 +275,8 @@ fn buscar<'a>(
 fn la_grabacion_de_la_pc_de_referencia_llega_entera_a_la_instantanea() {
     let instalacion = Instalacion::con_guion(&GRABACION.lines().collect::<Vec<_>>());
     let mut fuente = instalacion.fuente();
-    let primera = fuente.instantanea().unwrap().componentes;
-    let segunda = fuente.instantanea().unwrap().componentes;
+    let primera = pedir(&mut fuente).unwrap().componentes;
+    let segunda = pedir(&mut fuente).unwrap().componentes;
 
     // El Super I/O es un subcomponente de la placa madre.
     assert_eq!(primera.len(), 10);
@@ -317,7 +351,7 @@ fn la_grabacion_de_la_pc_de_referencia_llega_entera_a_la_instantanea() {
 }
 
 fn error_de(instalacion: &Instalacion) -> String {
-    let error = instalacion.fuente().instantanea().unwrap_err();
+    let error = pedir(&mut instalacion.fuente()).unwrap_err();
     error.to_string()
 }
 
@@ -345,6 +379,169 @@ fn un_auxiliar_que_no_se_puede_ejecutar_es_un_error_fatal() {
     let error = FuenteLhm::lanzar(&instalacion.0).err().unwrap().to_string();
 
     assert!(error.contains("No se pudo abrir el auxiliar"), "{error}");
+}
+
+/// La respuesta de un auxiliar que anda, con una sola Lectura.
+fn respuesta_con(valor: u32) -> String {
+    let total = format!(
+        r#"{{"identificador":"/x/0/load/0","nombre":"Total","tipo":"Load","valor":{valor}}}"#
+    );
+    format!(r#"{{"componentes":[{}]}}"#, componente_json(&total))
+}
+
+fn lectura(instantanea: &Instantanea) -> Option<f64> {
+    instantanea.componentes[0].sensores[0].lectura
+}
+
+/// Las tres maneras de caerse, y lo que dice el error si pasa dos veces. Cerrarse
+/// es no tener más líneas.
+const CAIDAS: [(&[&str], &str); 3] = [
+    (&[], "se cerró sin responder"),
+    (&["!colgarse"], "no respondió a tiempo"),
+    (&["basura"], "no se entiende"),
+];
+
+#[test]
+fn si_el_auxiliar_se_cae_una_vez_se_relanza_y_no_se_nota() {
+    for (caida, _) in CAIDAS {
+        let (antes, despues, ultima) = (respuesta_con(1), respuesta_con(2), respuesta_con(3));
+        let mut guion = vec![antes.as_str()];
+        guion.extend(caida);
+        guion.extend(["!al-relanzar", &despues, &ultima]);
+        let instalacion = Instalacion::con_guion(&guion);
+        let mut fuente = instalacion.fuente_impaciente();
+
+        let instantaneas = [(); 3].map(|()| pedir(&mut fuente).unwrap());
+
+        let lecturas = instantaneas.each_ref().map(lectura);
+        assert_eq!(lecturas, [Some(1.0), Some(2.0), Some(3.0)], "{caida:?}");
+        // Los Mín/Máx se acumulan por id.
+        let [antes, despues, _] = instantaneas.map(|i| ids(&i.componentes));
+        assert_eq!(antes, despues, "{caida:?}");
+        assert_eq!(instalacion.lanzamientos().len(), 2, "{caida:?}");
+    }
+}
+
+/// Un proceso abierto, para poder preguntar por él aunque haya terminado.
+struct Proceso(OwnedHandle);
+
+impl Proceso {
+    fn abrir(pid: u32) -> Self {
+        // SAFETY: devuelve un handle nuevo o nulo, y se comprueba.
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            assert!(!handle.is_null(), "{}", io::Error::last_os_error());
+            Self(OwnedHandle::from_raw_handle(handle))
+        }
+    }
+
+    /// Cuándo empezó y cuándo terminó, según Windows. Si no terminó, lo segundo es 0.
+    fn horas(&self) -> (u64, u64) {
+        let [mut inicio, mut fin, mut kernel, mut usuario] = [FILETIME::default(); 4];
+        // SAFETY: el handle está abierto y los punteros valen durante la llamada.
+        let anduvo = unsafe {
+            GetProcessTimes(
+                self.0.as_raw_handle(),
+                &mut inicio,
+                &mut fin,
+                &mut kernel,
+                &mut usuario,
+            )
+        };
+        assert_ne!(anduvo, 0, "{}", io::Error::last_os_error());
+        let numero =
+            |hora: FILETIME| u64::from(hora.dwHighDateTime) << 32 | u64::from(hora.dwLowDateTime);
+        (numero(inicio), numero(fin))
+    }
+}
+
+#[test]
+fn un_auxiliar_colgado_termina_antes_de_que_arranque_el_otro() {
+    let respuesta = respuesta_con(1);
+    let instalacion = Instalacion::con_guion(&[&respuesta, "!colgarse"]);
+    let mut fuente = instalacion.fuente_impaciente();
+    pedir(&mut fuente).unwrap();
+    let colgado = Proceso::abrir(instalacion.lanzamientos()[0]);
+
+    pedir(&mut fuente).unwrap();
+
+    let nuevo = Proceso::abrir(instalacion.lanzamientos()[1]);
+    let (_, fin_del_colgado) = colgado.horas();
+    let (inicio_del_nuevo, _) = nuevo.horas();
+    assert_ne!(fin_del_colgado, 0, "sigue corriendo");
+    assert!(fin_del_colgado <= inicio_del_nuevo);
+}
+
+#[test]
+fn si_el_auxiliar_se_cae_dos_veces_es_un_error_fatal() {
+    for (caida, motivo) in CAIDAS {
+        let respuesta = respuesta_con(1);
+        let mut guion = vec![respuesta.as_str()];
+        guion.extend(caida);
+        let instalacion = Instalacion::con_guion(&guion);
+        let mut fuente = instalacion.fuente_impaciente();
+        pedir(&mut fuente).unwrap();
+        // Entre las dos caídas anduvo bien.
+        pedir(&mut fuente).unwrap();
+
+        let error = pedir(&mut fuente).unwrap_err().to_string();
+
+        assert!(error.contains(motivo), "{caida:?}: {error}");
+        assert!(error.contains("dos veces"), "{caida:?}: {error}");
+        assert_eq!(instalacion.lanzamientos().len(), 2, "{caida:?}");
+    }
+}
+
+#[test]
+fn ante_el_error_fatal_la_app_deja_la_terminal_como_estaba_y_sale_con_error() {
+    let instalacion = Instalacion::con_guion(&[&respuesta_con(1)]);
+    let app = instalacion.0.join("pcmonitor.exe");
+    fs::copy(env!("CARGO_BIN_EXE_pcmonitor"), &app).unwrap();
+
+    // Con una consola propia que no se ve, para no tocar la de quien corre los tests.
+    let salida = Command::new(app)
+        .arg("real")
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .unwrap();
+
+    assert_eq!(salida.status.code(), Some(1));
+    let error = String::from_utf8(salida.stderr).unwrap();
+    assert!(error.starts_with("pcmonitor: El auxiliar"), "{error}");
+    assert!(error.contains("se cerró sin responder"), "{error}");
+    let pantalla = String::from_utf8(salida.stdout).unwrap();
+    // Los códigos para entrar y salir de la pantalla alternativa, y para volver a
+    // mostrar el cursor.
+    assert!(pantalla.contains("\x1b[?1049h"), "{pantalla:?}");
+    let al_salir = pantalla.rsplit("\x1b[?1049l").next().unwrap();
+    assert!(al_salir.len() < 20, "sigue dibujando: {al_salir:?}");
+    assert!(pantalla.rfind("\x1b[?25h") > pantalla.rfind("\x1b[?25l"));
+}
+
+#[test]
+fn el_primer_pedido_de_cada_lanzamiento_tiene_mas_margen() {
+    let respuesta = respuesta_con(1);
+    // Más que la espera de los siguientes.
+    let lento = ["!demorar 1000", &respuesta, "basura"];
+    let instalacion = Instalacion::con_guion(&lento);
+    let mut fuente = instalacion.fuente_impaciente();
+
+    pedir(&mut fuente).unwrap();
+    pedir(&mut fuente).unwrap();
+
+    assert_eq!(instalacion.lanzamientos().len(), 2);
+}
+
+#[test]
+fn pedir_no_espera_a_un_auxiliar_que_no_contesta() {
+    let instalacion = Instalacion::con_guion(&["!colgarse"]);
+    let mut fuente = instalacion.fuente();
+
+    let inicio = Instant::now();
+    assert!(fuente.instantanea().is_none());
+    assert!(fuente.instantanea().is_none());
+
+    assert!(inicio.elapsed() < Duration::from_secs(1));
 }
 
 #[test]
@@ -376,9 +573,11 @@ fn si_el_auxiliar_informa_un_error_se_muestra_el_motivo() {
 fn el_motivo_se_muestra_aunque_el_auxiliar_ya_se_haya_cerrado() {
     let instalacion = Instalacion::con_guion(&[r#"!sin-pedido {"error":"falta una DLL"}"#]);
     let mut fuente = instalacion.fuente();
-    insistir(|| fs::remove_file(instalacion.auxiliar())).expect("el auxiliar no se cerró");
+    // Windows no deja escribir en el ejecutable de un proceso que está corriendo.
+    let abrir = || File::options().write(true).open(instalacion.auxiliar());
+    insistir(|| abrir().map(drop)).expect("el auxiliar no se cerró");
 
-    let error = fuente.instantanea().unwrap_err().to_string();
+    let error = pedir(&mut fuente).unwrap_err().to_string();
 
     assert!(error.contains("falta una DLL"), "{error}");
 }
@@ -387,7 +586,7 @@ fn el_motivo_se_muestra_aunque_el_auxiliar_ya_se_haya_cerrado() {
 fn el_auxiliar_no_queda_corriendo_aunque_este_colgado() {
     let instalacion = Instalacion::con_guion(&[r#"{"componentes":[]}"#, "!colgarse"]);
     let mut fuente = instalacion.fuente();
-    fuente.instantanea().unwrap();
+    pedir(&mut fuente).unwrap();
     let borrar = || fs::remove_file(instalacion.auxiliar());
     assert!(borrar().is_err(), "el auxiliar tendría que seguir abierto");
 

@@ -12,16 +12,22 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-/// Entrega, en orden, las Instantáneas que escribió el test.
-struct FuenteGuionada(VecDeque<Result<Instantanea, ErrorFatal>>);
+/// Entrega, en orden, lo que escribió el test. `None` es que todavía no hay respuesta.
+struct FuenteGuionada(VecDeque<Option<Result<Instantanea, ErrorFatal>>>);
 
 impl FuenteDeSensores for FuenteGuionada {
-    fn instantanea(&mut self) -> Result<Instantanea, ErrorFatal> {
+    fn instantanea(&mut self) -> Option<Result<Instantanea, ErrorFatal>> {
         self.0.pop_front().expect("el dashboard pidió de más")
     }
 }
 
 fn dashboard(guion: impl IntoIterator<Item = Result<Instantanea, ErrorFatal>>) -> Dashboard {
+    dashboard_con_demoras(guion.into_iter().map(Some))
+}
+
+fn dashboard_con_demoras(
+    guion: impl IntoIterator<Item = Option<Result<Instantanea, ErrorFatal>>>,
+) -> Dashboard {
     Dashboard::new(
         Box::new(FuenteGuionada(guion.into_iter().collect())),
         Some("prueba".into()),
@@ -766,6 +772,69 @@ fn pide_una_instantanea_por_segundo() {
 }
 
 #[test]
+fn mientras_espera_la_respuesta_atiende_el_teclado() {
+    let ms = Duration::from_millis;
+    let mut d = dashboard_con_demoras([
+        Some(con_temperatura(41.0)),
+        None,
+        None,
+        Some(con_temperatura(42.0)),
+        Some(con_temperatura(43.0)),
+    ]);
+    let inicio = Instant::now();
+    d.avanzar(inicio).unwrap();
+    d.avanzar(inicio + ms(1000)).unwrap();
+
+    // Sigue con lo último que leyó, y las teclas andan.
+    assert_eq!(valores(&mut d, "CPU"), "41.0 °C 41.0 °C 41.0 °C");
+    apretar(&mut d, [KeyCode::Down]);
+    assert_eq!(seleccion(&mut d, 20), "Temperatura");
+    assert_eq!(d.tecla(tecla(KeyCode::Char('q'))), Orden::Salir);
+    // Vuelve pronto a ver si llegó, sin acaparar el procesador.
+    let espera = d.espera(inicio + ms(1000));
+    assert!((ms(10)..=ms(100)).contains(&espera), "{espera:?}");
+
+    d.avanzar(inicio + ms(1050)).unwrap();
+    d.avanzar(inicio + ms(1200)).unwrap();
+    assert_eq!(valores(&mut d, "CPU"), "42.0 °C ↑ 41.0 °C 42.0 °C");
+    // El segundo cuenta desde el pedido, no desde la respuesta.
+    assert_eq!(d.espera(inicio + ms(1200)), ms(800));
+}
+
+#[test]
+fn si_la_respuesta_tardo_mas_de_un_segundo_pide_otra_enseguida() {
+    let s = Duration::from_secs;
+    let mut d = dashboard_con_demoras([None, Some(con_temperatura(41.0))]);
+    let inicio = Instant::now();
+    d.avanzar(inicio).unwrap();
+
+    d.avanzar(inicio + s(6)).unwrap();
+
+    assert_eq!(d.espera(inicio + s(6)), Duration::ZERO);
+}
+
+#[test]
+fn hasta_la_primera_respuesta_avisa_que_esta_leyendo() {
+    let aviso = "Leyendo los Sensores...";
+    let mut d = dashboard_con_demoras([None, Some(con_temperatura(41.0)), None]);
+    let inicio = Instant::now();
+    let en_pantalla = |d: &mut Dashboard| pantalla(d, 60, 5).join("\n");
+
+    d.avanzar(inicio).unwrap();
+    assert!(en_pantalla(&mut d).contains(aviso));
+    apretar(&mut d, [KeyCode::Char('v')]);
+    assert!(en_pantalla(&mut d).contains(aviso), "en las dos vistas");
+
+    d.avanzar(inicio + Duration::from_millis(50)).unwrap();
+    assert!(!en_pantalla(&mut d).contains(aviso));
+
+    // Una espera posterior no se nota.
+    let antes = en_pantalla(&mut d);
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+    assert_eq!(en_pantalla(&mut d), antes);
+}
+
+#[test]
 fn el_nombre_del_escenario_esta_siempre_en_pantalla() {
     let mut d = dashboard([con_temperatura(41.0)]);
     assert!(
@@ -783,7 +852,7 @@ fn el_nombre_del_escenario_esta_siempre_en_pantalla() {
 
 #[test]
 fn sin_escenario_no_habla_de_datos_falsos() {
-    let fuente = FuenteGuionada([con_temperatura(41.0)].into());
+    let fuente = FuenteGuionada([Some(con_temperatura(41.0))].into());
     let mut d = Dashboard::new(Box::new(fuente), None);
 
     d.avanzar(Instant::now()).unwrap();

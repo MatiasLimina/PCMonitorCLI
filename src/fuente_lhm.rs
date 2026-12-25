@@ -4,8 +4,11 @@ use std::collections::HashSet;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use windows_sys::Win32::System::JobObjects::{
@@ -19,12 +22,45 @@ use crate::fuente::{
     Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Sensor, TipoDeSensor,
 };
 
-/// Habla con el auxiliar por stdin/stdout: una línea por pedido y una por respuesta.
+/// Cuánto se espera al auxiliar antes de darlo por colgado.
+#[derive(Debug, Clone, Copy)]
+pub struct Esperas {
+    /// Desde que se lanza: antes de responder tiene que detectar el hardware.
+    pub primer_pedido: Duration,
+    pub siguientes: Duration,
+}
+
+impl Esperas {
+    /// Salen de medir LHM en la PC de referencia (#22): hasta 6 s el primer pedido
+    /// y 0,3 s los siguientes. El margen es para una PC ocupada.
+    const MEDIDAS: Self = Self {
+        primer_pedido: Duration::from_secs(30),
+        siguientes: Duration::from_secs(10),
+    };
+}
+
+/// Cuánto se espera a que Windows termine un auxiliar caído. Puede tardar si quedó
+/// trabado dentro de un driver.
+const ESPERA_DEL_CIERRE: Duration = Duration::from_secs(10);
+
+/// Lee el hardware con el auxiliar. Si se cae lo relanza, una sola vez.
 pub struct FuenteLhm {
-    pedidos: ChildStdin,
-    respuestas: BufReader<ChildStdout>,
-    /// Mientras exista, el auxiliar puede correr.
-    _atadura: OwnedHandle,
+    ruta: PathBuf,
+    esperas: Esperas,
+    auxiliar: Auxiliar,
+    estado: Estado,
+    relanzado: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Estado {
+    /// Sin pedidos pendientes. `limite` es el del próximo, si es el primero de este
+    /// auxiliar.
+    Libre { limite: Option<Instant> },
+    /// Con un pedido hecho.
+    Esperando { limite: Instant },
+    /// El auxiliar se cayó y falta que Windows confirme que terminó.
+    Cerrando { limite: Instant },
 }
 
 impl FuenteLhm {
@@ -32,8 +68,105 @@ impl FuenteLhm {
     /// ningún otro lado: corre con los permisos de la app, que pueden ser de
     /// administrador.
     pub fn lanzar(carpeta: &Path) -> Result<Self, ErrorFatal> {
-        let carpeta = carpeta.join("auxiliar");
-        let ruta = carpeta.join("pcmonitor-auxiliar.exe");
+        Self::con_esperas(carpeta, Esperas::MEDIDAS)
+    }
+
+    /// Como `lanzar`, para los tests: no pueden esperar tanto.
+    pub fn con_esperas(carpeta: &Path, esperas: Esperas) -> Result<Self, ErrorFatal> {
+        let ruta = carpeta.join("auxiliar").join("pcmonitor-auxiliar.exe");
+        Ok(Self {
+            auxiliar: Auxiliar::lanzar(&ruta)?,
+            estado: recien_lanzado(esperas),
+            ruta,
+            esperas,
+            relanzado: false,
+        })
+    }
+
+    /// `None` si todavía hay que esperar. El error es cómo se cayó.
+    fn respuesta(&self, limite: Instant) -> Option<Result<Instantanea, String>> {
+        match self.auxiliar.respuestas.try_recv() {
+            Ok(linea) => Some(leer(&linea)),
+            Err(TryRecvError::Disconnected) => Some(Err("se cerró sin responder".into())),
+            Err(TryRecvError::Empty) if Instant::now() < limite => None,
+            Err(TryRecvError::Empty) => Some(Err("no respondió a tiempo".into())),
+        }
+    }
+}
+
+fn recien_lanzado(esperas: Esperas) -> Estado {
+    Estado::Libre {
+        limite: Some(Instant::now() + esperas.primer_pedido),
+    }
+}
+
+impl FuenteDeSensores for FuenteLhm {
+    fn instantanea(&mut self) -> Option<Result<Instantanea, ErrorFatal>> {
+        match self.estado {
+            Estado::Libre { limite } => {
+                self.auxiliar.pedir();
+                let limite = limite.unwrap_or_else(|| Instant::now() + self.esperas.siguientes);
+                self.estado = Estado::Esperando { limite };
+                None
+            }
+            Estado::Esperando { limite } => match self.respuesta(limite)? {
+                Ok(instantanea) => {
+                    self.estado = Estado::Libre { limite: None };
+                    Some(Ok(instantanea))
+                }
+                Err(motivo) if self.relanzado => Some(Err(ErrorFatal(format!(
+                    "El auxiliar que lee los Sensores falló dos veces. La última, {motivo}"
+                )))),
+                Err(_) => {
+                    self.auxiliar.terminar();
+                    self.estado = Estado::Cerrando {
+                        limite: Instant::now() + ESPERA_DEL_CIERRE,
+                    };
+                    None
+                }
+            },
+            Estado::Cerrando { .. } if self.auxiliar.termino() => {
+                match Auxiliar::lanzar(&self.ruta) {
+                    Ok(auxiliar) => self.auxiliar = auxiliar,
+                    Err(error) => return Some(Err(error)),
+                }
+                self.relanzado = true;
+                self.estado = recien_lanzado(self.esperas);
+                None
+            }
+            Estado::Cerrando { limite } if Instant::now() < limite => None,
+            Estado::Cerrando { .. } => Some(Err(ErrorFatal(
+                "El auxiliar que lee los Sensores se colgó y Windows no lo pudo terminar".into(),
+            ))),
+        }
+    }
+}
+
+/// El error es para completar "El auxiliar...".
+fn leer(linea: &[u8]) -> Result<Instantanea, String> {
+    match serde_json::from_slice(linea) {
+        Ok(Respuesta::Componentes(componentes)) => Ok(Instantanea {
+            componentes: Traduccion::default().componentes(componentes),
+            limitaciones: vec![],
+        }),
+        Ok(Respuesta::Error(motivo)) => Err(format!("no pudo leer el hardware: {motivo}")),
+        Err(error) => Err(format!("respondió algo que no se entiende: {error}")),
+    }
+}
+
+/// El auxiliar corriendo. Habla por stdin/stdout: una línea por pedido y una por
+/// respuesta.
+struct Auxiliar {
+    proceso: Child,
+    pedidos: ChildStdin,
+    /// Se desconecta cuando el auxiliar se cierra.
+    respuestas: Receiver<Vec<u8>>,
+    /// Mientras exista, el auxiliar puede correr.
+    _atadura: OwnedHandle,
+}
+
+impl Auxiliar {
+    fn lanzar(ruta: &Path) -> Result<Self, ErrorFatal> {
         if !ruta.is_file() {
             return Err(ErrorFatal(format!(
                 "Instalación incompleta: falta `{}`. Volvé a instalar la app",
@@ -46,9 +179,9 @@ impl FuenteLhm {
                 ruta.display()
             ))
         };
-        let mut proceso = Command::new(&ruta)
+        let mut proceso = Command::new(ruta)
             // Para que tampoco cargue una DLL de la carpeta actual.
-            .current_dir(&carpeta)
+            .current_dir(ruta.parent().expect("la ruta tiene carpeta"))
             // Sin la consola de la app no puede escribir encima del dashboard.
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
@@ -63,42 +196,42 @@ impl FuenteLhm {
         })?;
         Ok(Self {
             pedidos: proceso.stdin.take().expect("stdin es un pipe"),
-            respuestas: BufReader::new(proceso.stdout.take().expect("stdout es un pipe")),
+            respuestas: escuchar(proceso.stdout.take().expect("stdout es un pipe")),
+            proceso,
             _atadura: atadura,
         })
     }
 
-    /// La línea que responde el auxiliar, vacía si se cerró sin responder.
-    fn pedir(&mut self) -> io::Result<Vec<u8>> {
+    fn pedir(&mut self) {
         // Falla si el auxiliar ya se cerró, pero puede haber dejado escrito el motivo.
         let _ = self.pedidos.write_all(b"\n");
-        let mut linea = Vec::new();
-        self.respuestas.read_until(b'\n', &mut linea)?;
-        Ok(linea)
+    }
+
+    fn terminar(&mut self) {
+        // Si falla, `termino` nunca lo confirma.
+        let _ = self.proceso.kill();
+    }
+
+    fn termino(&mut self) -> bool {
+        matches!(self.proceso.try_wait(), Ok(Some(_)))
     }
 }
 
-impl FuenteDeSensores for FuenteLhm {
-    fn instantanea(&mut self) -> Result<Instantanea, ErrorFatal> {
-        let linea = self.pedir().unwrap_or_default();
-        if linea.is_empty() {
-            return Err(ErrorFatal(
-                "El auxiliar que lee los Sensores se cerró sin responder".into(),
-            ));
+/// Leer un pipe no tiene límite de tiempo: lo hace otro hilo, que termina cuando el
+/// auxiliar se cierra.
+fn escuchar(salida: ChildStdout) -> Receiver<Vec<u8>> {
+    let (envio, respuestas) = mpsc::channel();
+    thread::spawn(move || {
+        let mut salida = BufReader::new(salida);
+        loop {
+            let mut linea = Vec::new();
+            match salida.read_until(b'\n', &mut linea) {
+                Ok(leido) if leido > 0 && envio.send(linea).is_ok() => {}
+                _ => return,
+            }
         }
-        match serde_json::from_slice(&linea) {
-            Ok(Respuesta::Componentes(componentes)) => Ok(Instantanea {
-                componentes: Traduccion::default().componentes(componentes),
-                limitaciones: vec![],
-            }),
-            Ok(Respuesta::Error(motivo)) => Err(ErrorFatal(format!(
-                "El auxiliar no pudo leer los Sensores: {motivo}"
-            ))),
-            Err(error) => Err(ErrorFatal(format!(
-                "La respuesta del auxiliar que lee los Sensores no se entiende: {error}"
-            ))),
-        }
-    }
+    });
+    respuestas
 }
 
 /// Hace que Windows termine el proceso cuando se cierra lo que devuelve. Eso pasa

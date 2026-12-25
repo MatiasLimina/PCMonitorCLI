@@ -8,7 +8,10 @@ use std::fmt;
 pub trait FuenteDeSensores {
     /// Devuelve todo lo que existe en este momento. Un error es definitivo:
     /// la Fuente ya hizo lo que podía para recuperarse.
-    fn instantanea(&mut self) -> Result<Instantanea, ErrorFatal>;
+    ///
+    /// Nunca se queda esperando: `None` es que el pedido está hecho y la respuesta
+    /// todavía no llegó. Hay que volver a llamarla para saber si ya está.
+    fn instantanea(&mut self) -> Option<Result<Instantanea, ErrorFatal>>;
 }
 
 /// Lo que no está en la Instantánea no existe en ese momento.
