@@ -4,7 +4,7 @@ Monitor de hardware para la terminal de Windows. En desarrollo: todavía no hay 
 
 ## Instalación
 
-Para Windows 10 y 11 de 64 bits. Bajá `instalar.ps1` de la [última versión](https://github.com/MatiasLimina/PCMonitorCLI/releases/latest) y corrélo en PowerShell:
+Para Windows 10 y 11 de 64 bits. Bajá `instalar.ps1` de la [última versión](https://github.com/MatiasLimina/PCMonitorCLI/releases/latest) y correlo en PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\instalar.ps1"
@@ -18,7 +18,7 @@ Windows pide permiso de administrador y la instalación sigue en otra ventana. A
 
 ### Actualizar
 
-Bajá el `instalar.ps1` de la última versión y corrélo igual que la primera vez. Encuentra la carpeta solo y no pregunta nada. Si la app está abierta, pide cerrarla antes de tocar algo.
+Bajá el `instalar.ps1` de la última versión y correlo igual que la primera vez. Encuentra la carpeta solo y no pregunta nada. Si la app está abierta, pide cerrarla antes de tocar algo.
 
 Si falla, queda la versión anterior. Si se cortó en el medio (por ejemplo, se apagó la PC) y `pcmonitor` no abre, corré el script de nuevo: termina lo que faltaba.
 

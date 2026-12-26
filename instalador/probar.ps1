@@ -42,7 +42,7 @@ function Caso([string]$nombre, [scriptblock]$prueba) {
         $script:fallas += $nombre
     }
     finally {
-        $enProgramFiles, "$enProgramFiles.nueva", "$enProgramFiles.anterior" | Remove-Item -Recurse -Force -ErrorAction Ignore
+        $enProgramFiles, "$base\admin\pcmonitor" | Remove-Item -Recurse -Force -ErrorAction Ignore
         Restaurar-Path
     }
 }
@@ -75,7 +75,7 @@ function Al-PedirCerrarla([scriptblock]$accion, [string]$origen) {
 }
 
 function Comprobar-SinRestos([string]$carpeta) {
-    Comprobar (-not (Test-Path "$carpeta.nueva") -and -not (Test-Path "$carpeta.anterior")) 'no quedan restos al lado'
+    Comprobar (-not (Test-Path "$carpeta\pcmonitor.*" -PathType Container)) 'no quedan restos del cambio'
 }
 
 function Comprobar-Instalada($resultado, [string]$carpeta, [string]$paquete = 'paquete') {
@@ -112,12 +112,11 @@ function Comprobar-Intacta($resultado, [string]$mensaje, [string[]]$antes) {
 function Comprobar-Desinstalada($resultado, [string]$carpeta) {
     Comprobar ($resultado.codigo -eq 0) 'termina bien'
     Comprobar (-not (Test-Path $carpeta)) "no queda $carpeta"
-    Comprobar-SinRestos $carpeta
     Comprobar ((Path-DeLaPC) -ceq $pathOriginal.TrimEnd(';')) 'el PATH queda sin la carpeta y conserva lo demás'
     Comprobar ((Get-Item $claveDelPath).GetValueKind('Path') -eq 'ExpandString') 'el PATH conserva su tipo'
 }
 
-# Un programa que sigue abierto un minuto. La carpeta actual es otra, salvo que se pida.
+# Un programa que sigue abierto un minuto, parado en esa carpeta.
 function Abrir([string]$programa, [string]$en = 'C:\') {
     $proceso = Start-Process $programa '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden -WorkingDirectory $en
     Start-Sleep 1
@@ -394,6 +393,7 @@ try {
         $resultado = Instalar 'C:\'
         Comprobar (-not $resultado.texto.Contains('no es segura')) 'no pide confirmación'
         Comprobar-Instalada $resultado 'C:\pcmonitor'
+        Remove-Item 'C:\pcmonitor' -Recurse -Force
     }
 
     Caso 'Actualiza en la misma carpeta, sin preguntar' {
@@ -440,48 +440,60 @@ try {
     Caso 'Si el cambio falla a mitad de camino, vuelve la versión anterior' {
         $null = Instalar
         $antes = Contenido $enProgramFiles
-        # Una terminal parada en la carpeta la frena cuando la versión nueva ya está armada.
-        $terminal = Abrir $ping $enProgramFiles
-        try {
-            $resultado = Al-PedirCerrarla -origen 'nueva' {
-                $script:retenido = [IO.File]::Open("$enProgramFiles.nueva\pcmonitor.exe", 'Open', 'Read', 'Read')
-                Cerrar $terminal
-            }
-        }
-        finally {
-            if ($script:retenido) { $script:retenido.Dispose() }
-            if (-not $terminal.HasExited) { Cerrar $terminal }
-        }
-        Comprobar ($resultado.codigo -ne 0) 'termina con error'
-        Comprobar (-not (Compare-Object $antes (Contenido $enProgramFiles))) 'la versión anterior sigue en su lugar'
-        Comprobar ((Como-UsuarioComun 'pcmonitor').codigo -eq 0) 'y funciona'
+        # No es un programa, así que recién se nota al moverlo, después del ejecutable.
+        $retenido = [IO.File]::Open("$enProgramFiles\licencias\rust\algo-1.0.0\LICENSE", 'Open', 'Read', 'Read')
+        try { $resultado = Instalar -origen 'nueva' } finally { $retenido.Dispose() }
+        Comprobar-Intacta $resultado 'No se actualizó' $antes
         Comprobar-Instalada (Instalar -origen 'nueva') $enProgramFiles 'paquete-nuevo'
     }
 
     Caso 'Si se cortó la luz durante el cambio, correrlo de nuevo la repara' {
-        $null = Instalar
-        Set-Content "$enProgramFiles\mio.txt" 'mío'
-        # Entre los dos renombres.
-        Rename-Item $enProgramFiles 'pcmonitor.anterior'
-        $resultado = Instalar -origen 'nueva'
-        Comprobar (-not $resultado.texto.Contains('Se crea una carpeta')) 'no pregunta dónde'
-        Comprobar ((Get-Content "$enProgramFiles\mio.txt") -ceq 'mío') 'conserva el archivo ajeno'
-        Remove-Item "$enProgramFiles\mio.txt"
-        Comprobar-Instalada $resultado $enProgramFiles 'paquete-nuevo'
-
-        # Después de los dos, con la vieja a medio limpiar y otra a medio armar.
-        foreach ($resto in 'anterior', 'nueva') {
-            Rename-Item $enProgramFiles "guardada-$resto"
-            Restaurar-Path
+        $anterior = "$enProgramFiles\pcmonitor.anterior"
+        $nueva = "$enProgramFiles\pcmonitor.nueva"
+        foreach ($corte in 'sacando la vieja', 'poniendo la nueva', 'limpiando') {
+            Write-Host "  $corte"
             $null = Instalar
+            $antes = Contenido $enProgramFiles
+            $null = New-Item -ItemType Directory $anterior
+            Copy-Item "$base\paquete-nuevo" $nueva -Recurse
+            Get-ChildItem $nueva -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($nueva, $_.FullName) } | Set-Content "$enProgramFiles\lista-nueva"
+            Move-Item "$enProgramFiles\lista-nueva" "$nueva\$listaDeArchivos"
+            Move-Item "$enProgramFiles\$listaDeArchivos", "$enProgramFiles\pcmonitor.exe" $anterior
+            if ($corte -ne 'sacando la vieja') {
+                Move-Item "$enProgramFiles\auxiliar", "$enProgramFiles\licencias" $anterior
+                Move-Item "$nueva\auxiliar" $enProgramFiles
+            }
+            if ($corte -eq 'limpiando') {
+                Move-Item "$nueva\*" $enProgramFiles
+                Remove-Item "$anterior\pcmonitor.exe"
+                $antes = Contenido "$base\paquete-nuevo"
+            }
+            Set-Content "$enProgramFiles\mio.txt" 'mío'
+            # Aunque no pueda bajar nada, deja una que funciona.
+            $resultado = Instalar -origen 'alterada'
+            Comprobar (-not $resultado.texto.Contains('Se crea una carpeta')) 'no pregunta dónde'
+            Comprobar ((Get-Content "$enProgramFiles\mio.txt") -ceq 'mío') 'conserva el archivo ajeno'
+            Remove-Item "$enProgramFiles\mio.txt"
+            Comprobar-Intacta $resultado 'no coincide' $antes
+            Comprobar-Instalada (Instalar -origen 'nueva') $enProgramFiles 'paquete-nuevo'
+            Remove-Item $enProgramFiles -Recurse -Force
+            Restaurar-Path
         }
-        foreach ($resto in 'anterior', 'nueva') { Rename-Item "C:\Program Files\guardada-$resto" "pcmonitor.$resto" }
-        Set-Content "$enProgramFiles.anterior\mio.txt" 'mío'
-        Remove-Item "$enProgramFiles.anterior\pcmonitor.exe"
-        $resultado = Instalar -origen 'nueva'
-        Comprobar ((Get-Content "$enProgramFiles\mio.txt") -ceq 'mío') 'recupera el archivo ajeno que faltaba pasar'
-        Remove-Item "$enProgramFiles\mio.txt"
-        Comprobar-Instalada $resultado $enProgramFiles 'paquete-nuevo'
+    }
+
+    Caso 'La carpeta no cambia de nombre ni un momento' {
+        # Está en el PATH. En la raíz de un disco, cualquiera podría crear otra con ese nombre.
+        # Windows no deja renombrar una carpeta en la que hay una terminal parada.
+        $null = Instalar 'C:\'
+        $terminal = Abrir $ping 'C:\pcmonitor'
+        try {
+            Comprobar-Instalada (Instalar -origen 'nueva') 'C:\pcmonitor' 'paquete-nuevo'
+            $resultado = Instalar -desinstalar
+        }
+        finally { Cerrar $terminal }
+        Comprobar ($resultado.texto.Contains('quedó vacía')) 'al desinstalar avisa que la carpeta quedó en uso'
+        Remove-Item 'C:\pcmonitor'
+        Comprobar-Desinstalada $resultado 'C:\pcmonitor'
     }
 
     Caso 'Al actualizar conserva los archivos ajenos y avisa' {

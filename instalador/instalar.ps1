@@ -32,6 +32,10 @@ $permisosDeLaCarpeta = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;
 
 # Queda en la carpeta de la app. Lo que no figura ahí es ajeno.
 $archivoDeLista = 'archivos-instalados.txt'
+# Para actualizar. Van adentro de la carpeta de la app, que así nunca cambia de nombre: está en
+# el PATH, y si el nombre quedara libre un momento, otro programa podría ocuparlo.
+$carpetaNueva = 'pcmonitor.nueva'
+$carpetaAnterior = 'pcmonitor.anterior'
 # Para los mensajes. Es una tabla porque las funciones pueden cambiarla.
 $estado = @{ accion = if ($Desinstalar) { 'desinstaló' } else { 'instaló' } }
 
@@ -200,9 +204,8 @@ function Crear-Protegida([string]$ruta) {
     # Nace protegida, si el disco lo permite: no hay un momento en el que otro pueda meter algo.
     if ($PSVersionTable.PSEdition -eq 'Core') { $null = [IO.FileSystemAclExtensions]::CreateDirectory($seguridad, $ruta) }
     else { $null = [IO.Directory]::CreateDirectory($ruta, $seguridad) }
-    # Mientras bajaba el paquete, otro pudo cambiar una carpeta vacía por un enlace. Ahora
-    # que no están vacías, Windows ya no lo deja.
-    # Si otro la creó justo antes, Windows no avisa.
+    # Si otro la creó justo antes, Windows no avisa. Y mientras bajaba el paquete, otro pudo
+    # cambiar una carpeta vacía por un enlace. Ahora que no están vacías, Windows ya no lo deja.
     Exigir-Protegida $ruta
 }
 
@@ -258,7 +261,7 @@ function Quitar-CarpetasVacias([string]$ruta, [string]$nombre) {
     }
 }
 
-# No toca los archivos ajenos.
+# No toca los archivos ajenos. La lista queda: si algo se corta, todavía se sabe qué falta borrar.
 function Borrar-LoInstalado([string]$ruta) {
     $lista = Leer-Lista $ruta
     foreach ($nombre in Contenido $ruta) {
@@ -266,25 +269,17 @@ function Borrar-LoInstalado([string]$ruta) {
         if (-not $nombre.EndsWith('\')) { [IO.File]::Delete("$ruta\$nombre") }
         Quitar-CarpetasVacias $ruta $nombre
     }
-    # Al final: si algo se corta antes, todavía se sabe qué falta borrar.
-    [IO.File]::Delete("$ruta\$archivoDeLista")
-    if (-not [IO.Directory]::GetFileSystemEntries($ruta)) { [IO.Directory]::Delete($ruta) }
 }
 
-# Una carpeta que no se terminó de armar.
-function Descartar([string]$ruta) {
-    if (Tiene-Lista $ruta) { Borrar-LoInstalado $ruta } else { [IO.Directory]::Delete($ruta) }
-}
-
-function Mover-Ajenos([string]$desde, [string]$hasta) {
-    foreach ($nombre in Ajenos $desde) {
-        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$hasta\$nombre"))
-        if ($nombre.EndsWith('\')) { Quitar-CarpetasVacias $desde $nombre; continue }
-        # Un enlace a una carpeta se mueve como carpeta.
-        if ([IO.Directory]::Exists("$desde\$nombre")) { [IO.Directory]::Move("$desde\$nombre", "$hasta\$nombre") }
-        else { [IO.File]::Move("$desde\$nombre", "$hasta\$nombre") }
-        Quitar-CarpetasVacias $desde $nombre
+function Mover-Archivo([string]$nombre, [string]$desde, [string]$hasta) {
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$hasta\$nombre"))
+    foreach ($intento in 1..10) {
+        try { [IO.File]::Move("$desde\$nombre", "$hasta\$nombre"); break }
+        # Un antivirus puede tener abierto por un momento un archivo recién escrito.
+        catch { if ($intento -eq 10) { throw } }
+        Start-Sleep -Milliseconds 200
     }
+    Quitar-CarpetasVacias $desde $nombre
 }
 
 function Avisar-Ajenos([string]$ruta, [string[]]$ajenos) {
@@ -293,17 +288,7 @@ function Avisar-Ajenos([string]$ruta, [string[]]$ajenos) {
     $ajenos | ForEach-Object { Write-Host "  $_" }
 }
 
-# Un antivirus puede tener abierto por un momento un archivo recién escrito.
-function Mover-Carpeta([string]$desde, [string]$hasta) {
-    foreach ($intento in 1..10) {
-        try { return [IO.Directory]::Move($desde, $hasta) }
-        catch { if ($intento -eq 10) { throw } }
-        Start-Sleep -Milliseconds 300
-    }
-}
-
-# Windows deja mover una carpeta con la app abierta adentro. Lo que no deja es escribir en un
-# programa que está corriendo.
+# Windows deja mover un programa que está corriendo. Lo que no deja es escribir en él.
 function En-Uso([string]$ruta) {
     foreach ($nombre in Leer-Lista $ruta) {
         if ($nombre -notlike '*.exe' -or -not [IO.File]::Exists("$ruta\$nombre")) { continue }
@@ -316,37 +301,54 @@ function En-Uso([string]$ruta) {
 function Esperar-QueLaCierren([string]$ruta, [scriptblock]$cerrada) {
     while (-not (& $cerrada)) {
         Write-Host ''
-        Write-Host "pcmonitor está abierta, o hay una terminal u otro programa usando $ruta." -ForegroundColor Yellow
+        Write-Host "pcmonitor está abierta, o hay otro programa usando sus archivos en $ruta." -ForegroundColor Yellow
         if ((Read-Host 'Cerralo y apretá Enter para seguir, o escribí n para cancelar') -in 'n', 'no') { throw 'Lo cancelaste. No cambió nada.' }
     }
 }
 
-# Corre la carpeta de lugar. Con el nombre cambiado nadie puede abrir la app, así que recién
-# ahí se sabe que va a seguir cerrada.
-function Apartar([string]$ruta) {
-    Esperar-QueLaCierren $ruta {
-        if (En-Uso $ruta) { return $false }
-        try { Mover-Carpeta $ruta "$ruta.anterior" } catch [IO.IOException] { return $false }
-        if (-not (En-Uso "$ruta.anterior")) { return $true }
-        Mover-Carpeta "$ruta.anterior" $ruta
+# La lista va primero: que esté acá y no en su lugar es lo que dice que el cambio quedó a medias.
+function Apartar-Anterior([string]$destino) {
+    $anterior = "$destino\$carpetaAnterior"
+    Esperar-QueLaCierren $destino {
+        if (En-Uso $destino) { return $false }
+        $nombres = @(Leer-Lista $destino | Where-Object { [IO.File]::Exists("$destino\$_") })
+        foreach ($nombre in $nombres) { Mover-Archivo $nombre $destino $anterior }
+        # Ahora nadie la puede abrir, así que recién acá se sabe que va a seguir cerrada.
+        if (-not (En-Uso $anterior)) { return $true }
+        Volver-ALaAnterior $destino
         $false
     }
 }
 
-# Si una corrida anterior se cortó, por ejemplo porque se apagó la PC, la termina o la deshace.
-function Completar-LoPendiente([string]$destino) {
-    if (Tiene-Lista "$destino.anterior") {
-        Exigir-Protegida "$destino.anterior"
-        if (-not (Test-Path -LiteralPath $destino)) { Mover-Carpeta "$destino.anterior" $destino }
-        else {
-            Exigir-Protegida $destino
-            Mover-Ajenos "$destino.anterior" $destino
-            Borrar-LoInstalado "$destino.anterior"
-        }
+# La lista va al final: con ella en su lugar, el cambio está terminado.
+function Poner-Nueva([string]$destino) {
+    $nueva = "$destino\$carpetaNueva"
+    foreach ($nombre in @(Leer-Lista $nueva | Where-Object { $_ -ne $archivoDeLista }) + $archivoDeLista) {
+        Mover-Archivo $nombre $nueva $destino
     }
-    if (Tiene-Lista "$destino.nueva") {
-        Exigir-Protegida "$destino.nueva"
-        Borrar-LoInstalado "$destino.nueva"
+}
+
+# Se puede cortar y volver a empezar en cualquier punto.
+function Volver-ALaAnterior([string]$destino) {
+    $nueva = "$destino\$carpetaNueva"
+    $anterior = "$destino\$carpetaAnterior"
+    if ((Tiene-Lista $destino) -or -not (Tiene-Lista $anterior)) { return }
+    foreach ($nombre in Leer-Lista $nueva) {
+        # Si falta en la nueva, es porque ya se había puesto.
+        if (-not [IO.File]::Exists("$nueva\$nombre")) { Mover-Archivo $nombre $destino $nueva }
+    }
+    foreach ($nombre in @(Contenido $anterior | Where-Object { $_ -ne $archivoDeLista -and -not $_.EndsWith('\') }) + $archivoDeLista) {
+        Mover-Archivo $nombre $anterior $destino
+    }
+}
+
+function Esta-Instalada([string]$destino) { (Tiene-Lista $destino) -or (Tiene-Lista "$destino\$carpetaAnterior") }
+
+# Si una corrida anterior se cortó, por ejemplo porque se apagó la PC, la deshace o la termina.
+function Completar-LoPendiente([string]$destino) {
+    Volver-ALaAnterior $destino
+    foreach ($resto in "$destino\$carpetaNueva", "$destino\$carpetaAnterior") {
+        if ([IO.Directory]::Exists($resto)) { [IO.Directory]::Delete($resto, $true) }
     }
 }
 
@@ -399,7 +401,7 @@ function Quitar-DelPath([string]$ruta) {
 function Buscar-Instalada {
     foreach ($entrada in (Leer-Path).Split(';')) {
         if ($entrada -notlike '?:*\pcmonitor') { continue }
-        if ((Tiene-Lista $entrada) -or (Tiene-Lista "$entrada.anterior")) { return $entrada }
+        if (Esta-Instalada $entrada) { return $entrada }
         if ([IO.File]::Exists("$entrada\pcmonitor.exe")) {
             throw "pcmonitor está en $entrada, pero falta $archivoDeLista y no se sabe qué archivos son suyos. No se tocó nada. Guardá lo que sea tuyo, borrá esa carpeta y volvé a instalar."
         }
@@ -415,56 +417,43 @@ function Avisar-SiFaltaPawnIO {
 
 function Instalar-DeCero([byte[]]$paquete, [string]$destino) {
     Crear-Protegida $destino
-    $lista = $false
+    $terminada = $false
     try {
         Descomprimir $paquete $destino
         Agregar-AlPath $destino
-        $lista = $true
+        $terminada = $true
     }
     finally {
-        if (-not $lista) { Descartar $destino }
+        if (-not $terminada) { [IO.Directory]::Delete($destino, $true) }
     }
 }
 
-# Arma la versión nueva al lado y recién entonces cambia una carpeta por la otra.
+# Arma la versión nueva aparte, y recién entonces cambia una por la otra.
 function Actualizar([byte[]]$paquete, [string]$destino) {
-    $nueva = "$destino.nueva"
-    Crear-Protegida $nueva
-    $apartada = $false
-    $lista = $false
+    $ajenos = @(Ajenos $destino)
+    $nueva = "$destino\$carpetaNueva"
     try {
+        $null = [IO.Directory]::CreateDirectory($nueva)
         Descomprimir $paquete $nueva
-        $ajenos = @(Ajenos $destino)
-        foreach ($nombre in Leer-Lista $nueva) {
-            foreach ($ajeno in $ajenos) {
-                # También chocan un archivo y una carpeta con el mismo nombre.
-                if ("$ajeno\".StartsWith("$nombre\", [StringComparison]::OrdinalIgnoreCase) -or
-                    "$nombre\".StartsWith("$ajeno\", [StringComparison]::OrdinalIgnoreCase)) {
-                    throw "$destino\$ajeno no es de pcmonitor, pero la versión nueva trae algo con ese nombre. No cambió nada. Movelo a otro lado y volvé a correr el script."
-                }
-            }
+        $repetido = Leer-Lista $nueva | Where-Object { $ajenos -contains $_ } | Select-Object -First 1
+        if ($repetido) {
+            throw "$destino\$repetido no es de pcmonitor, pero la versión nueva trae uno con ese nombre. No cambió nada. Movelo a otro lado y volvé a correr el script."
         }
-        Apartar $destino
-        $apartada = $true
-        Mover-Carpeta $nueva $destino
-        $lista = $true
+        Apartar-Anterior $destino
+        Poner-Nueva $destino
     }
-    finally {
-        if (-not $lista) {
-            if ($apartada) {
-                try { Mover-Carpeta "$destino.anterior" $destino }
-                catch { throw "El cambio quedó a medias y pcmonitor no va a abrir. Para repararla, reiniciá la PC y volvé a correr este script. $($_.Exception.GetBaseException().Message)" }
-            }
-            # Si no se puede, la próxima corrida lo borra.
-            try { Descartar $nueva } catch { }
+    catch {
+        $motivo = $_.Exception.GetBaseException().Message
+        try { Completar-LoPendiente $destino }
+        catch {
+            if (Tiene-Lista $destino) { throw $motivo }
+            throw "$motivo El cambio quedó a medias y pcmonitor no va a abrir. Para repararla, reiniciá la PC y volvé a correr este script."
         }
+        throw $motivo
     }
     Agregar-AlPath $destino
     try { Completar-LoPendiente $destino }
-    catch {
-        Write-Host "La versión nueva ya está, pero no se pudo terminar de limpiar $destino.anterior. $($_.Exception.GetBaseException().Message)" -ForegroundColor Yellow
-        Write-Host 'Volvé a correr el script para terminar.'
-    }
+    catch { Write-Host "Quedaron restos de la versión anterior en $destino\$carpetaAnterior. Se borran la próxima vez que corras el script." -ForegroundColor Yellow }
     Avisar-Ajenos $destino $ajenos
 }
 
@@ -475,11 +464,11 @@ function Instalar {
         Confirmar-SiEsInsegura $elegida
         $destino = [IO.Path]::Combine($elegida, 'pcmonitor')
     }
-    Completar-LoPendiente $destino
-    if (Tiene-Lista $destino) {
+    if (Esta-Instalada $destino) {
         $estado.accion = 'actualizó'
         Exigir-Protegida $destino
         Write-Host "pcmonitor ya está en $destino. Se actualiza ahí."
+        Completar-LoPendiente $destino
         Esperar-QueLaCierren $destino { -not (En-Uso $destino) }
         Actualizar (Bajar-Paquete) $destino
     }
@@ -491,18 +480,24 @@ function Instalar {
 function Desinstalar {
     $destino = Buscar-Instalada
     if (-not $destino) { throw 'La app no está instalada.' }
-    Completar-LoPendiente $destino
     Exigir-Protegida $destino
-    Apartar $destino
-    try {
-        $ajenos = @(Ajenos "$destino.anterior")
-        Borrar-LoInstalado "$destino.anterior"
+    Completar-LoPendiente $destino
+    $ajenos = @(Ajenos $destino)
+    Esperar-QueLaCierren $destino {
+        if (En-Uso $destino) { return $false }
+        # Primero, para que nadie la abra mientras se borra el resto.
+        try { [IO.File]::Delete("$destino\pcmonitor.exe"); $true } catch { $false }
     }
-    # Los archivos ajenos vuelven a su lugar. Si algo falló, también lo que falte borrar.
-    finally { if ([IO.Directory]::Exists("$destino.anterior")) { Mover-Carpeta "$destino.anterior" $destino } }
+    try { Borrar-LoInstalado $destino }
+    catch { throw "$($_.Exception.GetBaseException().Message) Cerrá lo que esté usando esa carpeta y volvé a correr el script para terminar." }
+    # Antes que la carpeta: el PATH nunca apunta a un nombre libre.
     Quitar-DelPath $destino
+    [IO.File]::Delete("$destino\$archivoDeLista")
     Write-Host 'Listo: pcmonitor se desinstaló.'
     Avisar-Ajenos $destino $ajenos
+    if ([IO.Directory]::GetFileSystemEntries($destino)) { return }
+    try { [IO.Directory]::Delete($destino) }
+    catch { Write-Host "La carpeta $destino quedó vacía, pero otro programa la está usando. Borrala cuando lo cierres." }
 }
 
 $codigo = 0
