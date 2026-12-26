@@ -5,12 +5,15 @@ carpeta que solo un administrador puede modificar. Si la que elegís no lo permi
 
     powershell -ExecutionPolicy Bypass -File .\instalar.ps1
 
+Si ya está instalada, la actualiza en la misma carpeta. Con -Desinstalar, la saca.
+
 Tiene que andar con el PowerShell 5.1 que trae Windows. Está guardado con BOM porque, sin
 eso, esa versión lee mal los acentos.
 #>
 param(
     # Si no viene, la pregunta.
     [string]$Carpeta,
+    [switch]$Desinstalar,
     # Solo para las pruebas.
     [string]$Origen = 'https://api.github.com/repos/MatiasLimina/PCMonitorCLI/releases/latest',
     # Interna: la recibe la copia que se abre como administrador.
@@ -25,7 +28,12 @@ $env:PSModulePath = "$PSHOME\Modules"
 $claveDelPath = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 # Administradores y el sistema, todo; los usuarios comunes, leer y ejecutar. `OW` le saca al dueño de
 # un archivo el poder de cambiarle los permisos: puede ser tu cuenta, sin ser administrador.
-$permisos = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;OW)'
+$permisosDeLaCarpeta = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;OW)'
+
+# Queda en la carpeta de la app. Lo que no figura ahí es ajeno.
+$archivoDeLista = 'archivos-instalados.txt'
+# Para los mensajes. Es una tabla porque las funciones pueden cambiarla.
+$estado = @{ accion = if ($Desinstalar) { 'desinstaló' } else { 'instaló' } }
 
 function Es-Admin {
     $identidad = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -55,19 +63,19 @@ function Pedir-Permiso([string]$script) {
     $comando = "`$ErrorActionPreference = 'Stop'; `$env:PSModulePath = `$PSHOME + '\Modules'; " +
         "`$b = [IO.File]::ReadAllBytes($($textos.script)); " +
         "if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(`$b)).Replace('-', '') -eq $($textos.huella)) " +
-        "{ & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(`$b).TrimStart([char]0xFEFF))) -Carpeta $($textos.carpeta) -Origen $($textos.origen) -Elevada } " +
-        "else { Write-Host 'No se instaló pcmonitor. El script cambió mientras esperaba el permiso. Bajalo de nuevo.'; Write-Host 'Apretá Enter para cerrar.'; `$null = Read-Host; exit 1 }"
+        "{ & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(`$b).TrimStart([char]0xFEFF))) -Carpeta $($textos.carpeta) -Origen $($textos.origen) $(if ($Desinstalar) { '-Desinstalar ' })-Elevada } " +
+        "else { Write-Host 'No se $($estado.accion) pcmonitor. El script cambió mientras esperaba el permiso. Bajalo de nuevo.'; Write-Host 'Apretá Enter para cerrar.'; `$null = Read-Host; exit 1 }"
     # Un programa común puede dejar variables para tu usuario que hagan que PowerShell corra
     # código suyo al arrancar. Por eso `cmd` las vacía o las corrige antes de abrirlo.
     $variables = 'COR_ENABLE_PROFILING=', 'APPDOMAIN_MANAGER_ASM=', 'APPDOMAIN_MANAGER_TYPE=', 'COMPLUS_Version=', 'COMPLUS_InstallRoot=',
         "PATH=$sistema", "SystemRoot=$([IO.Path]::GetDirectoryName($sistema))" | ForEach-Object { "set $_& " }
     $powershell = "$sistema\WindowsPowerShell\v1.0\powershell.exe"
     $argumentos = "/d /v:off /s /c `"$(-join $variables)`"$powershell`" -NoProfile -ExecutionPolicy Bypass -Command `"$comando`"`""
-    Write-Host 'Para instalar hacen falta permisos de administrador. Aceptá el pedido de Windows.'
+    Write-Host 'Hacen falta permisos de administrador. Aceptá el pedido de Windows.'
     # No la carpeta actual, que puede tener algo ajeno.
     try { Start-Process -FilePath "$sistema\cmd.exe" -ArgumentList $argumentos -Verb RunAs -WorkingDirectory $sistema }
     catch { throw "Windows no dio el permiso de administrador. $($_.Exception.GetBaseException().Message)" }
-    Write-Host 'La instalación sigue en otra ventana.'
+    Write-Host 'Sigue en otra ventana.'
 }
 
 function Bajar([string]$url) {
@@ -188,36 +196,175 @@ function Crear-Protegida([string]$ruta) {
         [IO.Directory]::Delete($ruta)
     }
     $seguridad = New-Object Security.AccessControl.DirectorySecurity
-    $seguridad.SetSecurityDescriptorSddlForm($permisos)
+    $seguridad.SetSecurityDescriptorSddlForm($permisosDeLaCarpeta)
     # Nace protegida, si el disco lo permite: no hay un momento en el que otro pueda meter algo.
     if ($PSVersionTable.PSEdition -eq 'Core') { $null = [IO.FileSystemAclExtensions]::CreateDirectory($seguridad, $ruta) }
     else { $null = [IO.Directory]::CreateDirectory($ruta, $seguridad) }
     # Mientras bajaba el paquete, otro pudo cambiar una carpeta vacía por un enlace. Ahora
     # que no están vacías, Windows ya no lo deja.
+    # Si otro la creó justo antes, Windows no avisa.
+    Exigir-Protegida $ruta
+}
+
+# Que tenga los permisos que le pone este script. Un usuario común no puede imitarlos, porque
+# no puede ponerle como dueño a los Administradores.
+function Exigir-Protegida([string]$ruta) {
     Exigir-SinEnlaces $ruta
     if (-not (Disco-ConPermisos $ruta)) { return }
-    # Si otro la creó justo antes, Windows no avisa. Pero un usuario común no puede ponerle
-    # como dueño a los Administradores.
+    $esperados = New-Object Security.AccessControl.DirectorySecurity
+    $esperados.SetSecurityDescriptorSddlForm($permisosDeLaCarpeta)
     $partes = [Security.AccessControl.AccessControlSections]'Owner, Access'
-    $real = (Get-Acl -LiteralPath $ruta).GetSecurityDescriptorSddlForm($partes)
-    if ($real -cne $seguridad.GetSecurityDescriptorSddlForm($partes)) { throw "Windows no protegió $ruta como se le pidió ($real)." }
+    $reales = (Get-Acl -LiteralPath $ruta).GetSecurityDescriptorSddlForm($partes)
+    if ($reales -cne $esperados.GetSecurityDescriptorSddlForm($partes)) {
+        throw "$ruta no tiene los permisos que le pone este script ($reales), así que otro programa pudo cambiarla. No se tocó. Si no los cambiaste vos, no abras pcmonitor. Borrá esa carpeta y volvé a instalar."
+    }
+}
+
+function Tiene-Lista([string]$ruta) { [IO.File]::Exists("$ruta\$archivoDeLista") }
+
+function Leer-Lista([string]$ruta) {
+    $archivoDeLista
+    [IO.File]::ReadAllLines("$ruta\$archivoDeLista")
+}
+
+# Los archivos de una carpeta y las subcarpetas vacías, que terminan en `\`. Un enlace a otra
+# carpeta cuenta como un archivo: no se mira adentro.
+function Contenido([string]$ruta, [string]$prefijo = '') {
+    foreach ($hijo in [IO.Directory]::GetFileSystemEntries("$ruta\$prefijo")) {
+        $nombre = $prefijo + [IO.Path]::GetFileName($hijo)
+        $atributos = [IO.File]::GetAttributes($hijo)
+        if (-not ($atributos -band [IO.FileAttributes]::Directory) -or $atributos -band [IO.FileAttributes]::ReparsePoint) { $nombre }
+        elseif ([IO.Directory]::GetFileSystemEntries($hijo)) { Contenido $ruta "$nombre\" }
+        else { "$nombre\" }
+    }
+}
+
+function Es-DeLaApp([string]$nombre, [string[]]$lista) {
+    if (-not $nombre.EndsWith('\')) { return $lista -contains $nombre }
+    # Una carpeta de la app puede haber quedado vacía si algo se cortó.
+    [bool]($lista | Where-Object { $_.StartsWith($nombre, [StringComparison]::OrdinalIgnoreCase) })
+}
+
+function Ajenos([string]$ruta) {
+    $lista = Leer-Lista $ruta
+    Contenido $ruta | Where-Object { -not (Es-DeLaApp $_ $lista) }
+}
+
+# Las que contenían a ese archivo y ya no tienen nada.
+function Quitar-CarpetasVacias([string]$ruta, [string]$nombre) {
+    while ($nombre = [IO.Path]::GetDirectoryName($nombre)) {
+        if ([IO.Directory]::GetFileSystemEntries("$ruta\$nombre")) { return }
+        [IO.Directory]::Delete("$ruta\$nombre")
+    }
+}
+
+# No toca los archivos ajenos.
+function Borrar-LoInstalado([string]$ruta) {
+    $lista = Leer-Lista $ruta
+    foreach ($nombre in Contenido $ruta) {
+        if ($nombre -eq $archivoDeLista -or -not (Es-DeLaApp $nombre $lista)) { continue }
+        if (-not $nombre.EndsWith('\')) { [IO.File]::Delete("$ruta\$nombre") }
+        Quitar-CarpetasVacias $ruta $nombre
+    }
+    # Al final: si algo se corta antes, todavía se sabe qué falta borrar.
+    [IO.File]::Delete("$ruta\$archivoDeLista")
+    if (-not [IO.Directory]::GetFileSystemEntries($ruta)) { [IO.Directory]::Delete($ruta) }
+}
+
+function Mover-Ajenos([string]$desde, [string]$hasta) {
+    foreach ($nombre in Ajenos $desde) {
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$hasta\$nombre"))
+        if ($nombre.EndsWith('\')) { Quitar-CarpetasVacias $desde $nombre; continue }
+        # Un enlace a una carpeta se mueve como carpeta.
+        if ([IO.Directory]::Exists("$desde\$nombre")) { [IO.Directory]::Move("$desde\$nombre", "$hasta\$nombre") }
+        else { [IO.File]::Move("$desde\$nombre", "$hasta\$nombre") }
+        Quitar-CarpetasVacias $desde $nombre
+    }
+}
+
+function Avisar-Ajenos([string]$ruta, [string[]]$ajenos) {
+    if (-not $ajenos) { return }
+    Write-Host "En $ruta hay archivos que no son de pcmonitor. Se conservaron:" -ForegroundColor Yellow
+    $ajenos | ForEach-Object { Write-Host "  $_" }
+}
+
+# Un antivirus puede tener abierto por un momento un archivo recién escrito.
+function Mover-Carpeta([string]$desde, [string]$hasta) {
+    foreach ($intento in 1..10) {
+        try { return [IO.Directory]::Move($desde, $hasta) }
+        catch { if ($intento -eq 10) { throw } }
+        Start-Sleep -Milliseconds 300
+    }
+}
+
+# Windows deja mover una carpeta con la app abierta adentro. Lo que no deja es escribir en un
+# programa que está corriendo.
+function En-Uso([string]$ruta) {
+    foreach ($nombre in Leer-Lista $ruta) {
+        if ($nombre -notlike '*.exe' -or -not [IO.File]::Exists("$ruta\$nombre")) { continue }
+        try { [IO.File]::Open("$ruta\$nombre", 'Open', 'ReadWrite', 'None').Dispose() }
+        catch [IO.IOException] { return $true }
+    }
+    $false
+}
+
+function Esperar-QueLaCierren([string]$ruta, [scriptblock]$cerrada) {
+    while (-not (& $cerrada)) {
+        Write-Host ''
+        Write-Host "pcmonitor está abierta, o hay una terminal u otro programa usando $ruta." -ForegroundColor Yellow
+        if ((Read-Host 'Cerralo y apretá Enter para seguir, o escribí n para cancelar') -in 'n', 'no') { throw 'Lo cancelaste. No cambió nada.' }
+    }
+}
+
+# Corre la carpeta de lugar. Con el nombre cambiado nadie puede abrir la app, así que recién
+# ahí se sabe que va a seguir cerrada.
+function Apartar([string]$ruta) {
+    Esperar-QueLaCierren $ruta {
+        if (En-Uso $ruta) { return $false }
+        try { Mover-Carpeta $ruta "$ruta.anterior" } catch [IO.IOException] { return $false }
+        if (-not (En-Uso "$ruta.anterior")) { return $true }
+        Mover-Carpeta "$ruta.anterior" $ruta
+        $false
+    }
+}
+
+# Si una corrida anterior se cortó, por ejemplo porque se apagó la PC, la termina o la deshace.
+function Completar-LoPendiente([string]$destino) {
+    if (Tiene-Lista "$destino.anterior") {
+        Exigir-Protegida "$destino.anterior"
+        if (-not (Test-Path -LiteralPath $destino)) { Mover-Carpeta "$destino.anterior" $destino }
+        else {
+            Exigir-Protegida $destino
+            Mover-Ajenos "$destino.anterior" $destino
+            Borrar-LoInstalado "$destino.anterior"
+        }
+    }
+    if (Tiene-Lista "$destino.nueva") {
+        Exigir-Protegida "$destino.nueva"
+        Borrar-LoInstalado "$destino.nueva"
+    }
 }
 
 function Descomprimir([byte[]]$bytes, [string]$destino) {
     Add-Type -AssemblyName System.IO.Compression
     $flujo = New-Object IO.MemoryStream(, $bytes)
     $zip = New-Object IO.Compression.ZipArchive($flujo)
-    foreach ($entrada in $zip.Entries) {
+    $archivos = foreach ($entrada in $zip.Entries) {
         $nombre = $entrada.FullName.Replace('/', '\')
         if ($nombre.EndsWith('\')) { continue }
         $ruta = [IO.Path]::GetFullPath("$destino\$nombre")
         if (-not $ruta.StartsWith("$destino\", [StringComparison]::OrdinalIgnoreCase)) {
             throw "El paquete quiere escribir fuera de su carpeta: $nombre"
         }
-        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ruta))
-        $contenido = $entrada.Open()
-        $archivo = [IO.File]::Open($ruta, [IO.FileMode]::CreateNew)
-        try { $contenido.CopyTo($archivo) } finally { $archivo.Dispose() }
+        @{ entrada = $entrada; ruta = $ruta }
+    }
+    # Antes que los archivos: si algo se corta, ya se sabe cuáles son de la app.
+    [IO.File]::WriteAllLines("$destino\$archivoDeLista", [string[]]($archivos | ForEach-Object { $_.ruta.Substring($destino.Length + 1) }))
+    foreach ($archivo in $archivos) {
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($archivo.ruta))
+        $contenido = $archivo.entrada.Open()
+        $salida = [IO.File]::Open($archivo.ruta, [IO.FileMode]::CreateNew)
+        try { $contenido.CopyTo($salida) } finally { $salida.Dispose() }
     }
 }
 
@@ -227,23 +374,31 @@ function Leer-Path {
     "$($clave.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
 }
 
-function Exigir-QueNoEsteInstalada {
-    foreach ($entrada in (Leer-Path).Split(';')) {
-        if ($entrada -like '?:*\pcmonitor' -and [IO.File]::Exists("$entrada\pcmonitor.exe")) {
-            throw "pcmonitor ya está instalada en $entrada. Este script todavía no actualiza."
-        }
-    }
-}
-
-function Agregar-AlPath([string]$ruta) {
+function Guardar-Path([string]$valor) {
     $clave = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($claveDelPath, $true)
-    $actual = (Leer-Path).TrimEnd(';')
-    if ($actual.Split(';') -notcontains $ruta) {
-        $clave.SetValue('Path', "$actual;$ruta", $clave.GetValueKind('Path'))
-    }
+    $clave.SetValue('Path', $valor, $clave.GetValueKind('Path'))
     # Borra una variable que no existe. Solo sirve para que Windows avise del cambio, así
     # las terminales nuevas lo ven sin reiniciar.
     [Environment]::SetEnvironmentVariable('pcmonitor-instalador', $null, 'Machine')
+}
+
+function Agregar-AlPath([string]$ruta) {
+    $actual = (Leer-Path).TrimEnd(';')
+    if ($actual.Split(';') -notcontains $ruta) { Guardar-Path "$actual;$ruta" }
+}
+
+function Quitar-DelPath([string]$ruta) {
+    Guardar-Path (@((Leer-Path).Split(';') | Where-Object { $_ -ne $ruta }) -join ';')
+}
+
+function Buscar-Instalada {
+    foreach ($entrada in (Leer-Path).Split(';')) {
+        if ($entrada -notlike '?:*\pcmonitor') { continue }
+        if ((Tiene-Lista $entrada) -or (Tiene-Lista "$entrada.anterior")) { return $entrada }
+        if ([IO.File]::Exists("$entrada\pcmonitor.exe")) {
+            throw "pcmonitor está en $entrada, pero falta $archivoDeLista y no se sabe qué archivos son suyos. No se tocó nada. Guardá lo que sea tuyo, borrá esa carpeta y volvé a instalar."
+        }
+    }
 }
 
 function Avisar-SiFaltaPawnIO {
@@ -253,18 +408,7 @@ function Avisar-SiFaltaPawnIO {
     }
 }
 
-function Instalar {
-    # Uno de 32 bits ve otro Program Files y otro registro.
-    if (-not [Environment]::Is64BitProcess) { throw 'Hace falta la versión de 64 bits de PowerShell.' }
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    # Sin esto, mostrar el progreso hace todo más lento.
-    $ProgressPreference = 'SilentlyContinue'
-
-    Exigir-QueNoEsteInstalada
-    $elegida = Elegir-Carpeta
-    Confirmar-SiEsInsegura $elegida
-    $destino = [IO.Path]::Combine($elegida, 'pcmonitor')
-    $paquete = Bajar-Paquete
+function Instalar-DeCero([byte[]]$paquete, [string]$destino) {
     Crear-Protegida $destino
     $lista = $false
     try {
@@ -275,19 +419,103 @@ function Instalar {
     finally {
         if (-not $lista) { [IO.Directory]::Delete($destino, $true) }
     }
+}
+
+# Arma la versión nueva al lado y recién entonces cambia una carpeta por la otra.
+function Actualizar([byte[]]$paquete, [string]$destino) {
+    $nueva = "$destino.nueva"
+    Crear-Protegida $nueva
+    $apartada = $false
+    $lista = $false
+    try {
+        Descomprimir $paquete $nueva
+        $ajenos = @(Ajenos $destino)
+        foreach ($nombre in Leer-Lista $nueva) {
+            foreach ($ajeno in $ajenos) {
+                # También chocan un archivo y una carpeta con el mismo nombre.
+                if ("$ajeno\".StartsWith("$nombre\", [StringComparison]::OrdinalIgnoreCase) -or
+                    "$nombre\".StartsWith("$ajeno\", [StringComparison]::OrdinalIgnoreCase)) {
+                    throw "$destino\$ajeno no es de pcmonitor, pero la versión nueva trae algo con ese nombre. No cambió nada. Movelo a otro lado y volvé a correr el script."
+                }
+            }
+        }
+        Apartar $destino
+        $apartada = $true
+        Mover-Carpeta $nueva $destino
+        $lista = $true
+    }
+    finally {
+        if (-not $lista) {
+            if ($apartada) {
+                try { Mover-Carpeta "$destino.anterior" $destino }
+                catch { throw "El cambio quedó a medias y pcmonitor no va a abrir. Para repararla, reiniciá la PC y volvé a correr este script. $($_.Exception.GetBaseException().Message)" }
+            }
+            # Si no se puede, la próxima corrida lo borra.
+            try { [IO.Directory]::Delete($nueva, $true) } catch { }
+        }
+    }
+    Agregar-AlPath $destino
+    try { Completar-LoPendiente $destino }
+    catch {
+        Write-Host "La versión nueva ya está, pero no se pudo terminar de limpiar $destino.anterior. $($_.Exception.GetBaseException().Message)" -ForegroundColor Yellow
+        Write-Host 'Volvé a correr el script para terminar.'
+    }
+    Avisar-Ajenos $destino $ajenos
+}
+
+function Instalar {
+    $destino = Buscar-Instalada
+    if (-not $destino) {
+        $elegida = Elegir-Carpeta
+        Confirmar-SiEsInsegura $elegida
+        $destino = [IO.Path]::Combine($elegida, 'pcmonitor')
+    }
+    Completar-LoPendiente $destino
+    if (Tiene-Lista $destino) {
+        $estado.accion = 'actualizó'
+        Exigir-Protegida $destino
+        Write-Host "pcmonitor ya está en $destino. Se actualiza ahí."
+        Esperar-QueLaCierren $destino { -not (En-Uso $destino) }
+        Actualizar (Bajar-Paquete) $destino
+    }
+    else { Instalar-DeCero (Bajar-Paquete) $destino }
     Write-Host "Listo: pcmonitor quedó en $destino. Abrí una terminal nueva y escribí pcmonitor."
     Avisar-SiFaltaPawnIO
 }
 
+function Desinstalar {
+    $destino = Buscar-Instalada
+    if (-not $destino) { throw 'La app no está instalada.' }
+    Completar-LoPendiente $destino
+    Exigir-Protegida $destino
+    Apartar $destino
+    try {
+        $ajenos = @(Ajenos "$destino.anterior")
+        Borrar-LoInstalado "$destino.anterior"
+    }
+    # Los archivos ajenos vuelven a su lugar. Si algo falló, también lo que falte borrar.
+    finally { if ([IO.Directory]::Exists("$destino.anterior")) { Mover-Carpeta "$destino.anterior" $destino } }
+    Quitar-DelPath $destino
+    Write-Host 'Listo: pcmonitor se desinstaló.'
+    Avisar-Ajenos $destino $ajenos
+}
+
 $codigo = 0
 try {
-    if (Es-Admin) { Instalar }
+    if (Es-Admin) {
+        # Uno de 32 bits ve otro Program Files y otro registro.
+        if (-not [Environment]::Is64BitProcess) { throw 'Hace falta la versión de 64 bits de PowerShell.' }
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        # Sin esto, mostrar el progreso hace todo más lento.
+        $ProgressPreference = 'SilentlyContinue'
+        if ($Desinstalar) { Desinstalar } else { Instalar }
+    }
     # Que la copia elevada nunca vuelva a pedir es lo que impide un ciclo.
     elseif ($Elevada) { throw 'Hacen falta permisos de administrador.' }
     else { Pedir-Permiso $PSCommandPath }
 }
 catch {
-    Write-Host "No se instaló pcmonitor. $($_.Exception.GetBaseException().Message)" -ForegroundColor Red
+    Write-Host "No se $($estado.accion) pcmonitor. $($_.Exception.GetBaseException().Message)" -ForegroundColor Red
     $codigo = 1
 }
 # Su ventana se cierra al terminar y se llevaría el mensaje.

@@ -16,6 +16,22 @@ Windows pide permiso de administrador y la instalación sigue en otra ventana. A
 - **Huella SHA-256:** el script compara el paquete con la huella publicada. Si no coincide, no instala nada.
 - **PawnIO:** hace falta para la temperatura del CPU y los ventiladores. El script no lo instala; si falta, dice cómo hacerlo.
 
+### Actualizar
+
+Bajá el `instalar.ps1` de la última versión y corrélo igual que la primera vez. Encuentra la carpeta solo y no pregunta nada. Si la app está abierta, pide cerrarla antes de tocar algo.
+
+Si falla, queda la versión anterior. Si se cortó en el medio (por ejemplo, se apagó la PC) y `pcmonitor` no abre, corré el script de nuevo: termina lo que faltaba.
+
+### Desinstalar
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\instalar.ps1" -Desinstalar
+```
+
+Borra solo lo que instaló y lo saca del PATH. No toca PawnIO.
+
+Al instalar, el script anota sus archivos en `archivos-instalados.txt`, en la carpeta de la app. Si en esa carpeta hay archivos tuyos, los conserva y te dice cuáles son, tanto al actualizar como al desinstalar.
+
 ### Los avisos de Windows
 
 La app no tiene firma digital, que es paga. Por eso Windows puede mostrar:
