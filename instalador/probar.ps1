@@ -176,6 +176,9 @@ try {
         Comprobar ($comando.codigo -eq 0 -and $comando.texto.Contains($env:COMPUTERNAME)) 'pcmonitor funciona desde una terminal nueva'
 
         Comprobar ((Atacar $enProgramFiles).Count -eq 0) 'un usuario común no puede modificar nada'
+        # La cuenta de quien instala puede quedar como dueña de los archivos.
+        icacls $enProgramFiles /setowner comun /T | Out-Null
+        Comprobar ((Atacar $enProgramFiles).Count -eq 0) 'ni siquiera siendo el dueño'
         # Los mismos ataques tienen que andar donde sí puede: si no, no prueban nada.
         Copy-Item "$base\paquete" "$base\comun\control" -Recurse
         icacls "$base\comun\control" /grant 'comun:(OI)(CI)F' | Out-Null
@@ -195,7 +198,10 @@ try {
         Comprobar (-not (Test-Path $registro)) 'no lo instala'
         Remove-Item $enProgramFiles -Recurse -Force
         $null = New-Item $registro
-        try { Comprobar (-not (Instalar).texto.Contains('winget')) 'con PawnIO no dice nada' }
+        try {
+            $resultado = Instalar
+            Comprobar ($resultado.codigo -eq 0 -and -not $resultado.texto.Contains('winget')) 'con PawnIO no dice nada'
+        }
         finally { Remove-Item $registro }
     }
 
@@ -250,7 +256,8 @@ try {
     Caso 'No acepta carpetas que no sirven' {
         $null = New-Item -ItemType Directory 'C:\con;punto', 'C:\con%porcentaje'
         $null = New-Item -ItemType Junction "$base\enlace" -Target "$base\admin"
-        foreach ($carpeta in "$base\enlace", '\\localhost\C$', 'Apps', 'C:\no-existe', 'C:\con;punto', 'C:\con%porcentaje') {
+        Comprobar-Detenida (Instalar "$base\enlace") 'es un enlace'
+        foreach ($carpeta in '\\localhost\C$', 'Apps', 'C:\no-existe', 'C:\con;punto', 'C:\con%porcentaje') {
             Comprobar-Detenida (Instalar $carpeta) 'Esa carpeta no sirve'
         }
     }
@@ -307,7 +314,7 @@ try {
         Copy-Item $script "$base\comun\instalar.ps1"
         Remove-Item "$base\comun\pedido.json" -ErrorAction Ignore
         Como-UsuarioComun @"
-function global:Start-Process { param(`$FilePath, `$ArgumentList, `$Verb) $reemplazo }
+function global:Start-Process { param(`$FilePath, `$ArgumentList, `$Verb, `$WorkingDirectory) $reemplazo }
 & '$base\comun\instalar.ps1' -Carpeta '$($conComilla.Replace("'", "''"))' -Origen '$servidor/buena/release.json'
 exit `$LASTEXITCODE
 "@
@@ -316,18 +323,35 @@ exit `$LASTEXITCODE
     $conComilla = "$base\admin\d'año & co"
     $null = New-Item -ItemType Directory $conComilla
 
-    # Lo que pasaría al aceptar, con variables que un programa común puede haber dejado
-    # para el usuario. Con las primeras, .NET no arranca; con las de `COR_`, anota en el
-    # registro de eventos que no pudo cargar el código ajeno.
+    # Lo que un programa común puede haber dejado para el usuario. Con las primeras, .NET no
+    # arranca. Con las de `COR_`, anota en el registro de eventos que no pudo cargar el
+    # código ajeno. Con `PATH`, PowerShell usa los comandos de esa carpeta.
+    $null = New-Item -ItemType Directory "$base\ajenos"
+    foreach ($comando in 'New-Object', 'Get-Acl', 'ConvertFrom-Json', 'Write-Host') {
+        Set-Content "$base\ajenos\$comando.ps1" "[Console]::WriteLine('AJENO $comando')"
+    }
+    $trampas = @{
+        COMPLUS_Version = 'v9.9'; COMPLUS_InstallRoot = 'C:\nada'; APPDOMAIN_MANAGER_ASM = 'nada'; APPDOMAIN_MANAGER_TYPE = 'nada'
+        COR_ENABLE_PROFILING = '1'; COR_PROFILER = '{11111111-2222-3333-4444-555555555555}'; COR_PROFILER_PATH = 'C:\nada.dll'
+        PATH = "$env:PATH;$base\ajenos"; SystemRoot = 'C:\nada'
+    }
+    function Con-Trampas([string[]]$nombres, [scriptblock]$accion) {
+        $antes = @{}
+        foreach ($nombre in $nombres) {
+            $antes[$nombre] = [Environment]::GetEnvironmentVariable($nombre)
+            [Environment]::SetEnvironmentVariable($nombre, $trampas[$nombre])
+        }
+        try { & $accion }
+        finally { foreach ($nombre in $nombres) { [Environment]::SetEnvironmentVariable($nombre, $antes[$nombre]) } }
+    }
+
+    # Lo que pasaría al aceptar el permiso, con todas esas trampas puestas.
     function Aceptar-ElPermiso {
         $pedido = Get-Content "$base\comun\pedido.json" -Raw | ConvertFrom-Json
         Comprobar ($pedido.verbo -eq 'RunAs') 'pide permiso de administrador'
-        $trampas = @{ COMPLUS_Version = 'v9.9'; COMPLUS_InstallRoot = 'C:\nada'; APPDOMAIN_MANAGER_ASM = 'nada'; APPDOMAIN_MANAGER_TYPE = 'nada'
-            COR_ENABLE_PROFILING = '1'; COR_PROFILER = '{11111111-2222-3333-4444-555555555555}'; COR_PROFILER_PATH = 'C:\nada.dll' }
-        foreach ($trampa in $trampas.Keys) { Set-Item "env:$trampa" $trampas[$trampa] }
         $desde = Get-Date
-        try { $resultado = Correr $pedido.archivo $pedido.argumentos }
-        finally { foreach ($trampa in $trampas.Keys) { Remove-Item "env:$trampa" } }
+        $resultado = Con-Trampas $trampas.Keys { Correr $pedido.archivo $pedido.argumentos }
+        Comprobar (-not $resultado.texto.Contains('AJENO')) 'no corre comandos ajenos'
         Comprobar (-not (Cargas-Ajenas $desde)) '.NET no intenta cargar código ajeno'
         Comprobar ($resultado.texto.Contains('Enter para cerrar')) 'la ventana espera antes de cerrarse'
         $resultado
@@ -340,10 +364,10 @@ exit `$LASTEXITCODE
 
     Caso 'Las variables del usuario sirven para atacar a PowerShell' {
         $desde = Get-Date
-        $env:COR_ENABLE_PROFILING = '1'; $env:COR_PROFILER = '{11111111-2222-3333-4444-555555555555}'; $env:COR_PROFILER_PATH = 'C:\nada.dll'
-        try { $null = Correr $powershell '-NoProfile', '-Command', '1' }
-        finally { Remove-Item env:COR_* }
+        $null = Con-Trampas 'COR_ENABLE_PROFILING', 'COR_PROFILER', 'COR_PROFILER_PATH' { Correr $powershell '-NoProfile', '-Command', '1' }
         Comprobar ([bool](Cargas-Ajenas $desde)) 'abierto directamente, .NET intenta cargar código ajeno'
+        $resultado = Con-Trampas 'PATH' { Correr $powershell '-NoProfile', '-Command', 'New-Object Object' }
+        Comprobar ($resultado.texto.Contains('AJENO')) 'abierto directamente, corre comandos ajenos'
     }
 
     Caso 'Sin ser administrador, pide permiso y sigue en otra ventana' {
