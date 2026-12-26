@@ -12,6 +12,11 @@ use ratatui::crossterm::event::{self, Event};
 
 fn main() -> ExitCode {
     let argumentos = Argumentos::new(std::env::args_os().skip(1));
+    // Antes que nada: no tiene que pedir permisos.
+    if argumentos.pide_la_version() {
+        println!("pcmonitor {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     // Si el usuario lo rechaza o Windows no puede, la app corre acá mismo y un banner
     // avisa que faltan permisos.
     if lee_esta_pc(&argumentos)

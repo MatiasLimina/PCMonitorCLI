@@ -3,6 +3,7 @@ name = "pcmonitor"
 version = "0.1.0"
 edition = "2024"
 description = "Monitor de hardware para la terminal"
+license = "MIT"
 publish = false
 
 [dependencies]

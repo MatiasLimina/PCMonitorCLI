@@ -1,0 +1,216 @@
+{
+  "csharp": {
+    "BlackSharp.Core": {
+      "version": "1.0.7",
+      "licencia": "MPL-2.0",
+      "codigo": "https://github.com/Blacktempel/BlackSharp/tree/c70b735c6cec123ee8a046ac4a0bc6c606f52cf0",
+      "textosPropios": [
+        "BlackSharp.Core/LICENSE"
+      ]
+    },
+    "DiskInfoToolkit": {
+      "version": "1.1.2",
+      "licencia": "MPL-2.0 AND MIT",
+      "codigo": "https://github.com/Blacktempel/DiskInfoToolkit/tree/25319eae5781e75bcf141e844ceab2afe94d40ea",
+      "textosPropios": [
+        "DiskInfoToolkit/LICENSE",
+        "DiskInfoToolkit/THIRD-PARTY-NOTICES",
+        "DiskInfoToolkit/LICENSE-pci.ids-usb.ids.txt"
+      ],
+      "incluye": [
+        {
+          "nombre": "pci.ids",
+          "version": "2025.11.16",
+          "licencia": "BSD-3-Clause",
+          "codigo": "https://github.com/Blacktempel/DiskInfoToolkit/blob/25319eae5781e75bcf141e844ceab2afe94d40ea/DiskInfoToolkit/Resources/pci.ids"
+        },
+        {
+          "nombre": "usb.ids",
+          "version": "2025.09.15",
+          "licencia": "BSD-3-Clause",
+          "codigo": "https://github.com/Blacktempel/DiskInfoToolkit/blob/25319eae5781e75bcf141e844ceab2afe94d40ea/DiskInfoToolkit/Resources/usb.ids"
+        }
+      ]
+    },
+    "HidSharp": {
+      "version": "2.6.4",
+      "licencia": "Apache-2.0",
+      "codigo": "https://software.seekye.com/files/oss/hidsharp/HIDSharp264.zip",
+      "textosDelPaquete": [
+        "LICENSE.txt"
+      ]
+    },
+    "LibreHardwareMonitorLib": {
+      "version": "0.9.6",
+      "licencia": "MPL-2.0",
+      "codigo": "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/3d331e3370efb858411f19511373eff65a218701",
+      "textosPropios": [
+        "LibreHardwareMonitorLib/LICENSE",
+        "LibreHardwareMonitorLib/THIRD-PARTY-NOTICES.txt"
+      ],
+      "incluye": [
+        {
+          "nombre": "PawnIO.Modules",
+          "version": "0.2.2",
+          "licencia": "LGPL-2.1-or-later",
+          "codigo": "https://github.com/namazso/PawnIO.Modules/tree/0.2.2"
+        }
+      ]
+    },
+    "RAMSPDToolkit-NDD": {
+      "version": "1.4.2",
+      "licencia": "MPL-2.0",
+      "codigo": "https://github.com/Blacktempel/RAMSPDToolkit/tree/3b47b960e0830fef344624ad5e389675d5f0a1ce",
+      "textosPropios": [
+        "RAMSPDToolkit-NDD/LICENSE"
+      ]
+    },
+    "System.Buffers": {
+      "version": "4.6.1",
+      "licencia": "MIT",
+      "codigo": "https://github.com/dotnet/maintenance-packages/tree/6b84308c9ad012f53240d72c1d716d7e42546483",
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
+    },
+    "System.CodeDom": {
+      "version": "10.0.2",
+      "licencia": "MIT",
+      "codigo": "https://github.com/dotnet/dotnet/tree/44525024595742ebe09023abe709df51de65009b",
+      "textosDelPaquete": [
+        "THIRD-PARTY-NOTICES.TXT"
+      ],
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
+    },
+    "System.Memory": {
+      "version": "4.6.3",
+      "licencia": "MIT",
+      "codigo": "https://github.com/dotnet/maintenance-packages/tree/f62ca0009b038cab4725a720f386623a969d73ad",
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
+    },
+    "System.Numerics.Vectors": {
+      "version": "4.6.1",
+      "licencia": "MIT",
+      "codigo": "https://github.com/dotnet/maintenance-packages/tree/6b84308c9ad012f53240d72c1d716d7e42546483",
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
+    },
+    "System.Runtime.CompilerServices.Unsafe": {
+      "version": "6.1.2",
+      "licencia": "MIT",
+      "codigo": "https://github.com/dotnet/maintenance-packages/tree/f62ca0009b038cab4725a720f386623a969d73ad",
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
+    },
+    "System.Security.AccessControl": {
+      "version": "6.0.0",
+      "licencia": "MIT",
+      "codigo": "https://github.com/dotnet/runtime/tree/4822e3c3aa77eb82b2fb33c9321f923cf11ddde6",
+      "textosDelPaquete": [
+        "LICENSE.TXT",
+        "THIRD-PARTY-NOTICES.TXT"
+      ]
+    },
+    "System.Security.Principal.Windows": {
+      "version": "5.0.0",
+      "licencia": "MIT",
+      "codigo": "https://github.com/dotnet/runtime/tree/cf258a14b70ad9069470a108f13765e0e5988f51",
+      "textosDelPaquete": [
+        "LICENSE.TXT",
+        "THIRD-PARTY-NOTICES.TXT"
+      ]
+    },
+    "System.Threading.AccessControl": {
+      "version": "10.0.3",
+      "licencia": "MIT",
+      "codigo": "https://github.com/dotnet/dotnet/tree/c2435c3e0f46de784341ac3ed62863ce77e117b4",
+      "textosDelPaquete": [
+        "THIRD-PARTY-NOTICES.TXT"
+      ],
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
+    }
+  },
+  "rust": {
+    "allocator-api2": "MIT OR Apache-2.0",
+    "bitflags": "MIT OR Apache-2.0",
+    "castaway": "MIT",
+    "cfg-if": "MIT OR Apache-2.0",
+    "compact_str": "MIT",
+    "convert_case": "MIT",
+    "critical-section": "MIT OR Apache-2.0",
+    "crossterm": "MIT",
+    "crossterm_winapi": "MIT",
+    "darling": "MIT",
+    "darling_core": "MIT",
+    "darling_macro": "MIT",
+    "deranged": "MIT OR Apache-2.0",
+    "derive_more": "MIT",
+    "derive_more-impl": "MIT",
+    "document-features": "MIT OR Apache-2.0",
+    "either": "MIT OR Apache-2.0",
+    "equivalent": "Apache-2.0 OR MIT",
+    "foldhash": "Zlib",
+    "hashbrown": "MIT OR Apache-2.0",
+    "heck": "MIT OR Apache-2.0",
+    "ident_case": "MIT/Apache-2.0",
+    "indoc": "MIT OR Apache-2.0",
+    "instability": "MIT",
+    "itertools": "MIT OR Apache-2.0",
+    "itoa": "MIT OR Apache-2.0",
+    "kasuari": "MIT OR Apache-2.0",
+    "line-clipping": "MIT OR Apache-2.0",
+    "litrs": "MIT OR Apache-2.0",
+    "lock_api": "MIT OR Apache-2.0",
+    "lru": "MIT",
+    "memchr": "Unlicense OR MIT",
+    "num-conv": "MIT OR Apache-2.0",
+    "parking_lot": "MIT OR Apache-2.0",
+    "parking_lot_core": "MIT OR Apache-2.0",
+    "powerfmt": "MIT OR Apache-2.0",
+    "proc-macro2": "MIT OR Apache-2.0",
+    "quote": "MIT OR Apache-2.0",
+    "ratatui": "MIT",
+    "ratatui-core": "MIT",
+    "ratatui-crossterm": "MIT",
+    "ratatui-macros": "MIT",
+    "ratatui-widgets": "MIT",
+    "rustc_version": "MIT OR Apache-2.0",
+    "rustversion": "MIT OR Apache-2.0",
+    "ryu": "Apache-2.0 OR BSL-1.0",
+    "scopeguard": "MIT OR Apache-2.0",
+    "semver": "MIT OR Apache-2.0",
+    "serde": "MIT OR Apache-2.0",
+    "serde_core": "MIT OR Apache-2.0",
+    "serde_derive": "MIT OR Apache-2.0",
+    "serde_json": "MIT OR Apache-2.0",
+    "smallvec": "MIT OR Apache-2.0",
+    "static_assertions": "MIT OR Apache-2.0",
+    "strsim": "MIT",
+    "strum": "MIT",
+    "strum_macros": "MIT",
+    "syn": "MIT OR Apache-2.0",
+    "thiserror": "MIT OR Apache-2.0",
+    "thiserror-impl": "MIT OR Apache-2.0",
+    "time": "MIT OR Apache-2.0",
+    "time-core": "MIT OR Apache-2.0",
+    "unicode-ident": "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "unicode-segmentation": "MIT OR Apache-2.0",
+    "unicode-truncate": "MIT OR Apache-2.0",
+    "unicode-width": "MIT OR Apache-2.0",
+    "winapi": "MIT/Apache-2.0",
+    "windows-link": "MIT OR Apache-2.0",
+    "windows-registry": "MIT OR Apache-2.0",
+    "windows-result": "MIT OR Apache-2.0",
+    "windows-strings": "MIT OR Apache-2.0",
+    "windows-sys": "MIT OR Apache-2.0",
+    "zmij": "MIT"
+  }
+}
