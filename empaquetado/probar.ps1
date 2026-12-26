@@ -82,7 +82,7 @@ function Probar-Paquete {
 # Cambia una copia del repo y espera que el paquete no se arme.
 function Probar-Falla([string]$caso, [string]$mensaje, [scriptblock]$cambio) {
     $copia = "$temporal/$caso"
-    foreach ($archivo in git -C $repo ls-files --cached --others --exclude-standard) {
+    foreach ($archivo in git -C $repo -c core.quotePath=false ls-files --cached --others --exclude-standard) {
         $destino = New-Item -ItemType Directory -Force (Split-Path "$copia/$archivo")
         Copy-Item "$repo/$archivo" $destino
     }

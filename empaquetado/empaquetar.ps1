@@ -63,7 +63,6 @@ function Biblioteca-Estandar {
 # Los paquetes de NuGet que ponen alguna DLL junto al auxiliar, directos e indirectos.
 function Dependencias-CSharp {
     $restaurado = Get-Content "$repo/auxiliar/obj/project.assets.json" -Raw | ConvertFrom-Json -AsHashtable
-    $descargas = @($restaurado.packageFolders.Keys)[0]
     # El nombre completo cambia con la versión del SDK.
     $paquetes = $restaurado.targets[@($restaurado.targets.Keys -like '*/win-x64')[0]]
     if (-not $paquetes) { throw 'No se encontraron los paquetes del auxiliar.' }
@@ -78,7 +77,8 @@ function Dependencias-CSharp {
         if ($revisada.version -cne $version) {
             throw "Hay una dependencia de C# sin revisar: $nombre $version. Leé su licencia, mirá qué trae adentro y anotala en empaquetado/dependencias.json."
         }
-        $paquete = Join-Path $descargas $restaurado.libraries[$id].path
+        # NuGet puede usar más de una carpeta, como la que instala Visual Studio.
+        $paquete = $restaurado.packageFolders.Keys | Join-Path -ChildPath $restaurado.libraries[$id].path | Where-Object { Test-Path $_ } | Select-Object -First 1
         # Muchos paquetes nombran su licencia pero no traen el texto.
         $textos = @($revisada.textosDelPaquete | Where-Object { $_ } | ForEach-Object { "$paquete/$_" }) +
             @($revisada.textosPropios | Where-Object { $_ } | ForEach-Object { "$PSScriptRoot/licencias/$_" })
