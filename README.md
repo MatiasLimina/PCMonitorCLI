@@ -1,6 +1,31 @@
 # PCMonitorCLI
 
-Monitor de hardware para la terminal de Windows. En desarrollo: todavía no hay una versión para instalar.
+Monitor de hardware para la terminal de Windows. En desarrollo: todavía no hay una versión publicada.
+
+## Instalación
+
+Para Windows 10 y 11 de 64 bits. Bajá `instalar.ps1` de la [última versión](https://github.com/MatiasLimina/PCMonitorCLI/releases/latest) y corrélo en PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\instalar.ps1"
+```
+
+Windows pide permiso de administrador y la instalación sigue en otra ventana. Ahí elegís dónde va; por defecto, en `C:\Program Files`. El script crea adentro una carpeta `pcmonitor` y no cambia los permisos de la que elegiste. Al terminar, abrí una terminal nueva y escribí `pcmonitor`.
+
+- **Por qué importa la carpeta:** la app corre como administrador. Si otro programa pudiera cambiar sus archivos, conseguiría esos permisos. Por eso solo un administrador puede modificar `pcmonitor`. Si el disco no tiene permisos (exFAT) o cualquiera puede reemplazar la carpeta que elegiste, el script avisa y pide confirmación.
+- **Huella SHA-256:** el script compara el paquete con la huella publicada. Si no coincide, no instala nada.
+- **PawnIO:** hace falta para la temperatura del CPU y los ventiladores. El script no lo instala; si falta, dice cómo hacerlo.
+
+### Los avisos de Windows
+
+La app no tiene firma digital, que es paga. Por eso Windows puede mostrar:
+
+- **"Editor desconocido"**, en el pedido de permisos al abrir la app. Quiere decir que Windows no sabe quién la hizo, no que encontró algo malo. Fijate que el programa sea `pcmonitor.exe` y esté en la carpeta donde la instalaste.
+- **"Windows protegió su PC"** (SmartScreen), si bajás el zip a mano. Aparece con los programas sin firma que poca gente bajó.
+
+El pedido de permisos del instalador es distinto: dice "Procesador de comandos de Windows", de Microsoft, porque es Windows el que corre el script.
+
+Bajá la app solo de este repo. Si no confiás en el script, abrilo antes de correrlo: es texto.
 
 ## Desarrollo
 
@@ -71,6 +96,10 @@ El paquete lleva las licencias de todo lo que distribuye. No se arma si falta al
 
 - **Rust**: el nombre y la licencia. El texto sale de la propia dependencia, así que actualizarla no pide nada salvo que cambie de licencia.
 - **C#**: también la versión exacta, el enlace a su código y lo que trae adentro de otros autores (`incluye`). Todos los textos se nombran: en `textosDelPaquete` los que trae el paquete de NuGet, y en `textosPropios` los que no trae, que van en `empaquetado/licencias`. Si cambian las DLL, se actualiza también la lista de `probar.ps1`. Los módulos de PawnIO que trae LHM se identifican comparándolos con los de [sus versiones publicadas](https://github.com/namazso/PawnIO.Modules/releases): el README de LHM 0.9.6 dice 0.1.6, pero son los de la 0.2.2.
+
+### Probar el instalador
+
+`instalador/probar.ps1` corre el instalador real con un paquete de prueba. Cambia el PATH, crea un usuario y escribe en Program Files, así que solo corre en GitHub Actions, en cada PR. No cubre el pedido de permisos de Windows, que se prueba a mano.
 
 ## Licencia
 
