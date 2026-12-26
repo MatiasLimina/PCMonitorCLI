@@ -450,8 +450,11 @@ try {
     Caso 'Si se cortó la luz durante el cambio, correrlo de nuevo la repara' {
         $anterior = "$enProgramFiles\pcmonitor.anterior"
         $nueva = "$enProgramFiles\pcmonitor.nueva"
-        foreach ($corte in 'sacando la vieja', 'poniendo la nueva', 'limpiando') {
-            Write-Host "  $corte"
+        # `falta` es un archivo de la versión nueva que se llevó el antivirus.
+        foreach ($caso in @{ corte = 'sacando la vieja' }, @{ corte = 'sacando la vieja'; falta = 'auxiliar' },
+            @{ corte = 'poniendo la nueva' }, @{ corte = 'poniendo la nueva'; falta = 'pcmonitor.exe' }, @{ corte = 'limpiando' }) {
+            $corte = $caso.corte
+            Write-Host "  $corte $($caso.falta)"
             $null = Instalar
             $antes = Contenido $enProgramFiles
             $null = New-Item -ItemType Directory $anterior
@@ -463,6 +466,7 @@ try {
                 Move-Item "$enProgramFiles\auxiliar", "$enProgramFiles\licencias" $anterior
                 Move-Item "$nueva\auxiliar" $enProgramFiles
             }
+            if ($caso.falta) { Remove-Item "$nueva\$($caso.falta)" -Recurse }
             if ($corte -eq 'limpiando') {
                 Move-Item "$nueva\*" $enProgramFiles
                 Remove-Item "$anterior\pcmonitor.exe"
@@ -508,10 +512,16 @@ try {
 
     Caso 'No pisa un archivo ajeno que se llama como uno de la versión nueva' {
         $null = Instalar
-        $null = New-Item -ItemType Directory "$enProgramFiles\licencias\rust\algo-2.0.0"
-        Set-Content "$enProgramFiles\licencias\rust\algo-2.0.0\LICENSE" 'mío'
-        $antes = Contenido $enProgramFiles
-        Comprobar-Intacta (Instalar -origen 'nueva') 'algo-2.0.0\LICENSE' $antes
+        $choca = "$enProgramFiles\licencias\rust\algo-2.0.0"
+        $null = New-Item -ItemType Directory $choca, "$base\detras"
+        Set-Content "$choca\LICENSE" 'mío'
+        Comprobar-Intacta (Instalar -origen 'nueva') 'algo-2.0.0\LICENSE' (Contenido $enProgramFiles)
+        Remove-Item $choca -Recurse
+        # Escribiría detrás del enlace, fuera de la carpeta protegida.
+        $null = New-Item -ItemType Junction $choca -Target "$base\detras"
+        Comprobar-Intacta (Instalar -origen 'nueva') 'algo-2.0.0 no es de pcmonitor' (Contenido $enProgramFiles)
+        Comprobar (-not (Get-ChildItem "$base\detras")) 'no escribe detrás del enlace'
+        [IO.Directory]::Delete($choca)
     }
 
     Caso 'No toca una instalación que ya no es de fiar' {
