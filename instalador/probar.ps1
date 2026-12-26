@@ -328,7 +328,7 @@ function global:Start-Process { param(`$FilePath, `$ArgumentList, `$Verb, `$Work
 exit `$LASTEXITCODE
 "@
     }
-    $guardar = "@{ archivo = `$FilePath; argumentos = `$ArgumentList; verbo = `$Verb } | ConvertTo-Json | Set-Content '$base\comun\pedido.json' -Encoding UTF8"
+    $guardar = "@{ archivo = `$FilePath; argumentos = `$ArgumentList; verbo = `$Verb; directorio = `$WorkingDirectory } | ConvertTo-Json | Set-Content '$base\comun\pedido.json' -Encoding UTF8"
     $conComilla = "$base\admin\d'año & co"
     $null = New-Item -ItemType Directory $conComilla
 
@@ -358,6 +358,7 @@ exit `$LASTEXITCODE
     function Aceptar-ElPermiso {
         $pedido = Get-Content "$base\comun\pedido.json" -Raw | ConvertFrom-Json
         Comprobar ($pedido.verbo -eq 'RunAs') 'pide permiso de administrador'
+        Comprobar ($pedido.directorio -eq [Environment]::SystemDirectory) 'no arranca en la carpeta actual'
         $desde = Get-Date
         $resultado = Con-Trampas $trampas.Keys { Correr $pedido.archivo $pedido.argumentos }
         Comprobar (-not $resultado.texto.Contains('AJENO')) 'no corre comandos ajenos'
