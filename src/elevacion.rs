@@ -18,6 +18,9 @@ const NO_ELEVATE: &str = "--no-elevate";
 /// pedir es lo que impide un ciclo de reaperturas.
 const ELEVADA: &str = "--elevada";
 
+/// Muestra la versión y termina.
+const VERSION: &str = "--version";
+
 /// Los que recibió la app, sin el nombre del ejecutable.
 #[derive(Debug, Clone)]
 pub struct Argumentos(Vec<OsString>);
@@ -31,13 +34,17 @@ impl Argumentos {
         !admin && !self.tiene(NO_ELEVATE) && !self.es_la_copia_elevada()
     }
 
+    pub fn pide_la_version(&self) -> bool {
+        self.tiene(VERSION)
+    }
+
     pub fn es_la_copia_elevada(&self) -> bool {
         self.tiene(ELEVADA)
     }
 
     /// El primero que no es una opción de este módulo.
     pub fn escenario(&self) -> Option<&OsStr> {
-        let es_opcion = |a: &OsStr| a == NO_ELEVATE || a == ELEVADA;
+        let es_opcion = |a: &OsStr| [NO_ELEVATE, ELEVADA, VERSION].iter().any(|o| a == *o);
         self.0
             .iter()
             .map(OsString::as_os_str)

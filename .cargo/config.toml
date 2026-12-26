@@ -1,0 +1,4 @@
+# El runtime de C va adentro del ejecutable: Windows no trae `VCRUNTIME140.dll`, y la
+# app tiene que abrir sin instalar nada.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
