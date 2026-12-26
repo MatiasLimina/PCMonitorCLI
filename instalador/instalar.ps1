@@ -333,9 +333,14 @@ function Volver-ALaAnterior([string]$destino) {
     $nueva = "$destino\$carpetaNueva"
     $anterior = "$destino\$carpetaAnterior"
     if ((Tiene-Lista $destino) -or -not (Tiene-Lista $anterior)) { return }
+    $listaAnterior = Leer-Lista $anterior
     foreach ($nombre in Leer-Lista $nueva) {
-        # Si falta en la nueva, es porque ya se había puesto.
-        if (-not [IO.File]::Exists("$nueva\$nombre")) { Mover-Archivo $nombre $destino $nueva }
+        # Ya se había puesto. Pero también puede faltar porque se la llevó un antivirus, y ser
+        # de la versión anterior la que está en su lugar.
+        $esLaAnterior = $listaAnterior -contains $nombre -and -not [IO.File]::Exists("$anterior\$nombre")
+        if (-not [IO.File]::Exists("$nueva\$nombre") -and [IO.File]::Exists("$destino\$nombre") -and -not $esLaAnterior) {
+            Mover-Archivo $nombre $destino $nueva
+        }
     }
     foreach ($nombre in @(Contenido $anterior | Where-Object { $_ -ne $archivoDeLista -and -not $_.EndsWith('\') }) + $archivoDeLista) {
         Mover-Archivo $nombre $anterior $destino
@@ -435,9 +440,14 @@ function Actualizar([byte[]]$paquete, [string]$destino) {
     try {
         $null = [IO.Directory]::CreateDirectory($nueva)
         Descomprimir $paquete $nueva
-        $repetido = Leer-Lista $nueva | Where-Object { $ajenos -contains $_ } | Select-Object -First 1
-        if ($repetido) {
-            throw "$destino\$repetido no es de pcmonitor, pero la versión nueva trae uno con ese nombre. No cambió nada. Movelo a otro lado y volvé a correr el script."
+        foreach ($nombre in Leer-Lista $nueva) {
+            foreach ($ajeno in $ajenos) {
+                # También chocan un archivo y una carpeta, o un enlace por el que se escribiría afuera.
+                if ("$ajeno\".StartsWith("$nombre\", [StringComparison]::OrdinalIgnoreCase) -or
+                    "$nombre\".StartsWith("$ajeno\", [StringComparison]::OrdinalIgnoreCase)) {
+                    throw "$destino\$ajeno no es de pcmonitor, pero la versión nueva trae algo con ese nombre. No cambió nada. Movelo a otro lado y volvé a correr el script."
+                }
+            }
         }
         Apartar-Anterior $destino
         Poner-Nueva $destino
