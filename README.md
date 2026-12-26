@@ -24,7 +24,7 @@ Cada versión lleva una constancia de GitHub que dice qué repo y qué flujo de 
 gh attestation verify "$HOME\Downloads\instalar.ps1" --repo MatiasLimina/PCMonitorCLI --signer-workflow MatiasLimina/PCMonitorCLI/.github/workflows/release.yml
 ```
 
-Para el zip es el mismo comando, con la ruta del zip. Si no coincide, `gh` da un error: no uses ese archivo.
+Para el zip es el mismo comando, con la ruta del zip. Si no coincide, `gh` da un error: no uses ese archivo. Para exigir además una versión, sumá `--source-ref refs/tags/v0.1.0` con su número.
 
 ### Actualizar
 
