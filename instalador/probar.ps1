@@ -13,6 +13,7 @@ $base = 'C:\prueba-instalador'
 $servidor = 'http://127.0.0.1:8123'
 $zip = 'pcmonitor-9.8.7-windows-x64.zip'
 $enProgramFiles = 'C:\Program Files\pcmonitor'
+$listaDeArchivos = 'archivos-instalados.txt'
 $claveDelPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 $fallas = @()
 
@@ -41,22 +42,46 @@ function Caso([string]$nombre, [scriptblock]$prueba) {
         $script:fallas += $nombre
     }
     finally {
-        Remove-Item $enProgramFiles -Recurse -Force -ErrorAction Ignore
+        $enProgramFiles, "$enProgramFiles.nueva", "$enProgramFiles.anterior" | Remove-Item -Recurse -Force -ErrorAction Ignore
         Restaurar-Path
     }
 }
 
 # Contesta las preguntas en orden y devuelve lo que se vio en pantalla.
-function Instalar([string[]]$respuestas = @(''), [string]$origen = 'buena', [string]$programa = $powershell) {
+function Instalar([string[]]$respuestas = @(''), [string]$origen = 'buena', [string]$programa = $powershell, [switch]$desinstalar) {
+    $opcion = @(if ($desinstalar) { '-Desinstalar' })
     $salida = ($respuestas -join "`n") + "`n" |
-        & $programa -NoProfile -ExecutionPolicy Bypass -File $script -Origen "$servidor/$origen/release.json" 2>&1 | Out-String
+        & $programa -NoProfile -ExecutionPolicy Bypass -File $script -Origen "$servidor/$origen/release.json" @opcion 2>&1 | Out-String
     Write-Host ($salida -replace '(?m)^', '    | ')
     @{ codigo = $LASTEXITCODE; texto = $salida -replace '\s+', ' ' }
 }
 
-function Comprobar-Instalada($resultado, [string]$carpeta) {
+# Hace algo cuando el script pide cerrar la app, y después aprieta Enter. Si vuelve a
+# pedirlo, cancela.
+function Al-PedirCerrarla([scriptblock]$accion, [string]$origen) {
+    $inicio = [Diagnostics.ProcessStartInfo]::new($powershell, "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Origen $servidor/$origen/release.json")
+    $inicio.UseShellExecute = $false
+    $inicio.RedirectStandardInput = $inicio.RedirectStandardOutput = $true
+    $proceso = [Diagnostics.Process]::Start($inicio)
+    $texto = ''
+    while (-not $texto.Contains('abierta') -and ($letra = $proceso.StandardOutput.Read()) -ge 0) { $texto += [char]$letra }
+    Comprobar ($texto.Contains('abierta')) 'pide cerrarla'
+    & $accion
+    $proceso.StandardInput.Write("`nn`n")
+    $texto += $proceso.StandardOutput.ReadToEnd()
+    $proceso.WaitForExit()
+    Write-Host ($texto -replace '(?m)^', '    | ')
+    @{ codigo = $proceso.ExitCode; texto = $texto -replace '\s+', ' ' }
+}
+
+function Comprobar-SinRestos([string]$carpeta) {
+    Comprobar (-not (Test-Path "$carpeta.nueva") -and -not (Test-Path "$carpeta.anterior")) 'no quedan restos al lado'
+}
+
+function Comprobar-Instalada($resultado, [string]$carpeta, [string]$paquete = 'paquete') {
     Comprobar ($resultado.codigo -eq 0) 'termina bien'
-    $diferencias = Compare-Object (Contenido "$base\paquete") (Contenido $carpeta)
+    $diferencias = Compare-Object (Contenido "$base\$paquete") (Contenido $carpeta)
+    Comprobar-SinRestos $carpeta
     Comprobar (-not $diferencias) "$carpeta tiene lo mismo que el paquete $($diferencias.InputObject)"
     Comprobar ((Path-DeLaPC) -ceq "$($pathOriginal.TrimEnd(';'));$carpeta") 'el PATH suma la carpeta y conserva lo demás'
     Comprobar ((Get-Item $claveDelPath).GetValueKind('Path') -eq 'ExpandString') 'el PATH conserva su tipo'
@@ -70,9 +95,61 @@ function Comprobar-Detenida($resultado, [string]$mensaje) {
 }
 
 function Contenido([string]$carpeta) {
-    Get-ChildItem $carpeta -Recurse -File | ForEach-Object {
+    Get-ChildItem $carpeta -Recurse -File | Where-Object Name -NE $listaDeArchivos | ForEach-Object {
         "$([IO.Path]::GetRelativePath($carpeta, $_.FullName)) $((Get-FileHash $_).Hash)"
     }
+}
+
+# Que una corrida que se detuvo haya dejado todo como estaba.
+function Comprobar-Intacta($resultado, [string]$mensaje, [string[]]$antes) {
+    Comprobar ($resultado.codigo -ne 0) 'termina con error'
+    Comprobar ($resultado.texto.Contains($mensaje)) "dice '$mensaje'"
+    Comprobar (-not (Compare-Object $antes (Contenido $enProgramFiles))) 'la instalación queda igual'
+    Comprobar ((Path-DeLaPC) -ceq "$($pathOriginal.TrimEnd(';'));$enProgramFiles") 'el PATH queda igual'
+    Comprobar-SinRestos $enProgramFiles
+}
+
+function Comprobar-Desinstalada($resultado, [string]$carpeta) {
+    Comprobar ($resultado.codigo -eq 0) 'termina bien'
+    Comprobar (-not (Test-Path $carpeta)) "no queda $carpeta"
+    Comprobar-SinRestos $carpeta
+    Comprobar ((Path-DeLaPC) -ceq $pathOriginal.TrimEnd(';')) 'el PATH queda sin la carpeta y conserva lo demás'
+    Comprobar ((Get-Item $claveDelPath).GetValueKind('Path') -eq 'ExpandString') 'el PATH conserva su tipo'
+}
+
+# Un programa que sigue abierto un minuto. La carpeta actual es otra, salvo que se pida.
+function Abrir([string]$programa, [string]$en = 'C:\') {
+    $proceso = Start-Process $programa '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden -WorkingDirectory $en
+    Start-Sleep 1
+    Comprobar (-not $proceso.HasExited) "$programa está abierto"
+    $proceso
+}
+
+function Cerrar($proceso) {
+    $proceso.Kill()
+    $proceso.WaitForExit()
+    Start-Sleep -Milliseconds 500
+}
+
+# Archivos del usuario, sueltos, entre los de la app, en carpetas y detrás de un enlace.
+$rutasAjenas = 'mio.txt', 'auxiliar\mio.txt', 'mia\adentro\mio.txt'
+function Agregar-Ajenos([string]$carpeta) {
+    Remove-Item "$base\de-afuera" -Recurse -Force -ErrorAction Ignore
+    $null = New-Item -ItemType Directory "$carpeta\mia\adentro", "$carpeta\vacia", "$base\de-afuera\auxiliar"
+    foreach ($ruta in $rutasAjenas) { Set-Content "$carpeta\$ruta" 'mío' }
+    # Con el nombre de uno de la app: si se siguiera el enlace, se borraría.
+    Set-Content "$base\de-afuera\pcmonitor.exe" 'mío'
+    $null = New-Item -ItemType Junction "$carpeta\enlace" -Target "$base\de-afuera"
+}
+
+function Comprobar-Ajenos($resultado, [string]$carpeta) {
+    foreach ($ruta in $rutasAjenas) {
+        Comprobar ((Get-Content "$carpeta\$ruta" -ErrorAction Ignore) -ceq 'mío') "conserva $ruta"
+        Comprobar ($resultado.texto.Contains($ruta)) "avisa de $ruta"
+    }
+    Comprobar (Test-Path "$carpeta\vacia") 'conserva una carpeta vacía'
+    Comprobar ((Get-Item "$carpeta\enlace").LinkType -eq 'Junction') 'conserva el enlace'
+    Comprobar ((Get-Content "$base\de-afuera\pcmonitor.exe") -ceq 'mío') 'no toca nada detrás del enlace'
 }
 
 # Deja en el servidor una Release con ese zip.
@@ -153,6 +230,12 @@ Copy-Item "$([Environment]::SystemDirectory)\hostname.exe" "$base\paquete\pcmoni
 Set-Content "$base\paquete\auxiliar\pcmonitor-auxiliar.exe" 'auxiliar de prueba'
 Set-Content "$base\paquete\licencias\rust\algo-1.0.0\LICENSE" 'licencia de prueba'
 Compress-Archive "$base\paquete\*" "$base\bueno.zip"
+# La versión siguiente: cambia el ejecutable, saca una licencia y agrega otra.
+Copy-Item "$base\paquete" "$base\paquete-nuevo" -Recurse
+Copy-Item "$([Environment]::SystemDirectory)\whoami.exe" "$base\paquete-nuevo\pcmonitor.exe"
+Rename-Item "$base\paquete-nuevo\licencias\rust\algo-1.0.0" 'algo-2.0.0'
+Compress-Archive "$base\paquete-nuevo\*" "$base\nuevo.zip"
+$ping = "$([Environment]::SystemDirectory)\ping.exe"
 
 $clave = "Pr-$([guid]::NewGuid())"
 $null = New-LocalUser comun -Password (ConvertTo-SecureString $clave -AsPlainText -Force)
@@ -168,6 +251,7 @@ try {
     }
 
     Publicar 'buena' "$base\bueno.zip"
+    Publicar 'nueva' "$base\nuevo.zip"
 
     Caso 'Instala en la carpeta sugerida' {
         Comprobar-Instalada (Instalar) $enProgramFiles
@@ -271,15 +355,10 @@ try {
         }
     }
 
-    Caso 'Se detiene si ya está instalada en otra carpeta' {
+    Caso 'No pide confirmación si la carpeta es segura' {
         $resultado = Instalar "$base\admin"
         Comprobar ($resultado.codigo -eq 0) 'la primera termina bien'
         Comprobar (-not $resultado.texto.Contains('no es segura')) 'no pide confirmación si la carpeta es segura'
-        $pathConLaApp = Path-DeLaPC
-        $resultado = Instalar
-        Comprobar ((Path-DeLaPC) -ceq $pathConLaApp) 'el PATH no cambia'
-        Restaurar-Path
-        Comprobar-Detenida $resultado 'ya está instalada'
     }
 
     Caso 'Avisa si el disco no tiene permisos' {
@@ -317,14 +396,181 @@ try {
         Comprobar-Instalada $resultado 'C:\pcmonitor'
     }
 
+    Caso 'Actualiza en la misma carpeta, sin preguntar' {
+        foreach ($carpeta in $enProgramFiles, "$base\admin\pcmonitor") {
+            Comprobar ((Instalar (Split-Path $carpeta)).codigo -eq 0) 'la primera instalación termina bien'
+            $resultado = Instalar -origen 'nueva'
+            Comprobar-Instalada $resultado $carpeta 'paquete-nuevo'
+            Comprobar (-not $resultado.texto.Contains('Se crea una carpeta')) 'no pregunta dónde'
+            Comprobar ((Atacar $carpeta).Count -eq 0) 'un usuario común sigue sin poder modificar nada'
+            Restaurar-Path
+        }
+        Comprobar (-not $resultado.texto.Contains('conserv')) 'sin archivos ajenos, no avisa'
+    }
+
+    Caso 'Si la actualización no se puede bajar, queda la versión anterior' {
+        $null = Instalar
+        $antes = Contenido $enProgramFiles
+        Comprobar-Intacta (Instalar -origen 'alterada') 'no coincide' $antes
+        Comprobar-Intacta (Instalar -origen 'repetido') 'No se actualizó' $antes
+    }
+
+    Caso 'Con la app abierta, pide cerrarla antes de tocar nada' {
+        foreach ($programa in 'pcmonitor.exe', 'auxiliar\pcmonitor-auxiliar.exe') {
+            $null = Instalar
+            Copy-Item $ping "$enProgramFiles\$programa" -Force
+            $antes = Contenido $enProgramFiles
+            $app = Abrir "$enProgramFiles\$programa"
+            try {
+                Comprobar-Intacta (Instalar '', 'n' -origen 'nueva') 'está abierta' $antes
+                Comprobar-Intacta (Instalar '', 'n' -desinstalar) 'está abierta' $antes
+                $resultado = Al-PedirCerrarla -origen 'nueva' {
+                    Comprobar (-not (Compare-Object $antes (Contenido $enProgramFiles))) 'mientras espera no toca nada'
+                    Comprobar-SinRestos $enProgramFiles
+                    Cerrar $app
+                }
+                Comprobar-Instalada $resultado $enProgramFiles 'paquete-nuevo'
+            }
+            finally { if (-not $app.HasExited) { Cerrar $app } }
+            Remove-Item $enProgramFiles -Recurse -Force
+            Restaurar-Path
+        }
+    }
+
+    Caso 'Si el cambio falla a mitad de camino, vuelve la versión anterior' {
+        $null = Instalar
+        $antes = Contenido $enProgramFiles
+        # Una terminal parada en la carpeta la frena cuando la versión nueva ya está armada.
+        $terminal = Abrir $ping $enProgramFiles
+        try {
+            $resultado = Al-PedirCerrarla -origen 'nueva' {
+                $script:retenido = [IO.File]::Open("$enProgramFiles.nueva\pcmonitor.exe", 'Open', 'Read', 'Read')
+                Cerrar $terminal
+            }
+        }
+        finally {
+            if ($script:retenido) { $script:retenido.Dispose() }
+            if (-not $terminal.HasExited) { Cerrar $terminal }
+        }
+        Comprobar ($resultado.codigo -ne 0) 'termina con error'
+        Comprobar (-not (Compare-Object $antes (Contenido $enProgramFiles))) 'la versión anterior sigue en su lugar'
+        Comprobar ((Como-UsuarioComun 'pcmonitor').codigo -eq 0) 'y funciona'
+        Comprobar-Instalada (Instalar -origen 'nueva') $enProgramFiles 'paquete-nuevo'
+    }
+
+    Caso 'Si se cortó la luz durante el cambio, correrlo de nuevo la repara' {
+        $null = Instalar
+        Set-Content "$enProgramFiles\mio.txt" 'mío'
+        # Entre los dos renombres.
+        Rename-Item $enProgramFiles 'pcmonitor.anterior'
+        $resultado = Instalar -origen 'nueva'
+        Comprobar (-not $resultado.texto.Contains('Se crea una carpeta')) 'no pregunta dónde'
+        Comprobar ((Get-Content "$enProgramFiles\mio.txt") -ceq 'mío') 'conserva el archivo ajeno'
+        Remove-Item "$enProgramFiles\mio.txt"
+        Comprobar-Instalada $resultado $enProgramFiles 'paquete-nuevo'
+
+        # Después de los dos, con la vieja a medio limpiar y otra a medio armar.
+        foreach ($resto in 'anterior', 'nueva') {
+            Rename-Item $enProgramFiles "guardada-$resto"
+            Restaurar-Path
+            $null = Instalar
+        }
+        foreach ($resto in 'anterior', 'nueva') { Rename-Item "C:\Program Files\guardada-$resto" "pcmonitor.$resto" }
+        Set-Content "$enProgramFiles.anterior\mio.txt" 'mío'
+        Remove-Item "$enProgramFiles.anterior\pcmonitor.exe"
+        $resultado = Instalar -origen 'nueva'
+        Comprobar ((Get-Content "$enProgramFiles\mio.txt") -ceq 'mío') 'recupera el archivo ajeno que faltaba pasar'
+        Remove-Item "$enProgramFiles\mio.txt"
+        Comprobar-Instalada $resultado $enProgramFiles 'paquete-nuevo'
+    }
+
+    Caso 'Al actualizar conserva los archivos ajenos y avisa' {
+        $null = Instalar
+        Agregar-Ajenos $enProgramFiles
+        $resultado = Instalar -origen 'nueva'
+        Comprobar-Ajenos $resultado $enProgramFiles
+        [IO.Directory]::Delete("$enProgramFiles\enlace")
+        'mio.txt', 'auxiliar\mio.txt', 'mia', 'vacia' | ForEach-Object { Remove-Item "$enProgramFiles\$_" -Recurse }
+        Comprobar-Instalada $resultado $enProgramFiles 'paquete-nuevo'
+    }
+
+    Caso 'No pisa un archivo ajeno que se llama como uno de la versión nueva' {
+        $null = Instalar
+        $null = New-Item -ItemType Directory "$enProgramFiles\licencias\rust\algo-2.0.0"
+        Set-Content "$enProgramFiles\licencias\rust\algo-2.0.0\LICENSE" 'mío'
+        $antes = Contenido $enProgramFiles
+        Comprobar-Intacta (Instalar -origen 'nueva') 'algo-2.0.0\LICENSE' $antes
+    }
+
+    Caso 'No toca una instalación que ya no es de fiar' {
+        $null = Instalar
+        icacls $enProgramFiles /grant 'comun:(OI)(CI)F' | Out-Null
+        $antes = Contenido $enProgramFiles
+        Comprobar-Intacta (Instalar -origen 'nueva') 'permisos' $antes
+        Comprobar-Intacta (Instalar -desinstalar) 'permisos' $antes
+        Remove-Item $enProgramFiles -Recurse -Force
+        Restaurar-Path
+
+        $null = Instalar
+        Remove-Item "$enProgramFiles\$listaDeArchivos"
+        Comprobar-Intacta (Instalar -origen 'nueva') $listaDeArchivos (Contenido $enProgramFiles)
+        Comprobar-Intacta (Instalar -desinstalar) $listaDeArchivos (Contenido $enProgramFiles)
+    }
+
+    Caso 'Desinstala sin dejar restos ni tocar lo demás' {
+        $pawnIO = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
+        $null = New-Item $pawnIO
+        try {
+            $null = Instalar
+            # No necesita bajar nada.
+            Comprobar-Desinstalada (Instalar -desinstalar -origen 'no-existe') $enProgramFiles
+            Comprobar (Test-Path $pawnIO) 'PawnIO sigue instalado'
+        }
+        finally { Remove-Item $pawnIO }
+
+        Restaurar-Path
+        $null = Instalar "$base\admin"
+        Set-ItemProperty $claveDelPath Path "$(Path-DeLaPC);C:\otra\pcmonitor;%SystemRoot%\despues;" -Type ExpandString
+        $resultado = Instalar -desinstalar
+        Comprobar ((Path-DeLaPC) -ceq "$($pathOriginal.TrimEnd(';'));C:\otra\pcmonitor;%SystemRoot%\despues;") 'conserva las entradas de después'
+        Set-ItemProperty $claveDelPath Path $pathOriginal.TrimEnd(';') -Type ExpandString
+        Comprobar-Desinstalada $resultado "$base\admin\pcmonitor"
+        Comprobar (Test-Path "$base\admin") 'la carpeta elegida sigue'
+
+        $resultado = Instalar -desinstalar
+        Comprobar ($resultado.codigo -ne 0 -and $resultado.texto.Contains('no está instalada')) 'si no está instalada, lo dice'
+    }
+
+    Caso 'Al desinstalar conserva los archivos ajenos y avisa' {
+        $null = Instalar
+        Agregar-Ajenos $enProgramFiles
+        $resultado = Instalar -desinstalar
+        Comprobar-Ajenos $resultado $enProgramFiles
+        Comprobar ((Get-ChildItem $enProgramFiles -Recurse -File -Force).Count -eq 3) 'no queda ningún archivo de la app'
+        Comprobar (-not (Test-Path "$enProgramFiles\licencias")) 'ni sus carpetas'
+        [IO.Directory]::Delete("$enProgramFiles\enlace")
+        Remove-Item $enProgramFiles -Recurse -Force
+        Comprobar-Desinstalada $resultado $enProgramFiles
+    }
+
+    Caso 'En un disco sin permisos también actualiza y desinstala' {
+        Comprobar ((Get-Volume T).FileSystem -eq 'exFAT') 'T: es exFAT'
+        Remove-Item 'T:\pcmonitor' -Recurse -Force -ErrorAction Ignore
+        $null = Instalar 'T:\', 's'
+        $resultado = Instalar -origen 'nueva'
+        Comprobar (-not $resultado.texto.Contains('no es segura')) 'no vuelve a pedir confirmación'
+        Comprobar-Instalada $resultado 'T:\pcmonitor' 'paquete-nuevo'
+        Comprobar-Desinstalada (Instalar -desinstalar) 'T:\pcmonitor'
+    }
+
     # Lo corre un usuario común con el pedido de permiso reemplazado: en vez de mostrarlo,
     # guarda lo que se abriría como administrador.
-    function Correr-SinPermisos([string]$reemplazo) {
+    function Correr-SinPermisos([string]$reemplazo, [string]$opcion) {
         Copy-Item $script "$base\comun\instalar.ps1"
         Remove-Item "$base\comun\pedido.json" -ErrorAction Ignore
         Como-UsuarioComun @"
 function global:Start-Process { param(`$FilePath, `$ArgumentList, `$Verb, `$WorkingDirectory) $reemplazo }
-& '$base\comun\instalar.ps1' -Carpeta '$($conComilla.Replace("'", "''"))' -Origen '$servidor/buena/release.json'
+& '$base\comun\instalar.ps1' -Carpeta '$($conComilla.Replace("'", "''"))' -Origen '$servidor/buena/release.json' $opcion
 exit `$LASTEXITCODE
 "@
     }
@@ -384,6 +630,9 @@ exit `$LASTEXITCODE
         $original = Correr-SinPermisos $guardar
         Comprobar ($original.codigo -eq 0 -and $original.texto.Contains('otra ventana')) 'avisa que sigue en otra ventana'
         Comprobar-Instalada (Aceptar-ElPermiso) "$conComilla\pcmonitor"
+
+        $null = Correr-SinPermisos $guardar '-Desinstalar'
+        Comprobar-Desinstalada (Aceptar-ElPermiso) "$conComilla\pcmonitor"
     }
 
     Caso 'No corre como administrador un script que cambió mientras esperaba el permiso' {
