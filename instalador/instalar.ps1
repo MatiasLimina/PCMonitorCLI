@@ -12,7 +12,9 @@ param(
     # Si no viene, la pregunta.
     [string]$Carpeta,
     # Solo para las pruebas.
-    [string]$Origen = 'https://api.github.com/repos/MatiasLimina/PCMonitorCLI/releases/latest'
+    [string]$Origen = 'https://api.github.com/repos/MatiasLimina/PCMonitorCLI/releases/latest',
+    # Interna: la recibe la copia que se abre como administrador.
+    [switch]$Elevada
 )
 $ErrorActionPreference = 'Stop'
 # La lista del usuario puede tener módulos que reemplacen a los de Windows.
@@ -26,6 +28,43 @@ $permisos = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OIC
 function Es-Admin {
     $identidad = [Security.Principal.WindowsIdentity]::GetCurrent()
     ([Security.Principal.WindowsPrincipal]$identidad).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Huella([byte[]]$bytes) {
+    [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
+}
+
+# Abre este mismo script como administrador, en otra ventana.
+function Pedir-Permiso([string]$script) {
+    $sistema = [Environment]::SystemDirectory
+    $textos = @{
+        script = $script
+        huella = Huella ([IO.File]::ReadAllBytes($script))
+        carpeta = $Carpeta
+        origen = $Origen
+    }
+    foreach ($nombre in @($textos.Keys)) {
+        # Una comilla doble cortaría el comando.
+        if ($textos[$nombre].Contains('"')) { throw "No se puede usar una comilla doble: $($textos[$nombre])" }
+        $textos[$nombre] = "'$([Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($textos[$nombre]))'"
+    }
+    # Mientras esperás para aceptar, otro programa podría cambiar el script. Por eso se
+    # comprueba y se corre lo mismo que se leyó, sin volver al archivo.
+    $comando = "`$ErrorActionPreference = 'Stop'; `$env:PSModulePath = `$PSHOME + '\Modules'; " +
+        "`$b = [IO.File]::ReadAllBytes($($textos.script)); " +
+        "if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(`$b)).Replace('-', '') -eq $($textos.huella)) " +
+        "{ & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(`$b).TrimStart([char]0xFEFF))) -Carpeta $($textos.carpeta) -Origen $($textos.origen) -Elevada } " +
+        "else { Write-Host 'No se instaló pcmonitor. El script cambió mientras esperaba el permiso. Bajalo de nuevo.'; `$null = Read-Host 'Apretá Enter para cerrar'; exit 1 }"
+    # Un programa común puede dejar variables para tu usuario que hagan que .NET cargue
+    # código suyo. PowerShell usa .NET, así que hay que vaciarlas antes de abrirlo.
+    $vaciar = 'COR_ENABLE_PROFILING', 'APPDOMAIN_MANAGER_ASM', 'APPDOMAIN_MANAGER_TYPE', 'COMPLUS_Version', 'COMPLUS_InstallRoot' |
+        ForEach-Object { "set $_=& " }
+    $powershell = "$sistema\WindowsPowerShell\v1.0\powershell.exe"
+    $argumentos = "/d /s /c `"$(-join $vaciar)`"$powershell`" -NoProfile -ExecutionPolicy Bypass -Command `"$comando`"`""
+    Write-Host 'Para instalar hacen falta permisos de administrador. Aceptá el pedido de Windows.'
+    try { Start-Process -FilePath "$sistema\cmd.exe" -ArgumentList $argumentos -Verb RunAs }
+    catch { throw "Windows no dio el permiso de administrador. $($_.Exception.GetBaseException().Message)" }
+    Write-Host 'La instalación sigue en otra ventana.'
 }
 
 function Bajar([string]$url) {
@@ -47,9 +86,7 @@ function Bajar-Paquete {
     Write-Host "Bajando $($zip[0].name)..."
     $bytes = Bajar $zip[0].browser_download_url
     $publicada = [Text.Encoding]::UTF8.GetString((Bajar $huella[0].browser_download_url)).Trim()
-    $sha256 = [Security.Cryptography.SHA256]::Create()
-    $real = [BitConverter]::ToString($sha256.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
-    if ($publicada -cne "$real  $($zip[0].name)") {
+    if ($publicada -cne "$(Huella $bytes)  $($zip[0].name)") {
         throw 'La huella SHA-256 del paquete no coincide con la publicada: la descarga está incompleta o alterada.'
     }
     , $bytes
@@ -68,7 +105,67 @@ function Elegir-Carpeta {
     if ($elegida -notmatch '^[A-Za-z]:[\\/][^;%]*$' -or -not [IO.Directory]::Exists($elegida)) {
         throw "Esa carpeta no sirve: $elegida. Tiene que existir, estar en un disco de esta PC y no llevar ; ni % en el nombre."
     }
-    [IO.Path]::GetFullPath($elegida)
+    $elegida = [IO.Path]::GetFullPath($elegida)
+    if ((New-Object IO.DriveInfo $elegida).DriveType -notin 'Fixed', 'Removable') {
+        throw "Esa carpeta no sirve: $elegida. Tiene que estar en un disco de esta PC."
+    }
+    foreach ($tramo in Tramos $elegida) {
+        if ($tramo -ne [IO.Path]::GetPathRoot($tramo) -and [IO.File]::GetAttributes($tramo) -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Esa carpeta no sirve: $tramo es un enlace. Elegí la carpeta real."
+        }
+    }
+    $elegida
+}
+
+# La carpeta y todas las que la contienen, hasta la raíz del disco.
+function Tramos([string]$ruta) {
+    if ($ruta -ne [IO.Path]::GetPathRoot($ruta)) { $ruta = $ruta.TrimEnd('\') }
+    while ($ruta) {
+        $ruta
+        $ruta = [IO.Path]::GetDirectoryName($ruta)
+    }
+}
+
+function Formato([string]$ruta) { (New-Object IO.DriveInfo $ruta).DriveFormat }
+
+function Tiene-Permisos([string]$ruta) { (Formato $ruta) -in 'NTFS', 'ReFS' }
+
+# Proteger la carpeta de la app no alcanza si alguien puede correr de lugar la que la
+# contiene y poner otra con el mismo nombre.
+function Puede-ReemplazarlaCualquiera([string]$ruta) {
+    # Administradores, el sistema, TrustedInstaller, y el dueño, que se mira aparte.
+    $confiables = 'S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464', 'S-1-3-0', 'S-1-3-4'
+    $peligrosos = [Security.AccessControl.FileSystemRights]'DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    # La raíz de un disco no se puede renombrar.
+    if ($ruta -ne [IO.Path]::GetPathRoot($ruta)) { $peligrosos = $peligrosos -bor [Security.AccessControl.FileSystemRights]::Delete }
+    # `GENERIC_ALL`, que no tiene nombre en .NET.
+    $peligrosos = [int]$peligrosos -bor 0x10000000
+
+    $sid = [Security.Principal.SecurityIdentifier]
+    $acl = Get-Acl -LiteralPath $ruta
+    if ($acl.GetOwner($sid).Value -notin $confiables) { return $true }
+    foreach ($regla in $acl.GetAccessRules($true, $true, $sid)) {
+        $soloHeredan = $regla.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly
+        if ($regla.AccessControlType -eq 'Allow' -and -not $soloHeredan -and
+            $regla.IdentityReference.Value -notin $confiables -and ([int]$regla.FileSystemRights -band $peligrosos)) { return $true }
+    }
+    $false
+}
+
+function Confirmar-SiEsInsegura([string]$elegida) {
+    if (-not (Tiene-Permisos $elegida)) {
+        $motivo = "el disco usa $(Formato $elegida), que no tiene permisos: cualquier programa puede cambiar los archivos de la app"
+    }
+    else {
+        $reemplazable = Tramos $elegida | Where-Object { Puede-ReemplazarlaCualquiera $_ } | Select-Object -First 1
+        if (-not $reemplazable) { return }
+        $motivo = "cualquier programa puede reemplazar $reemplazable por otra"
+    }
+    Write-Host ''
+    Write-Host "Esa carpeta no es segura: $motivo." -ForegroundColor Yellow
+    Write-Host 'pcmonitor corre como administrador, y la carpeta queda en el PATH de toda la PC. Un programa malicioso podría aprovecharlo para conseguir esos permisos.'
+    Write-Host "Es más seguro usar $([Environment]::GetFolderPath('ProgramFiles')) o la raíz de un disco NTFS, como D:\."
+    if ((Read-Host '¿Instalar ahí igual? (s/N)') -notin 's', 'si', 'sí') { throw 'Elegí otra carpeta y volvé a correr el script.' }
 }
 
 function Crear-Protegida([string]$ruta) {
@@ -87,6 +184,7 @@ function Crear-Protegida([string]$ruta) {
     # Nace protegida: no hay un momento en el que otro pueda meter algo.
     if ($PSVersionTable.PSEdition -eq 'Core') { $null = [IO.FileSystemAclExtensions]::CreateDirectory($seguridad, $ruta) }
     else { $null = [IO.Directory]::CreateDirectory($ruta, $seguridad) }
+    if (-not (Tiene-Permisos $ruta)) { return }
     # Si otro la creó justo antes, Windows no avisa. Pero un usuario común no puede ponerle
     # como dueño a los Administradores.
     $partes = [Security.AccessControl.AccessControlSections]'Owner, Access'
@@ -152,7 +250,9 @@ function Instalar {
     $ProgressPreference = 'SilentlyContinue'
 
     Exigir-QueNoEsteInstalada
-    $destino = [IO.Path]::Combine((Elegir-Carpeta), 'pcmonitor')
+    $elegida = Elegir-Carpeta
+    Confirmar-SiEsInsegura $elegida
+    $destino = [IO.Path]::Combine($elegida, 'pcmonitor')
     $paquete = Bajar-Paquete
     Crear-Protegida $destino
     $lista = $false
@@ -169,9 +269,16 @@ function Instalar {
 }
 
 $codigo = 0
-try { Instalar }
+try {
+    if (Es-Admin) { Instalar }
+    # Que la copia elevada nunca vuelva a pedir es lo que impide un ciclo.
+    elseif ($Elevada) { throw 'Hacen falta permisos de administrador.' }
+    else { Pedir-Permiso $PSCommandPath }
+}
 catch {
     Write-Host "No se instaló pcmonitor. $($_.Exception.GetBaseException().Message)" -ForegroundColor Red
     $codigo = 1
 }
+# Su ventana se cierra al terminar y se llevaría el mensaje.
+if ($Elevada) { $null = Read-Host 'Apretá Enter para cerrar' }
 exit $codigo

@@ -96,15 +96,26 @@ function Armar-Zip([string]$destino, [string[]]$entradas) {
     finally { $archivo.Dispose() }
 }
 
+# Lo mismo que Start-Process, pero contesta Enter a todo y no espera para siempre.
+function Correr([string]$programa, $argumentos, [hashtable]$opciones = @{}) {
+    Set-Content "$base\enter.txt" "`n`n`n"
+    $proceso = Start-Process $programa -ArgumentList $argumentos -PassThru -RedirectStandardInput "$base\enter.txt" `
+        -RedirectStandardOutput "$base\salida.txt" -RedirectStandardError "$base\error.txt" @opciones
+    if (-not $proceso.WaitForExit(60000)) { $proceso.Kill($true); throw 'Tardó demasiado.' }
+    $texto = (Get-Content "$base\salida.txt", "$base\error.txt" -Raw -Encoding oem) -join "`n"
+    Write-Host ($texto -replace '(?m)^', '    | ')
+    @{ codigo = $proceso.ExitCode; texto = $texto -replace '\s+', ' ' }
+}
+
 # Corre un comando con la cuenta de un usuario común, en una sesión nueva.
 function Como-UsuarioComun([string]$comando) {
     Set-Content "$base\comun\comando.ps1" $comando -Encoding utf8BOM
-    $proceso = Start-Process $powershell -Credential $usuarioComun -WorkingDirectory "$base\comun" -Wait -PassThru `
-        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$base\comun\comando.ps1" `
-        -RedirectStandardOutput "$base\salida.txt" -RedirectStandardError "$base\error.txt"
-    $texto = (Get-Content "$base\salida.txt", "$base\error.txt" -Raw) -join "`n"
-    Write-Host ($texto -replace '(?m)^', '    | ')
-    @{ codigo = $proceso.ExitCode; texto = $texto -replace '\s+', ' ' }
+    Correr $powershell '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$base\comun\comando.ps1" @{
+        Credential = $usuarioComun
+        WorkingDirectory = "$base\comun"
+        # El PATH como quedó guardado, no el de este proceso.
+        UseNewEnvironment = $true
+    }
 }
 
 $null = New-Item -ItemType Directory $base
@@ -296,17 +307,12 @@ function global:Start-Process { param(`$FilePath, `$ArgumentList, `$Verb) $reemp
     function Aceptar-Permiso {
         $pedido = Get-Content "$base\comun\pedido.json" -Raw | ConvertFrom-Json
         Comprobar ($pedido.verbo -eq 'RunAs') 'pide permiso de administrador'
-        Set-Content "$base\enter.txt" "`n`n"
         $trampas = @{ COMPLUS_Version = 'v9.9'; COMPLUS_InstallRoot = 'C:\nada'; APPDOMAIN_MANAGER_ASM = 'nada'; APPDOMAIN_MANAGER_TYPE = 'nada' }
         foreach ($trampa in $trampas.Keys) { Set-Item "env:$trampa" $trampas[$trampa] }
-        try {
-            $proceso = Start-Process $pedido.archivo -ArgumentList $pedido.argumentos -Wait -PassThru -RedirectStandardInput "$base\enter.txt" -RedirectStandardOutput "$base\salida.txt"
-        }
+        try { $resultado = Correr $pedido.archivo $pedido.argumentos }
         finally { foreach ($trampa in $trampas.Keys) { Remove-Item "env:$trampa" } }
-        $texto = Get-Content "$base\salida.txt" -Raw
-        Write-Host ($texto -replace '(?m)^', '    | ')
-        Comprobar ($texto.Contains('Enter para cerrar')) 'la ventana espera antes de cerrarse'
-        @{ codigo = $proceso.ExitCode; texto = $texto -replace '\s+', ' ' }
+        Comprobar ($resultado.texto.Contains('Enter para cerrar')) 'la ventana espera antes de cerrarse'
+        $resultado
     }
 
     Caso 'Sin ser administrador, pide permiso y sigue en otra ventana' {

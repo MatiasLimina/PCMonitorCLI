@@ -27,6 +27,7 @@ jobs:
   # Aparte, porque cambia la máquina: el PATH, un usuario y Program Files.
   instalador:
     runs-on: windows-2025
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
