@@ -128,7 +128,7 @@ El paquete lleva las licencias de todo lo que distribuye. No se arma si falta al
 1. Cambiá la versión en `Cargo.toml` (y corré `cargo build` para que `Cargo.lock` la tome) y mergealo.
 2. Subí la etiqueta `v` más la versión, por ejemplo `v0.1.0`. Si no coinciden, no se arma nada.
 3. GitHub Actions corre los tests de los PR y deja la Release en borrador, con el zip, su huella e `instalar.ps1`.
-4. Bajá el zip del borrador, probalo en una PC real y recién entonces publicala a mano. `instalar.ps1` no instala desde un borrador.
+4. Bajá el zip del borrador, probalo en una PC real y recién entonces publicala a mano. `instalar.ps1` no instala desde un borrador ni una versión con sufijo, como `1.0.0-rc.1`: esas se prueban con el zip.
 
 ### Probar el instalador
 
