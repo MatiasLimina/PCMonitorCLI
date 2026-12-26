@@ -4,7 +4,7 @@ Monitor de hardware para la terminal de Windows. En desarrollo: todavía no hay 
 
 ## Instalación
 
-Para Windows 10 y 11 de 64 bits. Bajá `instalar.ps1` de la [última versión](https://github.com/MatiasLimina/PCMonitorCLI/releases/latest) y corrélo en PowerShell:
+Para Windows 10 y 11 de 64 bits. Bajá `instalar.ps1` de la [última versión](https://github.com/MatiasLimina/PCMonitorCLI/releases/latest) y correlo en PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\instalar.ps1"
@@ -15,6 +15,22 @@ Windows pide permiso de administrador y la instalación sigue en otra ventana. A
 - **Por qué importa la carpeta:** la app corre como administrador. Si otro programa pudiera cambiar sus archivos, conseguiría esos permisos. Por eso solo un administrador puede modificar `pcmonitor`. Si el disco no tiene permisos (exFAT) o cualquiera puede reemplazar la carpeta que elegiste, el script avisa y pide confirmación.
 - **Huella SHA-256:** el script compara el paquete con la huella publicada. Si no coincide, no instala nada.
 - **PawnIO:** hace falta para la temperatura del CPU y los ventiladores. El script no lo instala; si falta, dice cómo hacerlo.
+
+### Actualizar
+
+Bajá el `instalar.ps1` de la última versión y correlo igual que la primera vez. Encuentra la carpeta solo y no pregunta nada. Si la app está abierta, pide cerrarla antes de tocar algo.
+
+Si falla, queda la versión anterior. Si se cortó en el medio (por ejemplo, se apagó la PC) y `pcmonitor` no abre, corré el script de nuevo: termina lo que faltaba.
+
+### Desinstalar
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\instalar.ps1" -Desinstalar
+```
+
+Borra solo lo que instaló y lo saca del PATH. No toca PawnIO.
+
+Al instalar, el script anota sus archivos en `archivos-instalados.txt`, en la carpeta de la app. Si en esa carpeta hay archivos tuyos, los conserva y te dice cuáles son, tanto al actualizar como al desinstalar.
 
 ### Los avisos de Windows
 
