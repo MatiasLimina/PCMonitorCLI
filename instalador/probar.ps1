@@ -176,9 +176,18 @@ try {
         Comprobar ($comando.codigo -eq 0 -and $comando.texto.Contains($env:COMPUTERNAME)) 'pcmonitor funciona desde una terminal nueva'
 
         Comprobar ((Atacar $enProgramFiles).Count -eq 0) 'un usuario común no puede modificar nada'
-        # La cuenta de quien instala puede quedar como dueña de los archivos.
-        icacls $enProgramFiles /setowner comun /T | Out-Null
-        Comprobar ((Atacar $enProgramFiles).Count -eq 0) 'ni siquiera siendo el dueño'
+        # Los archivos pueden nacer con la cuenta de quien instala como dueña. Una carpeta con
+        # los mismos permisos, donde además un usuario común puede crear archivos suyos.
+        $sid = (Get-LocalUser comun).SID.Value
+        $conDueño = (Get-Acl $enProgramFiles).GetSecurityDescriptorSddlForm('Access') + "(A;;0x2;;;$sid)"
+        foreach ($caso in @{ sddl = $conDueño; codigo = 5 }, @{ sddl = $conDueño -replace '\(A;OICI;\w+;;;OW\)'; codigo = 0 }) {
+            $seguridad = [Security.AccessControl.DirectorySecurity]::new()
+            $seguridad.SetSecurityDescriptorSddlForm($caso.sddl)
+            $null = [IO.FileSystemAclExtensions]::CreateDirectory($seguridad, "$base\suya")
+            $dueño = Como-UsuarioComun "[IO.File]::Create('$base\suya\x').Dispose(); icacls '$base\suya\x' /grant comun:F; exit `$LASTEXITCODE"
+            Comprobar ($dueño.codigo -eq $caso.codigo) "ser el dueño $(if ($caso.codigo) { 'no alcanza' } else { 'alcanzaría sin la regla OW' })"
+            Remove-Item "$base\suya" -Recurse -Force
+        }
         # Los mismos ataques tienen que andar donde sí puede: si no, no prueban nada.
         Copy-Item "$base\paquete" "$base\comun\control" -Recurse
         icacls "$base\comun\control" /grant 'comun:(OI)(CI)F' | Out-Null

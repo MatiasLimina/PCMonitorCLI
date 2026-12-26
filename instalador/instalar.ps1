@@ -17,7 +17,9 @@ param(
     [switch]$Elevada
 )
 $ErrorActionPreference = 'Stop'
-# La lista del usuario puede tener módulos que reemplacen a los de Windows.
+# Las listas del usuario pueden tener comandos que reemplacen a los de Windows. Va antes que
+# cualquier otro comando.
+$env:PATH = [Environment]::SystemDirectory
 $env:PSModulePath = "$PSHOME\Modules"
 
 $claveDelPath = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
@@ -55,14 +57,15 @@ function Pedir-Permiso([string]$script) {
         "if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(`$b)).Replace('-', '') -eq $($textos.huella)) " +
         "{ & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(`$b).TrimStart([char]0xFEFF))) -Carpeta $($textos.carpeta) -Origen $($textos.origen) -Elevada } " +
         "else { Write-Host 'No se instaló pcmonitor. El script cambió mientras esperaba el permiso. Bajalo de nuevo.'; Write-Host 'Apretá Enter para cerrar.'; `$null = Read-Host; exit 1 }"
-    # Un programa común puede dejar variables para tu usuario que hagan que .NET cargue
-    # código suyo. PowerShell usa .NET, así que hay que vaciarlas antes de abrirlo.
-    $vaciar = 'COR_ENABLE_PROFILING', 'APPDOMAIN_MANAGER_ASM', 'APPDOMAIN_MANAGER_TYPE', 'COMPLUS_Version', 'COMPLUS_InstallRoot' |
-        ForEach-Object { "set $_=& " }
+    # Un programa común puede dejar variables para tu usuario que hagan que PowerShell corra
+    # código suyo al arrancar. Por eso `cmd` las vacía o las corrige antes de abrirlo.
+    $variables = 'COR_ENABLE_PROFILING=', 'APPDOMAIN_MANAGER_ASM=', 'APPDOMAIN_MANAGER_TYPE=', 'COMPLUS_Version=', 'COMPLUS_InstallRoot=',
+        "PATH=$sistema", "SystemRoot=$([IO.Path]::GetDirectoryName($sistema))" | ForEach-Object { "set $_& " }
     $powershell = "$sistema\WindowsPowerShell\v1.0\powershell.exe"
-    $argumentos = "/d /v:off /s /c `"$(-join $vaciar)`"$powershell`" -NoProfile -ExecutionPolicy Bypass -Command `"$comando`"`""
+    $argumentos = "/d /v:off /s /c `"$(-join $variables)`"$powershell`" -NoProfile -ExecutionPolicy Bypass -Command `"$comando`"`""
     Write-Host 'Para instalar hacen falta permisos de administrador. Aceptá el pedido de Windows.'
-    try { Start-Process -FilePath "$sistema\cmd.exe" -ArgumentList $argumentos -Verb RunAs }
+    # No la carpeta actual, que puede tener algo ajeno.
+    try { Start-Process -FilePath "$sistema\cmd.exe" -ArgumentList $argumentos -Verb RunAs -WorkingDirectory $sistema }
     catch { throw "Windows no dio el permiso de administrador. $($_.Exception.GetBaseException().Message)" }
     Write-Host 'La instalación sigue en otra ventana.'
 }
@@ -111,11 +114,7 @@ function Elegir-Carpeta {
     if ((New-Object IO.DriveInfo $elegida).DriveType -notin 'Fixed', 'Removable') {
         throw "Esa carpeta no sirve: $elegida. Tiene que estar en un disco de esta PC."
     }
-    foreach ($tramo in Tramos $elegida) {
-        if ($tramo -ne [IO.Path]::GetPathRoot($tramo) -and [IO.File]::GetAttributes($tramo) -band [IO.FileAttributes]::ReparsePoint) {
-            throw "Esa carpeta no sirve: $tramo es un enlace. Elegí la carpeta real."
-        }
-    }
+    Exigir-SinEnlaces $elegida
     $elegida
 }
 
@@ -125,6 +124,15 @@ function Tramos([string]$ruta) {
     while ($ruta) {
         $ruta
         $ruta = [IO.Path]::GetDirectoryName($ruta)
+    }
+}
+
+# Los permisos que se miran son los del destino, pero el enlace lo puede cambiar otro.
+function Exigir-SinEnlaces([string]$ruta) {
+    foreach ($tramo in Tramos $ruta) {
+        if ($tramo -ne [IO.Path]::GetPathRoot($tramo) -and [IO.File]::GetAttributes($tramo) -band [IO.FileAttributes]::ReparsePoint) {
+            throw "$tramo es un enlace a otra carpeta. Elegí la carpeta real."
+        }
     }
 }
 
@@ -172,9 +180,7 @@ function Confirmar-SiEsInsegura([string]$elegida) {
 
 function Crear-Protegida([string]$ruta) {
     if (Test-Path -LiteralPath $ruta) {
-        if ([IO.File]::GetAttributes($ruta) -band [IO.FileAttributes]::ReparsePoint) {
-            throw "$ruta es un enlace a otra carpeta. No se tocó nada."
-        }
+        Exigir-SinEnlaces $ruta
         if (-not [IO.Directory]::Exists($ruta) -or @([IO.Directory]::GetFileSystemEntries($ruta))) {
             throw "$ruta ya existe y tiene archivos. No se tocó nada. Movelos a otro lado o elegí otra carpeta."
         }
@@ -186,6 +192,9 @@ function Crear-Protegida([string]$ruta) {
     # Nace protegida, si el disco lo permite: no hay un momento en el que otro pueda meter algo.
     if ($PSVersionTable.PSEdition -eq 'Core') { $null = [IO.FileSystemAclExtensions]::CreateDirectory($seguridad, $ruta) }
     else { $null = [IO.Directory]::CreateDirectory($ruta, $seguridad) }
+    # Mientras bajaba el paquete, otro pudo cambiar una carpeta vacía por un enlace. Ahora
+    # que no están vacías, Windows ya no lo deja.
+    Exigir-SinEnlaces $ruta
     if (-not (Disco-ConPermisos $ruta)) { return }
     # Si otro la creó justo antes, Windows no avisa. Pero un usuario común no puede ponerle
     # como dueño a los Administradores.
