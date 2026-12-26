@@ -26,7 +26,9 @@ function Path-DeLaPC {
     (Get-Item $claveDelPath).GetValue('Path', $null, 'DoNotExpandEnvironmentNames')
 }
 
-$pathOriginal = Path-DeLaPC
+# Con una entrada sin expandir, como el de cualquier PC.
+$pathOriginal = "%SystemRoot%\de-prueba;$(Path-DeLaPC)"
+Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
 
 # Cada caso arranca sin nada instalado. Uno que falla no impide ver los demás.
 function Caso([string]$nombre, [scriptblock]$prueba) {
@@ -105,7 +107,10 @@ function Como-UsuarioComun([string]$comando) {
     @{ codigo = $proceso.ExitCode; texto = $texto -replace '\s+', ' ' }
 }
 
-$null = New-Item -ItemType Directory "$base\paquete\auxiliar", "$base\paquete\licencias\rust\algo-1.0.0", "$base\servidor", "$base\comun"
+$null = New-Item -ItemType Directory $base
+# Lo que se crea en la raíz del disco lo puede cambiar cualquiera.
+icacls $base /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+$null = New-Item -ItemType Directory "$base\admin", "$base\paquete\auxiliar", "$base\paquete\licencias\rust\algo-1.0.0", "$base\servidor", "$base\comun"
 # Un programa cualquiera que responde y termina.
 Copy-Item "$([Environment]::SystemDirectory)\hostname.exe" "$base\paquete\pcmonitor.exe"
 Set-Content "$base\paquete\auxiliar\pcmonitor-auxiliar.exe" 'auxiliar de prueba'
@@ -201,7 +206,7 @@ foreach (`$ataque in `$ataques.Keys) {
         $null = New-Item -ItemType Directory $enProgramFiles
         icacls $enProgramFiles /grant 'comun:(OI)(CI)F' | Out-Null
         Comprobar-Instalada (Instalar) $enProgramFiles
-        Comprobar ((Get-Acl $enProgramFiles).Access.IdentityReference.Value -notmatch 'comun') 'el usuario común pierde sus permisos'
+        Comprobar (-not ((Get-Acl $enProgramFiles).Access.IdentityReference.Value -match 'comun')) 'el usuario común pierde sus permisos'
     }
 
     Caso 'No escribe fuera de su carpeta' {
@@ -219,21 +224,111 @@ foreach (`$ataque in `$ataques.Keys) {
     }
 
     Caso 'No acepta carpetas que no sirven' {
-        foreach ($carpeta in '\\localhost\C$', 'Apps', 'C:\no-existe', 'C:\con;punto', 'C:\con%porcentaje') {
+        $null = New-Item -ItemType Directory 'C:\con;punto', 'C:\con%porcentaje'
+        $null = New-Item -ItemType Junction "$base\enlace" -Target "$base\admin"
+        foreach ($carpeta in "$base\enlace", '\\localhost\C$', 'Apps', 'C:\no-existe', 'C:\con;punto', 'C:\con%porcentaje') {
             Comprobar-Detenida (Instalar $carpeta) 'Esa carpeta no sirve'
         }
     }
 
     Caso 'Se detiene si ya está instalada en otra carpeta' {
-        $null = New-Item -ItemType Directory "$base\admin"
-        icacls "$base\admin" /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' | Out-Null
         $resultado = Instalar "$base\admin"
         Comprobar ($resultado.codigo -eq 0) 'la primera termina bien'
+        Comprobar (-not $resultado.texto.Contains('s/N')) 'no pide confirmación si la carpeta es segura'
         $con = Path-DeLaPC
         $resultado = Instalar
         Comprobar ((Path-DeLaPC) -ceq $con) 'el PATH no cambia'
         Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
         Comprobar-Detenida $resultado 'ya está instalada'
+    }
+
+    Caso 'Avisa si el disco no tiene permisos' {
+        "create vdisk file=$base\exfat.vhd maximum=64 type=expandable", 'attach vdisk', 'create partition primary',
+            'format fs=exfat quick', 'assign letter=T' | Set-Content "$base\disco.txt"
+        diskpart /s "$base\disco.txt" | Out-Null
+        Comprobar ((Get-Volume T).FileSystem -eq 'exFAT') 'T: es exFAT'
+
+        $resultado = Instalar 'T:\', ''
+        Comprobar ($resultado.texto.Contains('exFAT')) 'dice por qué'
+        Comprobar (-not (Test-Path 'T:\pcmonitor')) 'sin confirmar no instala'
+        Comprobar-Detenida $resultado 'No se instaló'
+        Comprobar-Instalada (Instalar 'T:\', 's') 'T:\pcmonitor'
+    }
+
+    Caso 'Avisa si un usuario común puede reemplazar la carpeta' {
+        $null = New-Item -ItemType Directory "$base\comun\apps", "$base\comun\cerrada"
+        icacls "$base\comun\cerrada" /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+        # La segunda está cerrada, pero se puede renombrar la que la contiene.
+        foreach ($carpeta in "$base\comun\apps", "$base\comun\cerrada") {
+            $antes = (Get-Acl $carpeta).Sddl
+            $resultado = Instalar $carpeta, 'n'
+            Comprobar ($resultado.texto.Contains("reemplazar $base\comun")) 'dice cuál'
+            Comprobar (-not (Test-Path "$carpeta\pcmonitor")) 'sin confirmar no instala'
+            Comprobar-Detenida $resultado 'No se instaló'
+            Comprobar-Instalada (Instalar $carpeta, 's') "$carpeta\pcmonitor"
+            Comprobar ((Get-Acl $carpeta).Sddl -ceq $antes) 'los permisos de la carpeta elegida quedan igual'
+            Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+        }
+    }
+
+    Caso 'La raíz del disco es segura' {
+        $resultado = Instalar 'C:\'
+        Comprobar (-not $resultado.texto.Contains('s/N')) 'no pide confirmación'
+        Comprobar-Instalada $resultado 'C:\pcmonitor'
+    }
+
+    # Lo corre un usuario común con el pedido de permiso reemplazado: en vez de mostrarlo,
+    # guarda lo que se abriría como administrador.
+    function Pedir-Permiso([string]$reemplazo) {
+        Copy-Item $script "$base\comun\instalar.ps1"
+        Remove-Item "$base\comun\pedido.json" -ErrorAction Ignore
+        Como-UsuarioComun @"
+function global:Start-Process { param(`$FilePath, `$ArgumentList, `$Verb) $reemplazo }
+& '$base\comun\instalar.ps1' -Carpeta '$($conComilla.Replace("'", "''"))' -Origen '$servidor/buena/release.json'
+"@
+    }
+    $guardar = "@{ archivo = `$FilePath; argumentos = `$ArgumentList; verbo = `$Verb } | ConvertTo-Json | Set-Content '$base\comun\pedido.json' -Encoding UTF8"
+    $conComilla = "$base\admin\d'año & co"
+    $null = New-Item -ItemType Directory $conComilla
+
+    # Lo que pasaría al aceptar, con variables que un programa común puede haber dejado
+    # para el usuario. Con cualquiera de ellas, .NET no arrancaría.
+    function Aceptar-Permiso {
+        $pedido = Get-Content "$base\comun\pedido.json" -Raw | ConvertFrom-Json
+        Comprobar ($pedido.verbo -eq 'RunAs') 'pide permiso de administrador'
+        Set-Content "$base\enter.txt" "`n`n"
+        $trampas = @{ COMPLUS_Version = 'v9.9'; COMPLUS_InstallRoot = 'C:\nada'; APPDOMAIN_MANAGER_ASM = 'nada'; APPDOMAIN_MANAGER_TYPE = 'nada' }
+        foreach ($trampa in $trampas.Keys) { Set-Item "env:$trampa" $trampas[$trampa] }
+        try {
+            $proceso = Start-Process $pedido.archivo -ArgumentList $pedido.argumentos -Wait -PassThru -RedirectStandardInput "$base\enter.txt" -RedirectStandardOutput "$base\salida.txt"
+        }
+        finally { foreach ($trampa in $trampas.Keys) { Remove-Item "env:$trampa" } }
+        $texto = Get-Content "$base\salida.txt" -Raw
+        Write-Host ($texto -replace '(?m)^', '    | ')
+        Comprobar ($texto.Contains('Enter para cerrar')) 'la ventana espera antes de cerrarse'
+        @{ codigo = $proceso.ExitCode; texto = $texto -replace '\s+', ' ' }
+    }
+
+    Caso 'Sin ser administrador, pide permiso y sigue en otra ventana' {
+        $original = Pedir-Permiso $guardar
+        Comprobar ($original.codigo -eq 0 -and $original.texto.Contains('otra ventana')) 'avisa que sigue en otra ventana'
+        Comprobar-Instalada (Aceptar-Permiso) "$conComilla\pcmonitor"
+    }
+
+    Caso 'No corre como administrador un script que cambió mientras esperaba el permiso' {
+        $null = Pedir-Permiso $guardar
+        Add-Content "$base\comun\instalar.ps1" "`n# cambiado"
+        Comprobar-Detenida (Aceptar-Permiso) 'cambió'
+    }
+
+    Caso 'Si se rechaza el permiso, no instala' {
+        Comprobar-Detenida (Pedir-Permiso "throw 'rechazado'") 'No se instaló'
+    }
+
+    Caso 'La copia elevada nunca vuelve a pedir permiso' {
+        $resultado = Como-UsuarioComun "function global:Start-Process { 'PIDE' }; & '$base\comun\instalar.ps1' -Elevada"
+        Comprobar (-not $resultado.texto.Contains('PIDE')) 'no lo pide'
+        Comprobar-Detenida $resultado 'administrador'
     }
 
     if ($fallas) { throw "Fallaron: $($fallas -join '; ')" }
