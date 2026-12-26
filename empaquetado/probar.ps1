@@ -53,13 +53,15 @@ function Probar-Paquete {
 
     # Los Componentes principales de los datos falsos se llaman "... de ejemplo".
     # El auxiliar de mentira se nombra a sí mismo en un mensaje de error.
+    # La grabación tiene los identificadores de LHM.
     Push-Location $repo
     try { cargo build --locked --bin pcmonitor --examples } finally { Pop-Location }
     $marcas = @{
         'de ejemplo' = "$repo/target/debug/pcmonitor.exe"
         'auxiliar de mentira' = "$repo/target/debug/examples/auxiliar_de_mentira.exe"
+        '"identificador":"/' = "$repo/tests/grabaciones/pc-de-referencia.jsonl"
     }
-    $distribuidos = @("$app/pcmonitor.exe") + $auxiliar.FullName
+    $distribuidos = (Get-ChildItem $app -Recurse -File).FullName
     foreach ($marca in $marcas.Keys) {
         Comprobar (Select-String -Path $marcas[$marca] -SimpleMatch $marca -Quiet) "la marca '$marca' sirve para buscar"
         Comprobar (-not (Select-String -Path $distribuidos -SimpleMatch $marca -Quiet)) "el paquete no contiene '$marca'"
@@ -121,8 +123,12 @@ try {
     Probar-Falla 'csharp-sin-revisar' 'sin revisar: HidSharp' {
         param($dependencias) $dependencias.csharp['HidSharp'].version = '2.6.3'
     }
-    Probar-Falla 'csharp-sin-licencia' 'falta la licencia de LibreHardwareMonitorLib' {
-        Remove-Item empaquetado/licencias/LibreHardwareMonitorLib/LICENSE
+    Probar-Falla 'csharp-sin-licencia' 'falta la licencia de DiskInfoToolkit' {
+        Remove-Item empaquetado/licencias/DiskInfoToolkit/LICENSE
+    }
+    # El único texto de la licencia de los módulos de PawnIO.
+    Probar-Falla 'csharp-sin-licencia-de-lo-que-trae' 'falta la licencia de LibreHardwareMonitorLib' {
+        Clear-Content empaquetado/licencias/LibreHardwareMonitorLib/THIRD-PARTY-NOTICES.txt
     }
     Write-Host 'El paquete está bien.'
 }

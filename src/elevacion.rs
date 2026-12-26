@@ -44,7 +44,7 @@ impl Argumentos {
 
     /// El primero que no es una opción de este módulo.
     pub fn escenario(&self) -> Option<&OsStr> {
-        let es_opcion = |a: &OsStr| a == NO_ELEVATE || a == ELEVADA;
+        let es_opcion = |a: &OsStr| [NO_ELEVATE, ELEVADA, VERSION].iter().any(|o| a == *o);
         self.0
             .iter()
             .map(OsString::as_os_str)

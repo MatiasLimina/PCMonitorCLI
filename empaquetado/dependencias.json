@@ -4,13 +4,19 @@
       "version": "1.0.7",
       "licencia": "MPL-2.0",
       "codigo": "https://github.com/Blacktempel/BlackSharp/tree/c70b735c6cec123ee8a046ac4a0bc6c606f52cf0",
-      "textos": "BlackSharp.Core"
+      "textosPropios": [
+        "BlackSharp.Core/LICENSE"
+      ]
     },
     "DiskInfoToolkit": {
       "version": "1.1.2",
       "licencia": "MPL-2.0 AND MIT",
       "codigo": "https://github.com/Blacktempel/DiskInfoToolkit/tree/25319eae5781e75bcf141e844ceab2afe94d40ea",
-      "textos": "DiskInfoToolkit",
+      "textosPropios": [
+        "DiskInfoToolkit/LICENSE",
+        "DiskInfoToolkit/THIRD-PARTY-NOTICES",
+        "DiskInfoToolkit/LICENSE-pci.ids-usb.ids.txt"
+      ],
       "incluye": [
         {
           "nombre": "pci.ids",
@@ -29,13 +35,19 @@
     "HidSharp": {
       "version": "2.6.4",
       "licencia": "Apache-2.0",
-      "codigo": "https://software.seekye.com/files/oss/hidsharp/HIDSharp264.zip"
+      "codigo": "https://software.seekye.com/files/oss/hidsharp/HIDSharp264.zip",
+      "textosDelPaquete": [
+        "LICENSE.txt"
+      ]
     },
     "LibreHardwareMonitorLib": {
       "version": "0.9.6",
       "licencia": "MPL-2.0",
       "codigo": "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/3d331e3370efb858411f19511373eff65a218701",
-      "textos": "LibreHardwareMonitorLib",
+      "textosPropios": [
+        "LibreHardwareMonitorLib/LICENSE",
+        "LibreHardwareMonitorLib/THIRD-PARTY-NOTICES.txt"
+      ],
       "incluye": [
         {
           "nombre": "PawnIO.Modules",
@@ -49,53 +61,81 @@
       "version": "1.4.2",
       "licencia": "MPL-2.0",
       "codigo": "https://github.com/Blacktempel/RAMSPDToolkit/tree/3b47b960e0830fef344624ad5e389675d5f0a1ce",
-      "textos": "RAMSPDToolkit-NDD"
+      "textosPropios": [
+        "RAMSPDToolkit-NDD/LICENSE"
+      ]
     },
     "System.Buffers": {
       "version": "4.6.1",
       "licencia": "MIT",
       "codigo": "https://github.com/dotnet/maintenance-packages/tree/6b84308c9ad012f53240d72c1d716d7e42546483",
-      "textos": "dotnet"
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
     },
     "System.CodeDom": {
       "version": "10.0.2",
       "licencia": "MIT",
       "codigo": "https://github.com/dotnet/dotnet/tree/44525024595742ebe09023abe709df51de65009b",
-      "textos": "dotnet"
+      "textosDelPaquete": [
+        "THIRD-PARTY-NOTICES.TXT"
+      ],
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
     },
     "System.Memory": {
       "version": "4.6.3",
       "licencia": "MIT",
       "codigo": "https://github.com/dotnet/maintenance-packages/tree/f62ca0009b038cab4725a720f386623a969d73ad",
-      "textos": "dotnet"
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
     },
     "System.Numerics.Vectors": {
       "version": "4.6.1",
       "licencia": "MIT",
       "codigo": "https://github.com/dotnet/maintenance-packages/tree/6b84308c9ad012f53240d72c1d716d7e42546483",
-      "textos": "dotnet"
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
     },
     "System.Runtime.CompilerServices.Unsafe": {
       "version": "6.1.2",
       "licencia": "MIT",
       "codigo": "https://github.com/dotnet/maintenance-packages/tree/f62ca0009b038cab4725a720f386623a969d73ad",
-      "textos": "dotnet"
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
     },
     "System.Security.AccessControl": {
       "version": "6.0.0",
       "licencia": "MIT",
-      "codigo": "https://github.com/dotnet/runtime/tree/4822e3c3aa77eb82b2fb33c9321f923cf11ddde6"
+      "codigo": "https://github.com/dotnet/runtime/tree/4822e3c3aa77eb82b2fb33c9321f923cf11ddde6",
+      "textosDelPaquete": [
+        "LICENSE.TXT",
+        "THIRD-PARTY-NOTICES.TXT"
+      ]
     },
     "System.Security.Principal.Windows": {
       "version": "5.0.0",
       "licencia": "MIT",
-      "codigo": "https://github.com/dotnet/runtime/tree/cf258a14b70ad9069470a108f13765e0e5988f51"
+      "codigo": "https://github.com/dotnet/runtime/tree/cf258a14b70ad9069470a108f13765e0e5988f51",
+      "textosDelPaquete": [
+        "LICENSE.TXT",
+        "THIRD-PARTY-NOTICES.TXT"
+      ]
     },
     "System.Threading.AccessControl": {
       "version": "10.0.3",
       "licencia": "MIT",
       "codigo": "https://github.com/dotnet/dotnet/tree/c2435c3e0f46de784341ac3ed62863ce77e117b4",
-      "textos": "dotnet"
+      "textosDelPaquete": [
+        "THIRD-PARTY-NOTICES.TXT"
+      ],
+      "textosPropios": [
+        "dotnet/LICENSE.TXT"
+      ]
     }
   },
   "rust": {

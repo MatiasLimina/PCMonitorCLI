@@ -70,7 +70,7 @@ GitHub Actions corre `probar.ps1` en cada PR. El número de versión sale de `Ca
 El paquete lleva las licencias de todo lo que distribuye. No se arma si falta alguna o si una dependencia no figura en `empaquetado/dependencias.json` como se la revisó. Entonces hay que leer su licencia y anotarla:
 
 - **Rust**: el nombre y la licencia. El texto sale de la propia dependencia, así que actualizarla no pide nada salvo que cambie de licencia.
-- **C#**: también la versión exacta, el enlace a su código y lo que trae adentro de otros autores (`incluye`). Si el paquete de NuGet no trae el texto de la licencia, va en `empaquetado/licencias` y se lo nombra en `textos`. Los módulos de PawnIO que trae LHM se identifican comparándolos con los de [sus versiones publicadas](https://github.com/namazso/PawnIO.Modules/releases): el README de LHM 0.9.6 dice 0.1.6, pero son los de la 0.2.2.
+- **C#**: también la versión exacta, el enlace a su código y lo que trae adentro de otros autores (`incluye`). Todos los textos se nombran: en `textosDelPaquete` los que trae el paquete de NuGet, y en `textosPropios` los que no trae, que van en `empaquetado/licencias`. Si cambian las DLL, se actualiza también la lista de `probar.ps1`. Los módulos de PawnIO que trae LHM se identifican comparándolos con los de [sus versiones publicadas](https://github.com/namazso/PawnIO.Modules/releases): el README de LHM 0.9.6 dice 0.1.6, pero son los de la 0.2.2.
 
 ## Licencia
 

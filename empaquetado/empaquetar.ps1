@@ -32,12 +32,15 @@ function Dependencias-Rust {
         if (-not $licencia -or $revisadas.rust[$nombre] -cne $licencia) {
             throw "Hay una dependencia de Rust sin revisar: $nombre $version ($licencia). Leé su licencia y anotala en empaquetado/dependencias.json."
         }
+        $textos = Get-ChildItem $carpetas["$nombre $version"] -File | Where-Object Name -Match '^(licen[cs]e|copying|unlicense|copyright|notice)'
+        # Un aviso de copyright solo no alcanza.
+        if (-not ($textos.Name -match '^(licen[cs]e|copying|unlicense)')) { $textos = @() }
         @{
             nombre = $nombre
             version = $version
             licencia = $licencia
             codigo = "https://docs.rs/crate/$nombre/$version/source/"
-            textos = @($carpetas["$nombre $version"])
+            textos = @($textos | ForEach-Object FullName)
             destino = "licencias/rust/$nombre-$version"
         }
     }
@@ -52,7 +55,7 @@ function Biblioteca-Estandar {
         licencia = 'MIT OR Apache-2.0'
         codigo = "https://github.com/rust-lang/rust/tree/$version/library"
         # Incluye los avisos de sus propias dependencias.
-        archivos = @("$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html")
+        textos = @("$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html")
         destino = "licencias/rust/std-$version"
     }
 }
@@ -75,9 +78,10 @@ function Dependencias-CSharp {
         if ($revisada.version -cne $version) {
             throw "Hay una dependencia de C# sin revisar: $nombre $version. Leé su licencia, mirá qué trae adentro y anotala en empaquetado/dependencias.json."
         }
-        $textos = @(Join-Path $descargas $restaurado.libraries[$id].path)
+        $paquete = Join-Path $descargas $restaurado.libraries[$id].path
         # Muchos paquetes nombran su licencia pero no traen el texto.
-        if ($revisada.textos) { $textos += "$PSScriptRoot/licencias/$($revisada.textos)" }
+        $textos = @($revisada.textosDelPaquete | Where-Object { $_ } | ForEach-Object { "$paquete/$_" }) +
+            @($revisada.textosPropios | Where-Object { $_ } | ForEach-Object { "$PSScriptRoot/licencias/$_" })
         @{
             nombre = $nombre
             version = $version
@@ -91,15 +95,11 @@ function Dependencias-CSharp {
     }
 }
 
-function Buscar-Textos($dependencia) {
-    if (-not $dependencia.archivos) {
-        $dependencia.archivos = @($dependencia.textos | Where-Object { Test-Path $_ } | Get-ChildItem -File |
-            Where-Object Name -Match '^(licen[cs]e|copying|unlicense|copyright|notice|third-party-notices)' | ForEach-Object FullName)
+function Exigir-Textos($dependencia) {
+    $faltan = $dependencia.textos | Where-Object { -not (Test-Path $_) -or -not (Get-Item $_).Length }
+    if (-not $dependencia.textos -or $faltan) {
+        throw "No se puede armar el paquete: falta la licencia de $($dependencia.nombre) $($dependencia.version). $faltan"
     }
-    # Un aviso solo no alcanza: tiene que estar la licencia.
-    $licencias = $dependencia.archivos | Where-Object { (Test-Path $_) -and (Get-Item $_).Length } |
-        Where-Object { (Split-Path $_ -Leaf) -match '^(licen[cs]e|copying|unlicense|copyright-library)' }
-    if (-not $licencias) { throw "No se puede armar el paquete: falta la licencia de $($dependencia.nombre) $($dependencia.version)." }
 }
 
 function Escribir-Avisos($dependencias) {
@@ -132,7 +132,7 @@ try {
     dotnet restore auxiliar --locked-mode
     $csharp = @(Dependencias-CSharp)
     $dependencias = @(Biblioteca-Estandar) + $csharp + @(Dependencias-Rust)
-    foreach ($dependencia in $dependencias) { Buscar-Textos $dependencia }
+    foreach ($dependencia in $dependencias) { Exigir-Textos $dependencia }
 
     cargo build --locked --release --bin pcmonitor
     dotnet build auxiliar --configuration Release --no-restore --output "$contenido/auxiliar" -p:DebugType=none
@@ -144,7 +144,7 @@ try {
     Copy-Item target/release/pcmonitor.exe, LICENSE $contenido
     foreach ($dependencia in $dependencias) {
         $destino = New-Item -ItemType Directory "$contenido/$($dependencia.destino)"
-        Copy-Item $dependencia.archivos $destino
+        Copy-Item $dependencia.textos $destino
     }
     Escribir-Avisos $dependencias | Set-Content "$contenido/AVISOS-DE-TERCEROS.txt"
 
