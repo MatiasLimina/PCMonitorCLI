@@ -16,6 +16,16 @@ Windows pide permiso de administrador y la instalación sigue en otra ventana. A
 - **Huella SHA-256:** el script compara el paquete con la huella publicada. Si no coincide, no instala nada.
 - **PawnIO:** hace falta para la temperatura del CPU y los ventiladores. El script no lo instala; si falta, dice cómo hacerlo.
 
+### Comprobar el origen
+
+Cada versión lleva una constancia de GitHub que dice qué repo y qué flujo de Actions armaron el zip e `instalar.ps1`. Para comprobarla hace falta [GitHub CLI](https://cli.github.com), con tu cuenta iniciada (`gh auth login`):
+
+```powershell
+gh attestation verify "$HOME\Downloads\instalar.ps1" --repo MatiasLimina/PCMonitorCLI --signer-workflow MatiasLimina/PCMonitorCLI/.github/workflows/release.yml
+```
+
+Para el zip es el mismo comando, con la ruta del zip. Si no coincide, `gh` da un error: no uses ese archivo.
+
 ### Actualizar
 
 Bajá el `instalar.ps1` de la última versión y correlo igual que la primera vez. Encuentra la carpeta solo y no pregunta nada. Si la app está abierta, pide cerrarla antes de tocar algo.
@@ -112,6 +122,13 @@ El paquete lleva las licencias de todo lo que distribuye. No se arma si falta al
 
 - **Rust**: el nombre y la licencia. El texto sale de la propia dependencia, así que actualizarla no pide nada salvo que cambie de licencia.
 - **C#**: también la versión exacta, el enlace a su código y lo que trae adentro de otros autores (`incluye`). Todos los textos se nombran: en `textosDelPaquete` los que trae el paquete de NuGet, y en `textosPropios` los que no trae, que van en `empaquetado/licencias`. Si cambian las DLL, se actualiza también la lista de `probar.ps1`. Los módulos de PawnIO que trae LHM se identifican comparándolos con los de [sus versiones publicadas](https://github.com/namazso/PawnIO.Modules/releases): el README de LHM 0.9.6 dice 0.1.6, pero son los de la 0.2.2.
+
+### Publicar una versión
+
+1. Cambiá la versión en `Cargo.toml` (y corré `cargo build` para que `Cargo.lock` la tome) y mergealo.
+2. Subí la etiqueta `v` más la versión, por ejemplo `v0.1.0`. Si no coinciden, no se arma nada.
+3. GitHub Actions corre los tests de los PR y deja la Release en borrador, con el zip, su huella e `instalar.ps1`.
+4. Bajá el zip del borrador, probalo en una PC real y recién entonces publicala a mano. `instalar.ps1` no instala desde un borrador.
 
 ### Probar el instalador
 

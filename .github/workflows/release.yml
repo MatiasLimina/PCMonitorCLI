@@ -1,0 +1,81 @@
+name: Release
+
+# Al subir una etiqueta de versión deja una Release en borrador. Se publica a mano.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  # Primero, para no compilar en vano.
+  etiqueta:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: La etiqueta es la versión de la app
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con la versión $version de Cargo.toml."
+            exit 1
+          fi
+
+  # Los mismos tests de cada PR. Deja el zip como artifact.
+  pruebas:
+    needs: etiqueta
+    uses: ./.github/workflows/ci.yml
+
+  # El único trabajo que puede publicar. No compila nada: compilar corre código de
+  # las dependencias.
+  borrador:
+    needs: pruebas
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: paquete
+          path: paquete
+      - name: El paquete es el de esta versión
+        run: |
+          zip="pcmonitor-${GITHUB_REF_NAME#v}-windows-x64.zip"
+          cd paquete
+          diff <(ls) <(printf '%s\n' "$zip" "$zip.sha256")
+          sha256sum --check --strict "$zip.sha256"
+      - name: No hay otra Release de esta etiqueta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # La lista incluye los borradores.
+          etiquetas=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -qxF -- "$GITHUB_REF_NAME" <<< "$etiquetas"; then
+            echo "::error::Ya existe una Release de $GITHUB_REF_NAME. Si es un borrador, borralo y volvé a correr este trabajo."
+            exit 1
+          fi
+      - name: Constancia de origen
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            paquete/*.zip
+            instalador/instalar.ps1
+      - name: Crear la Release en borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Una versión con sufijo, como 1.0.0-rc.1, no puede quedar como la última.
+          preliminar=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then preliminar=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" paquete/* instalador/instalar.ps1 \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes "${preliminar[@]}"
