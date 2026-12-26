@@ -54,7 +54,7 @@ function Pedir-Permiso([string]$script) {
         "`$b = [IO.File]::ReadAllBytes($($textos.script)); " +
         "if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(`$b)).Replace('-', '') -eq $($textos.huella)) " +
         "{ & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(`$b).TrimStart([char]0xFEFF))) -Carpeta $($textos.carpeta) -Origen $($textos.origen) -Elevada } " +
-        "else { Write-Host 'No se instaló pcmonitor. El script cambió mientras esperaba el permiso. Bajalo de nuevo.'; `$null = Read-Host 'Apretá Enter para cerrar'; exit 1 }"
+        "else { Write-Host 'No se instaló pcmonitor. El script cambió mientras esperaba el permiso. Bajalo de nuevo.'; Write-Host 'Apretá Enter para cerrar.'; `$null = Read-Host; exit 1 }"
     # Un programa común puede dejar variables para tu usuario que hagan que .NET cargue
     # código suyo. PowerShell usa .NET, así que hay que vaciarlas antes de abrirlo.
     $vaciar = 'COR_ENABLE_PROFILING', 'APPDOMAIN_MANAGER_ASM', 'APPDOMAIN_MANAGER_TYPE', 'COMPLUS_Version', 'COMPLUS_InstallRoot' |
@@ -280,5 +280,8 @@ catch {
     $codigo = 1
 }
 # Su ventana se cierra al terminar y se llevaría el mensaje.
-if ($Elevada) { $null = Read-Host 'Apretá Enter para cerrar' }
+if ($Elevada) {
+    Write-Host "`nApretá Enter para cerrar."
+    $null = Read-Host
+}
 exit $codigo

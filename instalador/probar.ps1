@@ -245,7 +245,7 @@ foreach (`$ataque in `$ataques.Keys) {
     Caso 'Se detiene si ya está instalada en otra carpeta' {
         $resultado = Instalar "$base\admin"
         Comprobar ($resultado.codigo -eq 0) 'la primera termina bien'
-        Comprobar (-not $resultado.texto.Contains('s/N')) 'no pide confirmación si la carpeta es segura'
+        Comprobar (-not $resultado.texto.Contains('no es segura')) 'no pide confirmación si la carpeta es segura'
         $con = Path-DeLaPC
         $resultado = Instalar
         Comprobar ((Path-DeLaPC) -ceq $con) 'el PATH no cambia'
@@ -284,7 +284,7 @@ foreach (`$ataque in `$ataques.Keys) {
 
     Caso 'La raíz del disco es segura' {
         $resultado = Instalar 'C:\'
-        Comprobar (-not $resultado.texto.Contains('s/N')) 'no pide confirmación'
+        Comprobar (-not $resultado.texto.Contains('no es segura')) 'no pide confirmación'
         Comprobar-Instalada $resultado 'C:\pcmonitor'
     }
 
@@ -296,6 +296,7 @@ foreach (`$ataque in `$ataques.Keys) {
         Como-UsuarioComun @"
 function global:Start-Process { param(`$FilePath, `$ArgumentList, `$Verb) $reemplazo }
 & '$base\comun\instalar.ps1' -Carpeta '$($conComilla.Replace("'", "''"))' -Origen '$servidor/buena/release.json'
+exit `$LASTEXITCODE
 "@
     }
     $guardar = "@{ archivo = `$FilePath; argumentos = `$ArgumentList; verbo = `$Verb } | ConvertTo-Json | Set-Content '$base\comun\pedido.json' -Encoding UTF8"
@@ -332,7 +333,7 @@ function global:Start-Process { param(`$FilePath, `$ArgumentList, `$Verb) $reemp
     }
 
     Caso 'La copia elevada nunca vuelve a pedir permiso' {
-        $resultado = Como-UsuarioComun "function global:Start-Process { 'PIDE' }; & '$base\comun\instalar.ps1' -Elevada"
+        $resultado = Como-UsuarioComun "function global:Start-Process { 'PIDE' }; & '$base\comun\instalar.ps1' -Elevada; exit `$LASTEXITCODE"
         Comprobar (-not $resultado.texto.Contains('PIDE')) 'no lo pide'
         Comprobar-Detenida $resultado 'administrador'
     }
