@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 Instala pcmonitor: baja la última versión de GitHub, comprueba su huella y la deja en una
-carpeta que solo un administrador puede modificar.
+carpeta que solo un administrador puede modificar. Si la que elegís no lo permite, avisa.
 
     powershell -ExecutionPolicy Bypass -File .\instalar.ps1
 
@@ -21,7 +21,7 @@ $ErrorActionPreference = 'Stop'
 $env:PSModulePath = "$PSHOME\Modules"
 
 $claveDelPath = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
-# Administradores y el sistema, todo; los demás, leer y ejecutar. `OW` le saca al dueño de
+# Administradores y el sistema, todo; los usuarios comunes, leer y ejecutar. `OW` le saca al dueño de
 # un archivo el poder de cambiarle los permisos: puede ser tu cuenta, sin ser administrador.
 $permisos = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;OW)'
 
@@ -44,8 +44,8 @@ function Pedir-Permiso([string]$script) {
         origen = $Origen
     }
     foreach ($nombre in @($textos.Keys)) {
-        # Una comilla doble cortaría el comando.
-        if ($textos[$nombre].Contains('"')) { throw "No se puede usar una comilla doble: $($textos[$nombre])" }
+        # Una comilla doble cortaría el comando, y `%` lo cambia `cmd`.
+        if ($textos[$nombre] -match '["%]') { throw "No se puede usar una comilla doble ni %: $($textos[$nombre])" }
         $textos[$nombre] = "'$([Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($textos[$nombre]))'"
     }
     # Mientras esperás para aceptar, otro programa podría cambiar el script. Por eso se
@@ -60,7 +60,7 @@ function Pedir-Permiso([string]$script) {
     $vaciar = 'COR_ENABLE_PROFILING', 'APPDOMAIN_MANAGER_ASM', 'APPDOMAIN_MANAGER_TYPE', 'COMPLUS_Version', 'COMPLUS_InstallRoot' |
         ForEach-Object { "set $_=& " }
     $powershell = "$sistema\WindowsPowerShell\v1.0\powershell.exe"
-    $argumentos = "/d /s /c `"$(-join $vaciar)`"$powershell`" -NoProfile -ExecutionPolicy Bypass -Command `"$comando`"`""
+    $argumentos = "/d /v:off /s /c `"$(-join $vaciar)`"$powershell`" -NoProfile -ExecutionPolicy Bypass -Command `"$comando`"`""
     Write-Host 'Para instalar hacen falta permisos de administrador. Aceptá el pedido de Windows.'
     try { Start-Process -FilePath "$sistema\cmd.exe" -ArgumentList $argumentos -Verb RunAs }
     catch { throw "Windows no dio el permiso de administrador. $($_.Exception.GetBaseException().Message)" }
@@ -71,6 +71,8 @@ function Bajar([string]$url) {
     $cliente = New-Object Net.WebClient
     # GitHub lo exige.
     $cliente.Headers['User-Agent'] = 'pcmonitor-instalador'
+    # Sin el proxy del usuario: un programa común puede cambiarlo y contestar por GitHub.
+    $cliente.Proxy = $null
     try { , $cliente.DownloadData($url) }
     catch { throw "No se pudo bajar $url. $($_.Exception.GetBaseException().Message)" }
     finally { $cliente.Dispose() }
@@ -80,12 +82,12 @@ function Bajar([string]$url) {
 function Bajar-Paquete {
     $release = [Text.Encoding]::UTF8.GetString((Bajar $Origen)) | ConvertFrom-Json
     $zip = @($release.assets | Where-Object { $_.name -match '^pcmonitor-[\w.+-]+-windows-x64\.zip$' })
-    $huella = @($release.assets | Where-Object { $zip -and $_.name -ceq "$($zip[0].name).sha256" })
-    if ($zip.Count -ne 1 -or $huella.Count -ne 1) { throw 'La última versión publicada no tiene un paquete para instalar.' }
+    $archivoDeHuella = @($release.assets | Where-Object { $zip -and $_.name -ceq "$($zip[0].name).sha256" })
+    if ($zip.Count -ne 1 -or $archivoDeHuella.Count -ne 1) { throw 'La última versión publicada no tiene un paquete para instalar.' }
 
     Write-Host "Bajando $($zip[0].name)..."
     $bytes = Bajar $zip[0].browser_download_url
-    $publicada = [Text.Encoding]::UTF8.GetString((Bajar $huella[0].browser_download_url)).Trim()
+    $publicada = [Text.Encoding]::UTF8.GetString((Bajar $archivoDeHuella[0].browser_download_url)).Trim()
     if ($publicada -cne "$(Huella $bytes)  $($zip[0].name)") {
         throw 'La huella SHA-256 del paquete no coincide con la publicada: la descarga está incompleta o alterada.'
     }
@@ -128,7 +130,7 @@ function Tramos([string]$ruta) {
 
 function Formato([string]$ruta) { (New-Object IO.DriveInfo $ruta).DriveFormat }
 
-function Tiene-Permisos([string]$ruta) { (Formato $ruta) -in 'NTFS', 'ReFS' }
+function Disco-ConPermisos([string]$ruta) { (Formato $ruta) -in 'NTFS', 'ReFS' }
 
 # Proteger la carpeta de la app no alcanza si alguien puede correr de lugar la que la
 # contiene y poner otra con el mismo nombre.
@@ -153,7 +155,7 @@ function Puede-ReemplazarlaCualquiera([string]$ruta) {
 }
 
 function Confirmar-SiEsInsegura([string]$elegida) {
-    if (-not (Tiene-Permisos $elegida)) {
+    if (-not (Disco-ConPermisos $elegida)) {
         $motivo = "el disco usa $(Formato $elegida), que no tiene permisos: cualquier programa puede cambiar los archivos de la app"
     }
     else {
@@ -181,10 +183,10 @@ function Crear-Protegida([string]$ruta) {
     }
     $seguridad = New-Object Security.AccessControl.DirectorySecurity
     $seguridad.SetSecurityDescriptorSddlForm($permisos)
-    # Nace protegida: no hay un momento en el que otro pueda meter algo.
+    # Nace protegida, si el disco lo permite: no hay un momento en el que otro pueda meter algo.
     if ($PSVersionTable.PSEdition -eq 'Core') { $null = [IO.FileSystemAclExtensions]::CreateDirectory($seguridad, $ruta) }
     else { $null = [IO.Directory]::CreateDirectory($ruta, $seguridad) }
-    if (-not (Tiene-Permisos $ruta)) { return }
+    if (-not (Disco-ConPermisos $ruta)) { return }
     # Si otro la creó justo antes, Windows no avisa. Pero un usuario común no puede ponerle
     # como dueño a los Administradores.
     $partes = [Security.AccessControl.AccessControlSections]'Owner, Access'
@@ -204,9 +206,9 @@ function Descomprimir([byte[]]$bytes, [string]$destino) {
             throw "El paquete quiere escribir fuera de su carpeta: $nombre"
         }
         $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ruta))
-        $origen = $entrada.Open()
+        $contenido = $entrada.Open()
         $archivo = [IO.File]::Open($ruta, [IO.FileMode]::CreateNew)
-        try { $origen.CopyTo($archivo) } finally { $archivo.Dispose() }
+        try { $contenido.CopyTo($archivo) } finally { $archivo.Dispose() }
     }
 }
 

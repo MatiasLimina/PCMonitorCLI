@@ -28,7 +28,9 @@ function Path-DeLaPC {
 
 # Con una entrada sin expandir, como el de cualquier PC.
 $pathOriginal = "%SystemRoot%\de-prueba;$(Path-DeLaPC)"
-Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+
+function Restaurar-Path { Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString }
+Restaurar-Path
 
 # Cada caso arranca sin nada instalado. Uno que falla no impide ver los demás.
 function Caso([string]$nombre, [scriptblock]$prueba) {
@@ -40,14 +42,14 @@ function Caso([string]$nombre, [scriptblock]$prueba) {
     }
     finally {
         Remove-Item $enProgramFiles -Recurse -Force -ErrorAction Ignore
-        Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+        Restaurar-Path
     }
 }
 
 # Contesta las preguntas en orden y devuelve lo que se vio en pantalla.
-function Instalar([string[]]$respuestas = @(''), [string]$origen = 'buena', [string]$con = $powershell) {
+function Instalar([string[]]$respuestas = @(''), [string]$origen = 'buena', [string]$programa = $powershell) {
     $salida = ($respuestas -join "`n") + "`n" |
-        & $con -NoProfile -ExecutionPolicy Bypass -File $script -Origen "$servidor/$origen/release.json" 2>&1 | Out-String
+        & $programa -NoProfile -ExecutionPolicy Bypass -File $script -Origen "$servidor/$origen/release.json" 2>&1 | Out-String
     Write-Host ($salida -replace '(?m)^', '    | ')
     @{ codigo = $LASTEXITCODE; texto = $salida -replace '\s+', ' ' }
 }
@@ -118,6 +120,30 @@ function Como-UsuarioComun([string]$comando) {
     }
 }
 
+# Los ataques que le salen a un usuario común contra esa carpeta.
+function Atacar([string]$carpeta) {
+    $resultado = Como-UsuarioComun @"
+`$ErrorActionPreference = 'Stop'
+`$c = '$carpeta'
+`$ataques = [ordered]@{
+    'agregar un archivo' = { Set-Content "`$c\version.dll" x }
+    'agregar uno al auxiliar' = { Set-Content "`$c\auxiliar\version.dll" x }
+    'cambiar el ejecutable' = { Set-Content "`$c\pcmonitor.exe" x }
+    'cambiar el auxiliar' = { Set-Content "`$c\auxiliar\pcmonitor-auxiliar.exe" x }
+    'cambiar los permisos' = { cmd /c "icacls ```"`$c```" /grant comun:F >nul 2>&1"; if (`$LASTEXITCODE) { throw } }
+    'tomarla como propia' = { cmd /c "takeown /f ```"`$c\pcmonitor.exe```" >nul 2>&1"; if (`$LASTEXITCODE) { throw } }
+    'borrar el ejecutable' = { Remove-Item "`$c\pcmonitor.exe" -Force }
+    'renombrar la carpeta' = { Rename-Item `$c otra }
+}
+foreach (`$ataque in `$ataques.Keys) {
+    try { & `$ataques[`$ataque]; "PUDO `$ataque" } catch { "no pudo `$ataque" }
+}
+"@
+    $pudo = [regex]::Matches($resultado.texto, 'PUDO')
+    Comprobar ($pudo.Count + [regex]::Matches($resultado.texto, 'no pudo').Count -eq 8) 'se probaron los 8 ataques'
+    , $pudo
+}
+
 $null = New-Item -ItemType Directory $base
 # Lo que se crea en la raíz del disco lo puede cambiar cualquiera.
 icacls $base /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
@@ -149,28 +175,15 @@ try {
         $comando = Como-UsuarioComun 'pcmonitor'
         Comprobar ($comando.codigo -eq 0 -and $comando.texto.Contains($env:COMPUTERNAME)) 'pcmonitor funciona desde una terminal nueva'
 
-        $ataques = Como-UsuarioComun @"
-`$ErrorActionPreference = 'Stop'
-`$c = '$enProgramFiles'
-`$ataques = [ordered]@{
-    'agregar un archivo' = { Set-Content "`$c\version.dll" x }
-    'agregar uno al auxiliar' = { Set-Content "`$c\auxiliar\version.dll" x }
-    'cambiar el ejecutable' = { Set-Content "`$c\pcmonitor.exe" x }
-    'cambiar el auxiliar' = { Set-Content "`$c\auxiliar\pcmonitor-auxiliar.exe" x }
-    'borrar el ejecutable' = { Remove-Item "`$c\pcmonitor.exe" }
-    'renombrar la carpeta' = { Rename-Item `$c otra }
-    'cambiar los permisos' = { icacls `$c /grant 'comun:F' 2>&1 | Out-Null; if (`$LASTEXITCODE) { throw } }
-    'adueñarse' = { takeown /f "`$c\pcmonitor.exe" 2>&1 | Out-Null; if (`$LASTEXITCODE) { throw } }
-}
-foreach (`$ataque in `$ataques.Keys) {
-    try { & `$ataques[`$ataque]; "PUDO `$ataque" } catch { "no pudo `$ataque" }
-}
-"@
-        Comprobar ([regex]::Matches($ataques.texto, 'no pudo').Count -eq 8 -and $ataques.texto -cnotmatch 'PUDO') 'un usuario común no puede modificar nada'
+        Comprobar ((Atacar $enProgramFiles).Count -eq 0) 'un usuario común no puede modificar nada'
+        # Los mismos ataques tienen que andar donde sí puede: si no, no prueban nada.
+        Copy-Item "$base\paquete" "$base\comun\control" -Recurse
+        icacls "$base\comun\control" /grant 'comun:(OI)(CI)F' | Out-Null
+        Comprobar ((Atacar "$base\comun\control").Count -eq 8) 'en una carpeta sin proteger puede todo'
     }
 
     Caso 'Anda también con PowerShell 7' {
-        Comprobar-Instalada (Instalar -con 'pwsh') $enProgramFiles
+        Comprobar-Instalada (Instalar -programa 'pwsh') $enProgramFiles
     }
 
     Caso 'Dice cómo instalar PawnIO solo si falta' {
@@ -231,7 +244,7 @@ foreach (`$ataque in `$ataques.Keys) {
         # El segundo no se puede escribir, porque ya está.
         Armar-Zip "$base\repetido.zip" 'pcmonitor.exe', 'pcmonitor.exe'
         Publicar 'repetido' "$base\repetido.zip"
-        Comprobar-Detenida (Instalar -origen 'repetido') 'No se instaló'
+        Comprobar-Detenida (Instalar -origen 'repetido') 'pcmonitor\pcmonitor.exe'
     }
 
     Caso 'No acepta carpetas que no sirven' {
@@ -246,10 +259,10 @@ foreach (`$ataque in `$ataques.Keys) {
         $resultado = Instalar "$base\admin"
         Comprobar ($resultado.codigo -eq 0) 'la primera termina bien'
         Comprobar (-not $resultado.texto.Contains('no es segura')) 'no pide confirmación si la carpeta es segura'
-        $con = Path-DeLaPC
+        $pathConLaApp = Path-DeLaPC
         $resultado = Instalar
-        Comprobar ((Path-DeLaPC) -ceq $con) 'el PATH no cambia'
-        Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+        Comprobar ((Path-DeLaPC) -ceq $pathConLaApp) 'el PATH no cambia'
+        Restaurar-Path
         Comprobar-Detenida $resultado 'ya está instalada'
     }
 
@@ -278,7 +291,7 @@ foreach (`$ataque in `$ataques.Keys) {
             Comprobar-Detenida $resultado 'No se instaló'
             Comprobar-Instalada (Instalar $carpeta, 's') "$carpeta\pcmonitor"
             Comprobar ((Get-Acl $carpeta).Sddl -ceq $antes) 'los permisos de la carpeta elegida quedan igual'
-            Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+            Restaurar-Path
         }
     }
 
@@ -290,7 +303,7 @@ foreach (`$ataque in `$ataques.Keys) {
 
     # Lo corre un usuario común con el pedido de permiso reemplazado: en vez de mostrarlo,
     # guarda lo que se abriría como administrador.
-    function Pedir-Permiso([string]$reemplazo) {
+    function Correr-SinPermisos([string]$reemplazo) {
         Copy-Item $script "$base\comun\instalar.ps1"
         Remove-Item "$base\comun\pedido.json" -ErrorAction Ignore
         Como-UsuarioComun @"
@@ -304,32 +317,49 @@ exit `$LASTEXITCODE
     $null = New-Item -ItemType Directory $conComilla
 
     # Lo que pasaría al aceptar, con variables que un programa común puede haber dejado
-    # para el usuario. Con cualquiera de ellas, .NET no arrancaría.
-    function Aceptar-Permiso {
+    # para el usuario. Con las primeras, .NET no arranca; con las de `COR_`, anota en el
+    # registro de eventos que no pudo cargar el código ajeno.
+    function Aceptar-ElPermiso {
         $pedido = Get-Content "$base\comun\pedido.json" -Raw | ConvertFrom-Json
         Comprobar ($pedido.verbo -eq 'RunAs') 'pide permiso de administrador'
-        $trampas = @{ COMPLUS_Version = 'v9.9'; COMPLUS_InstallRoot = 'C:\nada'; APPDOMAIN_MANAGER_ASM = 'nada'; APPDOMAIN_MANAGER_TYPE = 'nada' }
+        $trampas = @{ COMPLUS_Version = 'v9.9'; COMPLUS_InstallRoot = 'C:\nada'; APPDOMAIN_MANAGER_ASM = 'nada'; APPDOMAIN_MANAGER_TYPE = 'nada'
+            COR_ENABLE_PROFILING = '1'; COR_PROFILER = '{11111111-2222-3333-4444-555555555555}'; COR_PROFILER_PATH = 'C:\nada.dll' }
         foreach ($trampa in $trampas.Keys) { Set-Item "env:$trampa" $trampas[$trampa] }
+        $desde = Get-Date
         try { $resultado = Correr $pedido.archivo $pedido.argumentos }
         finally { foreach ($trampa in $trampas.Keys) { Remove-Item "env:$trampa" } }
+        Comprobar (-not (Cargas-Ajenas $desde)) '.NET no intenta cargar código ajeno'
         Comprobar ($resultado.texto.Contains('Enter para cerrar')) 'la ventana espera antes de cerrarse'
         $resultado
     }
 
+    function Cargas-Ajenas([datetime]$desde) {
+        Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime'; StartTime = $desde } -ErrorAction Ignore |
+            Where-Object Message -Match '11111111-2222-3333-4444-555555555555|nada\.dll'
+    }
+
+    Caso 'Las variables del usuario sirven para atacar a PowerShell' {
+        $desde = Get-Date
+        $env:COR_ENABLE_PROFILING = '1'; $env:COR_PROFILER = '{11111111-2222-3333-4444-555555555555}'; $env:COR_PROFILER_PATH = 'C:\nada.dll'
+        try { $null = Correr $powershell '-NoProfile', '-Command', '1' }
+        finally { Remove-Item env:COR_* }
+        Comprobar ([bool](Cargas-Ajenas $desde)) 'abierto directamente, .NET intenta cargar código ajeno'
+    }
+
     Caso 'Sin ser administrador, pide permiso y sigue en otra ventana' {
-        $original = Pedir-Permiso $guardar
+        $original = Correr-SinPermisos $guardar
         Comprobar ($original.codigo -eq 0 -and $original.texto.Contains('otra ventana')) 'avisa que sigue en otra ventana'
-        Comprobar-Instalada (Aceptar-Permiso) "$conComilla\pcmonitor"
+        Comprobar-Instalada (Aceptar-ElPermiso) "$conComilla\pcmonitor"
     }
 
     Caso 'No corre como administrador un script que cambió mientras esperaba el permiso' {
-        $null = Pedir-Permiso $guardar
+        $null = Correr-SinPermisos $guardar
         Add-Content "$base\comun\instalar.ps1" "`n# cambiado"
-        Comprobar-Detenida (Aceptar-Permiso) 'cambió'
+        Comprobar-Detenida (Aceptar-ElPermiso) 'cambió'
     }
 
     Caso 'Si se rechaza el permiso, no instala' {
-        Comprobar-Detenida (Pedir-Permiso "throw 'rechazado'") 'No se instaló'
+        Comprobar-Detenida (Correr-SinPermisos "throw 'rechazado'") 'No se instaló'
     }
 
     Caso 'La copia elevada nunca vuelve a pedir permiso' {
