@@ -135,3 +135,5 @@ try {
 finally {
     Remove-Item $temporal -Recurse -Force -ErrorAction Ignore
 }
+# El último comando fue uno que tenía que fallar: GitHub Actions tomaría su código.
+exit 0
