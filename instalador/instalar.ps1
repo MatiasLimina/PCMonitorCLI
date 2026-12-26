@@ -271,6 +271,11 @@ function Borrar-LoInstalado([string]$ruta) {
     if (-not [IO.Directory]::GetFileSystemEntries($ruta)) { [IO.Directory]::Delete($ruta) }
 }
 
+# Una carpeta que no se terminó de armar.
+function Descartar([string]$ruta) {
+    if (Tiene-Lista $ruta) { Borrar-LoInstalado $ruta } else { [IO.Directory]::Delete($ruta) }
+}
+
 function Mover-Ajenos([string]$desde, [string]$hasta) {
     foreach ($nombre in Ajenos $desde) {
         $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$hasta\$nombre"))
@@ -417,7 +422,7 @@ function Instalar-DeCero([byte[]]$paquete, [string]$destino) {
         $lista = $true
     }
     finally {
-        if (-not $lista) { [IO.Directory]::Delete($destino, $true) }
+        if (-not $lista) { Descartar $destino }
     }
 }
 
@@ -451,7 +456,7 @@ function Actualizar([byte[]]$paquete, [string]$destino) {
                 catch { throw "El cambio quedó a medias y pcmonitor no va a abrir. Para repararla, reiniciá la PC y volvé a correr este script. $($_.Exception.GetBaseException().Message)" }
             }
             # Si no se puede, la próxima corrida lo borra.
-            try { [IO.Directory]::Delete($nueva, $true) } catch { }
+            try { Descartar $nueva } catch { }
         }
     }
     Agregar-AlPath $destino
