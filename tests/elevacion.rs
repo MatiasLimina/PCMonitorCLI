@@ -172,3 +172,16 @@ fn en_la_terminal_del_usuario_el_error_no_espera_nada() {
         assert_eq!(status.code(), Some(1));
     });
 }
+
+/// Sin `--no-elevate`: si pidiera permisos, el test se quedaría esperando al usuario.
+#[test]
+fn con_version_muestra_el_numero_y_no_pide_permisos() {
+    for argumentos in [&["--version"][..], &["real", "--version"]] {
+        app_sin_auxiliar("version", argumentos, |mut app| {
+            let Output { status, stdout, .. } = app.stdin(Stdio::null()).output().unwrap();
+            let esperado = concat!("pcmonitor ", env!("CARGO_PKG_VERSION"), "\n");
+            assert_eq!(String::from_utf8(stdout).unwrap(), esperado);
+            assert_eq!(status.code(), Some(0));
+        });
+    }
+}

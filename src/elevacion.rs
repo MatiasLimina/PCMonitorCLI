@@ -18,6 +18,9 @@ const NO_ELEVATE: &str = "--no-elevate";
 /// pedir es lo que impide un ciclo de reaperturas.
 const ELEVADA: &str = "--elevada";
 
+/// Muestra la versión y termina.
+const VERSION: &str = "--version";
+
 /// Los que recibió la app, sin el nombre del ejecutable.
 #[derive(Debug, Clone)]
 pub struct Argumentos(Vec<OsString>);
@@ -29,6 +32,10 @@ impl Argumentos {
 
     pub fn hay_que_pedir_permiso(&self, admin: bool) -> bool {
         !admin && !self.tiene(NO_ELEVATE) && !self.es_la_copia_elevada()
+    }
+
+    pub fn pide_la_version(&self) -> bool {
+        self.tiene(VERSION)
     }
 
     pub fn es_la_copia_elevada(&self) -> bool {

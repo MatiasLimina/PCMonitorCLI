@@ -55,3 +55,23 @@ Get-Content target/debug/grabacion/informe.txt    # cuánto tardó cada pedido, 
 ```
 
 En `target/debug/grabacion`, que git ignora, quedan `cruda.jsonl` y `limpia.jsonl`, que es la misma sin las redes ni el uso de los discos. El repo es público: `cruda.jsonl` no se sube nunca, y `limpia.jsonl` se copia a `tests/grabaciones` recién después de leerla entera. Si cambió algún Componente, `tests/grabacion.rs` falla hasta que se agregue a los revisados.
+
+### Armar el paquete
+
+Hace falta [PowerShell](https://aka.ms/powershell) 7.4 o posterior.
+
+```powershell
+./empaquetado/empaquetar.ps1    # deja el zip y su huella SHA-256 en target/paquete
+./empaquetado/probar.ps1        # arma el paquete, lo descomprime y revisa que esté bien
+```
+
+GitHub Actions corre `probar.ps1` en cada PR. El número de versión sale de `Cargo.toml`, también para el auxiliar.
+
+El paquete lleva las licencias de todo lo que distribuye. No se arma si falta alguna o si una dependencia no figura en `empaquetado/dependencias.json` como se la revisó. Entonces hay que leer su licencia y anotarla:
+
+- **Rust**: el nombre y la licencia. El texto sale de la propia dependencia, así que actualizarla no pide nada salvo que cambie de licencia.
+- **C#**: también la versión exacta, el enlace a su código y lo que trae adentro de otros autores (`incluye`). Si el paquete de NuGet no trae el texto de la licencia, va en `empaquetado/licencias` y se lo nombra en `textos`. Los módulos de PawnIO que trae LHM se identifican comparándolos con los de [sus versiones publicadas](https://github.com/namazso/PawnIO.Modules/releases): el README de LHM 0.9.6 dice 0.1.6, pero son los de la 0.2.2.
+
+## Licencia
+
+[MIT](LICENSE).
