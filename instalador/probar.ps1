@@ -1,0 +1,246 @@
+#Requires -Version 7.4
+<#
+Corre el instalador real, de punta a punta, con un paquete de prueba que sirve esta misma
+máquina. Cambia el PATH, crea un usuario y escribe en Program Files, así que solo corre
+en GitHub Actions, donde la máquina se descarta.
+#>
+$ErrorActionPreference = 'Stop'
+if (-not $env:GITHUB_ACTIONS) { throw 'Este script modifica la máquina: solo corre en GitHub Actions.' }
+
+$script = "$PSScriptRoot/instalar.ps1"
+$powershell = "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\powershell.exe"
+$base = 'C:\prueba-instalador'
+$servidor = 'http://127.0.0.1:8123'
+$zip = 'pcmonitor-9.8.7-windows-x64.zip'
+$enProgramFiles = 'C:\Program Files\pcmonitor'
+$claveDelPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+$fallas = @()
+
+function Comprobar([bool]$cumple, [string]$que) {
+    if (-not $cumple) { throw "No se cumple: $que" }
+    Write-Host "  bien: $que"
+}
+
+# Sin expandir, como está guardado.
+function Path-DeLaPC {
+    (Get-Item $claveDelPath).GetValue('Path', $null, 'DoNotExpandEnvironmentNames')
+}
+
+$pathOriginal = Path-DeLaPC
+
+# Cada caso arranca sin nada instalado. Uno que falla no impide ver los demás.
+function Caso([string]$nombre, [scriptblock]$prueba) {
+    Write-Host "`n$nombre"
+    try { & $prueba }
+    catch {
+        Write-Host "  MAL: $_" -ForegroundColor Red
+        $script:fallas += $nombre
+    }
+    finally {
+        Remove-Item $enProgramFiles -Recurse -Force -ErrorAction Ignore
+        Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+    }
+}
+
+# Contesta las preguntas en orden y devuelve lo que se vio en pantalla.
+function Instalar([string[]]$respuestas = @(''), [string]$origen = 'buena', [string]$con = $powershell) {
+    $salida = ($respuestas -join "`n") + "`n" |
+        & $con -NoProfile -ExecutionPolicy Bypass -File $script -Origen "$servidor/$origen/release.json" 2>&1 | Out-String
+    Write-Host ($salida -replace '(?m)^', '    | ')
+    @{ codigo = $LASTEXITCODE; texto = $salida -replace '\s+', ' ' }
+}
+
+function Comprobar-Instalada($resultado, [string]$carpeta) {
+    Comprobar ($resultado.codigo -eq 0) 'termina bien'
+    $diferencias = Compare-Object (Contenido "$base\paquete") (Contenido $carpeta)
+    Comprobar (-not $diferencias) "$carpeta tiene lo mismo que el paquete $($diferencias.InputObject)"
+    Comprobar ((Path-DeLaPC) -ceq "$($pathOriginal.TrimEnd(';'));$carpeta") 'el PATH suma la carpeta y conserva lo demás'
+    Comprobar ((Get-Item $claveDelPath).GetValueKind('Path') -eq 'ExpandString') 'el PATH conserva su tipo'
+}
+
+function Comprobar-Detenida($resultado, [string]$mensaje) {
+    Comprobar ($resultado.codigo -ne 0) 'termina con error'
+    Comprobar ($resultado.texto.Contains($mensaje)) "dice '$mensaje'"
+    Comprobar (-not (Test-Path $enProgramFiles)) 'no queda nada en Program Files'
+    Comprobar ((Path-DeLaPC) -ceq $pathOriginal) 'el PATH queda igual'
+}
+
+function Contenido([string]$carpeta) {
+    Get-ChildItem $carpeta -Recurse -File | ForEach-Object {
+        "$([IO.Path]::GetRelativePath($carpeta, $_.FullName)) $((Get-FileHash $_).Hash)"
+    }
+}
+
+# Deja en el servidor una Release con ese zip.
+function Publicar([string]$origen, [string]$desde, [string]$huella) {
+    $null = New-Item -ItemType Directory "$base\servidor\$origen"
+    Copy-Item $desde "$base\servidor\$origen\$zip"
+    if (-not $huella) { $huella = (Get-FileHash $desde).Hash.ToLowerInvariant() }
+    Set-Content "$base\servidor\$origen\$zip.sha256" "$huella  $zip`n" -NoNewline
+    @{ assets = @("$zip.sha256", $zip, 'instalar.ps1' | ForEach-Object { @{ name = $_; browser_download_url = "$servidor/$origen/$_" } }) } |
+        ConvertTo-Json -Depth 5 | Set-Content "$base\servidor\$origen\release.json"
+}
+
+# Un zip con esos archivos, en ese orden.
+function Armar-Zip([string]$destino, [string[]]$entradas) {
+    $archivo = [IO.Compression.ZipFile]::Open($destino, 'Create')
+    try {
+        foreach ($entrada in $entradas) {
+            $escritor = [IO.StreamWriter]::new($archivo.CreateEntry($entrada).Open())
+            $escritor.Write('prueba')
+            $escritor.Dispose()
+        }
+    }
+    finally { $archivo.Dispose() }
+}
+
+# Corre un comando con la cuenta de un usuario común, en una sesión nueva.
+function Como-UsuarioComun([string]$comando) {
+    Set-Content "$base\comun\comando.ps1" $comando -Encoding utf8BOM
+    $proceso = Start-Process $powershell -Credential $usuarioComun -WorkingDirectory "$base\comun" -Wait -PassThru `
+        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$base\comun\comando.ps1" `
+        -RedirectStandardOutput "$base\salida.txt" -RedirectStandardError "$base\error.txt"
+    $texto = (Get-Content "$base\salida.txt", "$base\error.txt" -Raw) -join "`n"
+    Write-Host ($texto -replace '(?m)^', '    | ')
+    @{ codigo = $proceso.ExitCode; texto = $texto -replace '\s+', ' ' }
+}
+
+$null = New-Item -ItemType Directory "$base\paquete\auxiliar", "$base\paquete\licencias\rust\algo-1.0.0", "$base\servidor", "$base\comun"
+# Un programa cualquiera que responde y termina.
+Copy-Item "$([Environment]::SystemDirectory)\hostname.exe" "$base\paquete\pcmonitor.exe"
+Set-Content "$base\paquete\auxiliar\pcmonitor-auxiliar.exe" 'auxiliar de prueba'
+Set-Content "$base\paquete\licencias\rust\algo-1.0.0\LICENSE" 'licencia de prueba'
+Compress-Archive "$base\paquete\*" "$base\bueno.zip"
+
+$clave = "Pr-$([guid]::NewGuid())"
+$null = New-LocalUser comun -Password (ConvertTo-SecureString $clave -AsPlainText -Force)
+Add-LocalGroupMember -SID S-1-5-32-545 -Member comun -ErrorAction Ignore
+$usuarioComun = [pscredential]::new("$env:COMPUTERNAME\comun", (ConvertTo-SecureString $clave -AsPlainText -Force))
+icacls "$base\comun" /grant 'comun:(OI)(CI)M' | Out-Null
+
+$python = Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1', '--directory', "$base\servidor" -PassThru -WindowStyle Hidden
+try {
+    foreach ($intento in 1..50) {
+        if ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port -contains 8123) { break }
+        Start-Sleep -Milliseconds 200
+    }
+
+    Publicar 'buena' "$base\bueno.zip"
+
+    Caso 'Instala en la carpeta sugerida' {
+        Comprobar-Instalada (Instalar) $enProgramFiles
+
+        $comando = Como-UsuarioComun 'pcmonitor'
+        Comprobar ($comando.codigo -eq 0 -and $comando.texto.Contains($env:COMPUTERNAME)) 'pcmonitor funciona desde una terminal nueva'
+
+        $ataques = Como-UsuarioComun @"
+`$ErrorActionPreference = 'Stop'
+`$c = '$enProgramFiles'
+`$ataques = [ordered]@{
+    'agregar un archivo' = { Set-Content "`$c\version.dll" x }
+    'agregar uno al auxiliar' = { Set-Content "`$c\auxiliar\version.dll" x }
+    'cambiar el ejecutable' = { Set-Content "`$c\pcmonitor.exe" x }
+    'cambiar el auxiliar' = { Set-Content "`$c\auxiliar\pcmonitor-auxiliar.exe" x }
+    'borrar el ejecutable' = { Remove-Item "`$c\pcmonitor.exe" }
+    'renombrar la carpeta' = { Rename-Item `$c otra }
+    'cambiar los permisos' = { icacls `$c /grant 'comun:F' 2>&1 | Out-Null; if (`$LASTEXITCODE) { throw } }
+    'adueñarse' = { takeown /f "`$c\pcmonitor.exe" 2>&1 | Out-Null; if (`$LASTEXITCODE) { throw } }
+}
+foreach (`$ataque in `$ataques.Keys) {
+    try { & `$ataques[`$ataque]; "PUDO `$ataque" } catch { "no pudo `$ataque" }
+}
+"@
+        Comprobar ([regex]::Matches($ataques.texto, 'no pudo').Count -eq 8 -and $ataques.texto -cnotmatch 'PUDO') 'un usuario común no puede modificar nada'
+    }
+
+    Caso 'Anda también con PowerShell 7' {
+        Comprobar-Instalada (Instalar -con 'pwsh') $enProgramFiles
+    }
+
+    Caso 'Dice cómo instalar PawnIO solo si falta' {
+        $registro = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
+        Comprobar (-not (Test-Path $registro)) 'esta máquina no tiene PawnIO'
+        # El mismo texto que el banner.
+        $comando = [regex]::Match((Get-Content "$PSScriptRoot/../src/fuente.rs" -Raw), '`(winget install .+?)`').Groups[1].Value
+        Comprobar ($comando -and (Instalar).texto.Contains($comando)) "sin PawnIO muestra '$comando'"
+        Comprobar (-not (Test-Path $registro)) 'no lo instala'
+        Remove-Item $enProgramFiles -Recurse -Force
+        $null = New-Item $registro
+        try { Comprobar (-not (Instalar).texto.Contains('winget')) 'con PawnIO no dice nada' }
+        finally { Remove-Item $registro }
+    }
+
+    Caso 'Se detiene si la huella no coincide' {
+        Publicar 'alterada' "$base\bueno.zip" ('0' * 64)
+        Comprobar-Detenida (Instalar -origen 'alterada') 'no coincide'
+    }
+
+    Caso 'Se detiene si no hay ninguna Release' {
+        Comprobar-Detenida (Instalar -origen 'no-existe') 'No se pudo bajar'
+    }
+
+    Caso 'Se detiene si la carpeta ya tiene archivos' {
+        $null = New-Item -ItemType Directory $enProgramFiles
+        Set-Content "$enProgramFiles\mio.txt" 'mío'
+        $resultado = Instalar
+        Comprobar ((Get-ChildItem $enProgramFiles).Name -ceq 'mio.txt' -and (Get-Content "$enProgramFiles\mio.txt") -ceq 'mío') 'el archivo ajeno sigue igual'
+        Remove-Item $enProgramFiles -Recurse
+        Comprobar-Detenida $resultado 'ya existe y tiene archivos'
+    }
+
+    Caso 'Se detiene si la carpeta es un enlace' {
+        $null = New-Item -ItemType Directory "$base\destino"
+        $null = New-Item -ItemType Junction $enProgramFiles -Target "$base\destino"
+        $resultado = Instalar
+        Comprobar ((Get-Item $enProgramFiles).LinkType -eq 'Junction' -and -not (Get-ChildItem "$base\destino")) 'el enlace y su destino siguen igual'
+        [IO.Directory]::Delete($enProgramFiles)
+        Comprobar-Detenida $resultado 'es un enlace'
+    }
+
+    Caso 'Protege una carpeta vacía que ya existía' {
+        $null = New-Item -ItemType Directory $enProgramFiles
+        icacls $enProgramFiles /grant 'comun:(OI)(CI)F' | Out-Null
+        Comprobar-Instalada (Instalar) $enProgramFiles
+        Comprobar ((Get-Acl $enProgramFiles).Access.IdentityReference.Value -notmatch 'comun') 'el usuario común pierde sus permisos'
+    }
+
+    Caso 'No escribe fuera de su carpeta' {
+        Armar-Zip "$base\escapa.zip" 'pcmonitor.exe', '../escapado.txt'
+        Publicar 'escapa' "$base\escapa.zip"
+        Comprobar-Detenida (Instalar -origen 'escapa') 'fuera de su carpeta'
+        Comprobar (-not (Test-Path 'C:\Program Files\escapado.txt')) 'no escribe afuera'
+    }
+
+    Caso 'Si falla a mitad de camino, borra lo que creó' {
+        # El segundo no se puede escribir, porque ya está.
+        Armar-Zip "$base\repetido.zip" 'pcmonitor.exe', 'pcmonitor.exe'
+        Publicar 'repetido' "$base\repetido.zip"
+        Comprobar-Detenida (Instalar -origen 'repetido') 'No se instaló'
+    }
+
+    Caso 'No acepta carpetas que no sirven' {
+        foreach ($carpeta in '\\localhost\C$', 'Apps', 'C:\no-existe', 'C:\con;punto', 'C:\con%porcentaje') {
+            Comprobar-Detenida (Instalar $carpeta) 'Esa carpeta no sirve'
+        }
+    }
+
+    Caso 'Se detiene si ya está instalada en otra carpeta' {
+        $null = New-Item -ItemType Directory "$base\admin"
+        icacls "$base\admin" /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+        $resultado = Instalar "$base\admin"
+        Comprobar ($resultado.codigo -eq 0) 'la primera termina bien'
+        $con = Path-DeLaPC
+        $resultado = Instalar
+        Comprobar ((Path-DeLaPC) -ceq $con) 'el PATH no cambia'
+        Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+        Comprobar-Detenida $resultado 'ya está instalada'
+    }
+
+    if ($fallas) { throw "Fallaron: $($fallas -join '; ')" }
+    Write-Host "`nEl instalador está bien."
+}
+finally {
+    Stop-Process $python -ErrorAction Ignore
+}
+# El último comando pudo ser uno que tenía que fallar: GitHub Actions tomaría su código.
+exit 0

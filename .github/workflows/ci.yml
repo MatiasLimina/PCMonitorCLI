@@ -24,3 +24,13 @@ jobs:
       - name: El paquete de distribución está bien
         shell: pwsh
         run: ./empaquetado/probar.ps1
+  # Aparte, porque cambia la máquina: el PATH, un usuario y Program Files.
+  instalador:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: El instalador anda de punta a punta
+        shell: pwsh
+        run: ./instalador/probar.ps1
