@@ -13,3 +13,7 @@ Vocabulario por defecto: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 ### Domain docs
 
 Single-context: un `GLOSSARY.md` y `docs/adr/` en la raíz. See `docs/agents/domain.md`.
+
+## Diseño
+
+Antes de construir o cambiar UI, leé docs/design/DESIGN.md.

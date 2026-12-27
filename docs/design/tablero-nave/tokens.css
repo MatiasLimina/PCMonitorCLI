@@ -1,0 +1,60 @@
+/* Tablero de nave: valores exactos de opcion.html. Contrato para construirlo en ratatui.
+   El color indica Tipo de sensor, nunca peligro. */
+:root {
+  /* Superficies */
+  --grafito: #080c0e;
+  --chapa: #28261c;
+  --fila-activa: #142326;
+  --pista-calor: #2b1a0d;
+
+  /* Frío: estructura y los demás Tipos de sensor */
+  --cian-riel: #1d6b6e;
+  --cian-marco: #197679;
+  --cian-viga: #20878a;
+  --cian-foco: #269ea1;
+  --cian-vivo: #1bdcdf;
+
+  /* Calor: Temperatura, Carga y Consumo */
+  --ambar-trazo: #9c4d15;
+  --ambar-riel: #b35d1b;
+  --ambar-calor: #d9822b;
+
+  /* Solo la cifra protagonista, su cursor y la Limitación */
+  --fosforo-vivo: #f0b445;
+
+  /* Textos */
+  --tinta-fria: #8fe3e4;
+  --tinta-apoyo: #5ebdc0;
+  --ciego: #7b9c9e;
+  --tinta-mando: #e4d4b7;
+
+  /* Sombra de la línea de historial, decorativa */
+  --sombra-calor: #4a270f;
+  --sombra-frio: #143f42;
+
+  /* Grilla: toda medida es un múltiplo de la celda */
+  --celda-w: 8px;
+  --celda-h: 16px;
+
+  /* Tipografía: la elige la terminal; estas son las de la maqueta */
+  --fuente: "Cascadia Mono", Consolas, monospace;
+  --peso-normal: 400;
+  --peso-fuerte: 700;
+
+  /* Forma: sin radios ni sombras; la altura la da el color de fondo */
+  --radio: 0;
+  --carriles: 12;
+
+  /* Movimiento */
+  --lectura-cada: 1000ms;
+  --ventilador-cuadro: 100ms;
+  --ventilador-giro-a-1900-rpm: 2.4rad; /* por segundo, proporcional a las RPM */
+  --agrandar-cuadro: 110ms;
+  --agrandar-cuadros: 2;
+
+  /* Solo el marco de ventana de la maqueta: no se construye */
+  --escritorio: #040607;
+  --marco-wt: #191d20;
+  --marco-wt-borde: #2b3236;
+  --wt-tinta: #c8d2d6;
+}

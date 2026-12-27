@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PCMonitorCLI · Mamparo de fósforo</title>
+<style>
+/* Única lista de colores: el buffer los lee de acá (objeto COLOR). */
+:root{
+  --grafito:#080c0e;--chapa:#28261c;--fila-activa:#142326;
+  --cian-riel:#1d6b6e;--cian-marco:#197679;--cian-viga:#20878a;--cian-foco:#269ea1;--cian-vivo:#1bdcdf;
+  --tinta-fria:#8fe3e4;--tinta-apoyo:#5ebdc0;--ciego:#7b9c9e;--tinta-mando:#e4d4b7;
+  --pista-calor:#2b1a0d;--sombra-calor:#4a270f;--sombra-frio:#143f42;--ambar-trazo:#9c4d15;--ambar-riel:#b35d1b;--ambar-calor:#d9822b;--fosforo-vivo:#f0b445;
+  --escritorio:#040607;--marco-wt:#191d20;--marco-wt-borde:#2b3236;--wt-tinta:#c8d2d6;
+  --celda-w:8px;--celda-h:16px}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Cascadia Mono",Consolas,monospace;min-height:100vh;background:var(--escritorio);display:flex;align-items:flex-start;justify-content:center;padding:10px 0}
+/* Marco de Windows Terminal: lo único fuera de la grilla. */
+.ventana{border:1px solid var(--marco-wt-borde);background:var(--grafito);width:max-content}
+.barra{display:flex;align-items:stretch;height:34px;background:var(--marco-wt);color:var(--wt-tinta);font:12px "Cascadia Mono",Consolas,monospace;user-select:none}
+.pestana{background:var(--grafito);padding:0 14px;display:flex;align-items:center;gap:22px;min-width:220px;justify-content:space-between}
+.barra .mas{padding:0 14px;display:flex;align-items:center;gap:16px}
+.barra .aire{flex:1;display:flex;align-items:center;justify-content:flex-end;padding-right:12px;color:var(--tinta-mando)}
+.barra .ctl{width:44px;display:flex;align-items:center;justify-content:center}
+#term{padding:8px;outline:0 solid transparent;cursor:default;background:var(--grafito)}
+/* Foco de la ventana. El foco de adentro lo dibuja la grilla: título en video inverso con ►. */
+#term:focus-visible{outline:2px solid var(--cian-viga);outline-offset:-4px}
+#grilla{font-family:"Cascadia Mono",Consolas,monospace;font-variant-ligatures:none;font-kerning:none;line-height:var(--celda-h);color:var(--tinta-fria)}
+#grilla div{height:var(--celda-h);white-space:pre;overflow:hidden}
+#grilla b{font-weight:700}
+</style></head><body>
+<div class="ventana" id="ventana">
+ <div class="barra" aria-hidden="true"><div class="pestana"><span>Administrador: pcmonitor</span><span>×</span></div><div class="mas"><span>+</span><span>v</span></div><div class="aire" id="sinfoco"></div><div class="ctl">─</div><div class="ctl">□</div><div class="ctl">×</div></div>
+ <div id="term" tabindex="0" role="application" aria-label="PCMonitorCLI. Teclado: 1 a 5 traen, enfocan o agrandan un Componente; Tab pasa de panel; Alt y flechas lo mueven; más y menos cambian su ancho; barra abre todos los Sensores; signo de pregunta abre la ayuda."><div id="grilla"></div></div>
+</div>
+<script>
+'use strict';
+/* ───────── colores: cian es estructura y dato frío; ámbar, calor y potencia ───────── */
+const NOMBRES=['grafito','chapa','fila-activa','cian-riel','cian-marco','cian-viga','cian-foco','cian-vivo','tinta-fria','tinta-apoyo','ciego','tinta-mando','pista-calor','sombra-calor','sombra-frio','ambar-trazo','ambar-riel','ambar-calor','fosforo-vivo'];
+const COLOR=Object.fromEntries(NOMBRES.map(n=>[n.replace(/-(.)/g,(_,l)=>l.toUpperCase()),getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim()]));
+/* La familia depende solo del Tipo de sensor. Ningún color significa peligro. */
+const CALOR={vivo:COLOR.ambarCalor,medio:COLOR.ambarRiel,viejo:COLOR.ambarTrazo,riel:COLOR.ambarRiel,pista:COLOR.pistaCalor,sombra:COLOR.sombraCalor};
+const FRIO={vivo:COLOR.cianVivo,medio:COLOR.cianFoco,viejo:COLOR.cianMarco,riel:COLOR.cianViga,pista:COLOR.filaActiva,sombra:COLOR.sombraFrio};
+const familia=t=>['Temperatura','Carga','Consumo'].includes(t)?CALOR:FRIO;
+const TIPOS=['Temperatura','Consumo','Ventilador','Control de ventilador','Carga','Reloj','Voltaje','Corriente','Datos','Throughput','Tiempo','Timing','Nivel','Otro'];
+const UNI={Temperatura:[1,'°C'],Consumo:[1,'W'],Ventilador:[0,'RPM'],'Control de ventilador':[0,'%'],Carga:[1,'%'],Reloj:[0,'MHz'],Voltaje:[3,'V'],Corriente:[1,'A'],Datos:[1,'GB'],Throughput:[1,'MB/s'],Tiempo:[0,'h'],Timing:[0,''],Nivel:[0,'%'],Otro:[2,'']};
+const CORTO={'Control de ventilador':'Control',Temperatura:'Temp.',Otro:''};
+
+/* ───────── datos de ejemplo: 240 Sensores ───────── */
+let semilla=20261;const rnd=()=>(semilla=semilla*16807%2147483647)/2147483647;
+const COMP=[
+ {id:'gpu',clase:'GPU',nombre:'NVIDIA GeForce GTX 1650',corto:'GTX 1650'},
+ {id:'cpu',clase:'CPU',nombre:'AMD Ryzen 7 5700X',corto:'Ryzen 7 5700X'},
+ {id:'placa',clase:'Placa',nombre:'Placa madre B550',corto:'Placa B550',sub:'Super I/O'},
+ {id:'ram',clase:'RAM',nombre:'DDR4 32 GB',corto:'DDR4 32 GB'},
+ {id:'disco',clase:'Disco',nombre:'NVMe 1 TB',corto:'NVMe 1 TB'}];
+const SENS=[],PINES={gpu:[],cpu:[],placa:[],ram:[],disco:[]};
+const N=60, red=(v,t)=>+v.toFixed(UNI[t][0]);
+// o: d deriva inicial, f fijo, e etiqueta y entra al panel, g solo etiqueta
+function S(c,t,n,v,lo,hi,o={}){
+  const s={id:c+'/'+t+'/'+n,c,t,n,e:o.e||o.g,fijo:!!o.f,lo,hi,base:v,meta:v,h:[]};
+  if(v==null){s.h=Array(N).fill(null);s.min=s.max=null}
+  else if(o.f){s.h=Array(N).fill(v);s.min=s.max=v}
+  else{
+    if(lo==null){const a={Temperatura:.16,Voltaje:.012,Reloj:.18,Datos:.1,Timing:0}[t]??.45;lo=s.lo=red(v*(1-a*(.6+rnd()*.5)),t);hi=s.hi=red(v*(1+a*(.4+rnd()*.5)),t);if(hi<=lo)hi=s.hi=lo+10**-UNI[t][0];if(UNI[t][1]=='%')hi=s.hi=Math.min(100,hi)}
+    let x=v,m=v;const w=[];for(let i=0;i<N;i++){[x,m]=paso(x,m,s);w.push(x)}
+    const err=v-w[N-1];s.h=w.map((q,i)=>red(Math.min(hi,Math.max(lo,q+err*(i/(N-1))**2)),t));
+    const d=o.d??['↑','↓','='][rnd()*3|0],u=Math.max((hi-lo)*.02,10**-UNI[t][0]);
+    s.h[N-2]=red(d=='='?v:d=='↑'?v-u:v+u,t);s.h[N-1]=v;s.min=lo;s.max=hi}
+  SENS.push(s);if(o.e)PINES[c].push(s.id);return s}
+function paso(x,m,s){
+  if(rnd()<.12||Math.abs(m-x)<(s.hi-s.lo)*.02)m=rnd()<.5?s.base-(s.base-s.lo)*.6*rnd():s.base+(s.hi-s.base)*.6*rnd();
+  if(rnd()>.14)x+=(m-x)*.24+(rnd()-.5)*(s.hi-s.lo)*.03;
+  return[Math.min(s.hi,Math.max(s.lo,x)),m]}
+// GPU, 38
+S('gpu','Temperatura','Núcleo',62.4,38,68.5,{d:'↑',e:'Temperatura Núcleo'});
+S('gpu','Carga','Núcleo',74.2,4,96,{d:'↑',e:'Carga Núcleo'});
+S('gpu','Ventilador','Ventilador #1',1680,0,1940,{d:'↑',e:'Ventilador #1'});
+S('gpu','Control de ventilador','Ventilador #1',58,0,66,{d:'↑',g:'Control #1'});
+S('gpu','Consumo','Total',64.8,11.2,73.4,{d:'=',e:'Consumo Total'});
+S('gpu','Reloj','Núcleo',1845,300,1905,{d:'↑',g:'Reloj Núcleo'});
+S('gpu','Datos','VRAM usada',2.8,.6,3.1,{d:'=',e:'VRAM usada'});
+S('gpu','Temperatura','Punto caliente',null,0,0,{g:'Temp. Punto caliente'});
+S('gpu','Temperatura','Memoria',null);
+[['Controlador de memoria',41],['Motor de video',3],['Bus PCIe',12],['Memoria',70],['Límite de consumo',86],['D3D 3D',73.1],['D3D Copia',2.4],['D3D Copia #2',.4],['D3D Cómputo',6.2],['D3D Cómputo #2',.3],['D3D Codificación',.2],['D3D Decodificación',1.6],['D3D Superposición',.3],['D3D Seguridad',.2],['D3D Escena',.6],['D3D VR',.2],['D3D Procesado de video',.7],['D3D Trazado',.2]].forEach(a=>S('gpu','Carga',a[0],a[1]));
+S('gpu','Reloj','Memoria',2000,405,2001);S('gpu','Reloj','Video',1650);S('gpu','Voltaje','Núcleo',1.031);
+S('gpu','Datos','VRAM libre',1.2);S('gpu','Datos','VRAM total',4,0,0,{f:1});S('gpu','Datos','D3D dedicada',2.6);S('gpu','Datos','D3D compartida',.4);
+S('gpu','Throughput','PCIe recepción',312.4);S('gpu','Throughput','PCIe envío',88.6);
+S('gpu','Otro','Estado de rendimiento',2,0,0,{f:1});S('gpu','Nivel','Límite térmico',75,0,0,{f:1});
+// CPU, 96
+S('cpu','Temperatura','Tctl/Tdie',58.2,39.4,71,{d:'↓',e:'Temperatura Tctl/Tdie'});
+S('cpu','Carga','Total',34.6,6.2,88.4,{d:'↓',e:'Carga Total'});
+S('cpu','Consumo','Paquete',54.3,21,76.5,{d:'=',e:'Consumo Paquete'});
+S('cpu','Reloj','Núcleo #1',4425,3600,4650,{d:'↑',e:'Reloj Núcleo #1'});
+S('cpu','Voltaje','Núcleos (SVI2)',1.268,.95,1.41,{d:'↓',g:'Voltaje Núcleos'});
+S('cpu','Corriente','Núcleos (SVI2)',31.4,8.2,52.6,{d:'↓',g:'Corriente Núcleos'});
+['CCD1','SoC','Promedio de núcleos'].forEach((n,i)=>S('cpu','Temperatura',n,[56.8,44.1,53.7][i]));
+for(let i=1;i<=8;i++)S('cpu','Temperatura','Núcleo #'+i,50+i*.9);
+S('cpu','Consumo','Núcleos',38.7);S('cpu','Consumo','SoC',11.4);for(let i=1;i<=8;i++)S('cpu','Consumo','Núcleo #'+i,red(3+rnd()*4,'Consumo'));
+S('cpu','Carga','Núcleo más cargado',71.3);S('cpu','Carga','Promedio de núcleos',33.9);for(let i=1;i<=16;i++)S('cpu','Carga','Hilo #'+i,red(12+rnd()*50,'Carga'));
+['Límite PPT','Límite TDC','Límite EDC'].forEach((n,i)=>S('cpu','Carga',n,[71.4,52.3,48.8][i]));
+for(let i=2;i<=8;i++)S('cpu','Reloj','Núcleo #'+i,4250+i*20);
+S('cpu','Reloj','Bus',100,0,0,{f:1});for(let i=1;i<=8;i++)S('cpu','Reloj','Núcleo #'+i+' efectivo',900+i*140);
+S('cpu','Reloj','Infinity Fabric',1800,0,0,{f:1});S('cpu','Reloj','Controlador de memoria',1800,0,0,{f:1});S('cpu','Reloj','Promedio de núcleos',4361);S('cpu','Reloj','Promedio efectivo',1530);
+S('cpu','Voltaje','SoC (SVI2)',1.094);for(let i=1;i<=8;i++)S('cpu','Voltaje','Núcleo #'+i+' VID',1.24+i*.004);S('cpu','Voltaje','VDDP',.9,0,0,{f:1});S('cpu','Voltaje','VDDG',.95,0,0,{f:1});
+S('cpu','Corriente','SoC (SVI2)',10.2);for(let i=1;i<=8;i++)S('cpu','Corriente','Núcleo #'+i,red(2+rnd()*4,'Corriente'));
+for(let i=1;i<=8;i++)S('cpu','Otro','Multiplicador #'+i,44.25-i*.25);
+// Placa › Super I/O, 62
+S('placa','Ventilador','Ventilador CPU',1340,980,1620,{d:'↓',e:'Ventilador CPU'});
+S('placa','Control de ventilador','Ventilador CPU',52,38,63,{d:'↓',e:'Control CPU'});
+S('placa','Ventilador','Gabinete #1',910,890,940,{d:'=',e:'Gabinete #1'});
+S('placa','Control de ventilador','Gabinete #1',null,0,0,{e:'Control Gabinete #1'});
+S('placa','Temperatura','VRM',49.5,36.1,55.2,{d:'↑',e:'Temp. VRM'});
+S('placa','Temperatura','Sistema',36.2,31.4,37.8,{d:'=',e:'Temp. Sistema'});
+S('placa','Voltaje','+12V',12.096,11.952,12.192,{d:'↑',e:'Voltaje +12V'});
+[['Chipset',51.2],['Ranura PCIe x16',44.5],['Zócalo CPU',46.9],['Ranura M.2',39.4],['Entrada de aire',27.3],['Auxiliar #1',34],['Auxiliar #2',null]].forEach(a=>S('placa','Temperatura',...a));
+['Gabinete #2','Gabinete #3','Gabinete #4','Gabinete #5','CPU opcional','Bomba'].forEach((n,i)=>{const v=[870,905,null,null,null,2150][i];S('placa','Ventilador',n,v);S('placa','Control de ventilador',n,v&&[48,48,0,0,0,80][i])});
+[['+5V',5.04],['+3.3V',3.328],['+5V en reposo',5.016],['+3.3V en reposo',3.312],['Batería CMOS',3.12],['Vcore',1.264],['SoC',1.096],['DRAM',1.352],['DRAM VTT',.676],['Chipset 1.0V',1.008],['Chipset 2.5V',2.504],['CPU 1.8V',1.808],['CPU VDDP',.904]].forEach(a=>S('placa','Voltaje',...a));
+for(let i=1;i<=10;i++)S('placa','Voltaje','Entrada #'+i,red(.6+rnd()*1.2,'Voltaje'));
+for(let i=1;i<=6;i++){S('placa','Corriente','VRM fase #'+i,red(4+rnd()*3,'Corriente'))}
+for(let i=1;i<=6;i++)S('placa','Temperatura','VRM fase #'+i,46+i*.6);
+S('placa','Consumo','VRM',61.2);
+// RAM, 24
+S('ram','Carga','Memoria',54,42.5,61.2,{d:'↑',e:'Carga Memoria'});
+S('ram','Datos','Usada',17.3,13.6,19.6,{d:'↑',e:'Usada'});
+S('ram','Datos','Capacidad',32,0,0,{f:1,e:'Capacidad'});
+S('ram','Timing','CAS',16,0,0,{f:1,e:'Timing CAS'});
+S('ram','Datos','Disponible',14.7);S('ram','Datos','Virtual usada',22.8);S('ram','Datos','Virtual disponible',15.2);S('ram','Carga','Memoria virtual',60);
+[['RCD',18],['RP',18],['RAS',36],['RC',54],['RFC',560],['CR',1],['FAW',24],['RRDS',4],['RRDL',6],['WR',24]].forEach(a=>S('ram','Timing',a[0],a[1],0,0,{f:1}));
+S('ram','Temperatura','Módulo #1',41.3);S('ram','Temperatura','Módulo #2',42.8);S('ram','Voltaje','Módulo #1',1.35,0,0,{f:1});S('ram','Voltaje','Módulo #2',1.35,0,0,{f:1});S('ram','Reloj','Memoria',1800,0,0,{f:1});S('ram','Datos','Capacidad por módulo',16,0,0,{f:1});
+// Disco, 20
+S('disco','Temperatura','Compuesta',37,31,42,{d:'=',e:'Temperatura Compuesta'});
+S('disco','Throughput','Lectura',142.5,0,2310.4,{d:'↑',e:'Throughput de lectura'});
+S('disco','Nivel','Vida útil restante',98,0,0,{f:1,e:'Nivel Vida útil'});
+S('disco','Tiempo','Encendido',8760,0,0,{f:1,e:'Tiempo Encendido'});
+S('disco','Throughput','Escritura',36.2,0,980.6);S('disco','Temperatura','Sensor #1',37.4);S('disco','Temperatura','Sensor #2',44.1);
+S('disco','Carga','Espacio usado',63.4,63.3,63.4,{d:'='});S('disco','Carga','Actividad total',8.4);S('disco','Carga','Actividad de lectura',6.1);S('disco','Carga','Actividad de escritura',2.3);
+[['Nivel','Reserva disponible',100],['Datos','Leídos',18432.6],['Datos','Escritos',12904.1],['Datos','Capacidad',931.5],['Datos','Espacio libre',340.9],['Otro','Ciclos de encendido',1204],['Otro','Apagados bruscos',37],['Otro','Errores de medio',0],['Tiempo','Controlador ocupado',212]].forEach(a=>S('disco',a[0],a[1],a[2],0,0,{f:1}));
+SENS.sort((a,b)=>COMP.findIndex(c=>c.id==a.c)-COMP.findIndex(c=>c.id==b.c)||TIPOS.indexOf(a.t)-TIPOS.indexOf(b.t));
+const PORID=Object.fromEntries(SENS.map(s=>[s.id,s]));
+/* Sensores que en una PC real se mueven juntos: así ocupado + libre siempre da la capacidad. */
+function ligar(id,fuente,f){const s=PORID[id],o=PORID[fuente],q=v=>v==null?null:red(f(v),s.t),a=q(o.min),b=q(o.max);s.de=o;s.f=q;s.h=o.h.map(q);s.min=Math.min(a,b);s.max=Math.max(a,b)}
+ligar('ram/Datos/Usada','ram/Carga/Memoria',v=>v*.32);ligar('ram/Datos/Disponible','ram/Datos/Usada',v=>32-v);
+ligar('gpu/Datos/VRAM libre','gpu/Datos/VRAM usada',v=>4-v);
+ligar('gpu/Control de ventilador/Ventilador #1','gpu/Ventilador/Ventilador #1',v=>v/29.2);
+ligar('placa/Control de ventilador/Ventilador CPU','placa/Ventilador/Ventilador CPU',v=>v/25.8);
+/* Lo que se ve al agrandar, por Componente. El ventilador del CPU lo mide el Super I/O de la placa. */
+const VCPU='placa/Ventilador/Ventilador CPU',CCPU='placa/Control de ventilador/Ventilador CPU';
+const BASE={
+ gpu:{cifra:'gpu/Temperatura/Núcleo',uso:'gpu/Carga/Núcleo',vent:'gpu/Ventilador/Ventilador #1',control:'gpu/Control de ventilador/Ventilador #1'},
+ cpu:{cifra:'cpu/Temperatura/Tctl/Tdie',uso:'cpu/Carga/Total',vent:VCPU,control:CCPU},
+ placa:{cifra:VCPU,gabinetes:[1,2,3,4,5].map(i=>'placa/Ventilador/Gabinete #'+i)},
+ ram:{cifra:'ram/Carga/Memoria',usada:'ram/Datos/Usada',libre:'ram/Datos/Disponible'},
+ disco:{cifra:'disco/Temperatura/Compuesta',uso:'disco/Carga/Actividad total',graficos:['disco/Throughput/Lectura','disco/Throughput/Escritura']}};
+PINES.cpu.splice(2,0,VCPU);
+if(SENS.length!==240)console.error('Se esperaban 240 Sensores y hay '+SENS.length);
+
+/* ───────── estado ───────── */
+const LIMIT='Falta el driver PawnIO (temperatura del CPU, ventiladores). Instalalo con `winget install namazso.PawnIO` o desde pawnio.eu y volvé a abrir la app.';
+let W=150,Hh=40;
+/* El tablero son carriles de 12 columnas. Un panel ocupa 4, 6, 8 o 12 y los que no entran pasan a la fila de abajo. */
+const ANCHOS=[4,6,8,12],DECIR={4:'un tercio',6:'la mitad',8:'dos tercios',12:'todo el ancho'};
+const E={vista:'tablero',menu:null,ayuda:false,lim:false,glifos:0,giro:true,vent:0,lider:'cpu',
+  paneles:[{c:'gpu',ancho:4},{c:'cpu',ancho:6}],foco:'cpu',pila:[],
+  grande:'cpu',sel:{},lista:null,volver:'tablero',
+  q:'',tipo:null,comp:null,escribe:true,cur:0,aviso:null,anim:null,rotor:null,inst:new Date(),desde:new Date(Date.now()-1800e3),tick:N};
+const quieto=matchMedia('(prefers-reduced-motion: reduce)');
+const gira=()=>E.giro&&!quieto.matches;
+
+/* Cada Sensor sabe si la Fuente de sensores necesita PawnIO para leerlo.
+   Con la Limitación, esos no están en la Instantánea; todo conteo sale de contar los que quedan. */
+for(const s of SENS)s.pawnio=!(s.c=='gpu'||s.c=='disco'||(s.c=='cpu'&&s.t=='Carga'&&!s.n.startsWith('Límite'))||(s.c=='ram'&&(s.t=='Carga'||['Usada','Disponible','Virtual usada','Virtual disponible'].includes(s.n))));
+const esta=s=>!(E.lim&&s.pawnio);
+const vivo=s=>!!s&&esta(s)&&s.h[N-1]!=null;
+const num=(v,t)=>v==null?'—':v.toFixed(UNI[t][0]);
+const lec=s=>vivo(s)?num(s.h[N-1],s.t):'—';
+const uni=s=>UNI[s.t][1];
+const delta=s=>!vivo(s)||s.h[N-2]==null?0:s.h[N-1]-s.h[N-2];
+const deriva=s=>{if(!vivo(s))return' ';const d=delta(s);return d>0?'↑':d<0?'↓':'='};
+const cambio=s=>delta(s)?deriva(s)+' '+num(Math.abs(delta(s)),s.t):'= igual';
+const motivo=s=>esta(s)?'sin Lectura':'falta PawnIO';
+const etiq=s=>s.e||((CORTO[s.t]??s.t)+' '+s.n).trim();
+const BREVE={'Temperatura Núcleo':'Temperatura','Temperatura Tctl/Tdie':'Tctl/Tdie','Temperatura Compuesta':'Temperatura','Carga Núcleo':'Carga','Consumo Total':'Consumo','Carga Total':'Carga','Consumo Paquete':'Consumo','Reloj Núcleo #1':'Reloj #1','Control Gabinete #1':'Control Gab. #1','Throughput de lectura':'De lectura','Nivel Vida útil':'Vida útil','Tiempo Encendido':'Encendido'};
+// Un Sensor de otro Componente (el ventilador del CPU) dice quién lo mide.
+const etiqEn=(s,c)=>s.c==c?etiq(s):(s.t=='Ventilador'?'Ventilador':'Control')+' (Super I/O)';
+const comp=id=>COMP.find(c=>c.id==id);
+const nro=id=>COMP.findIndex(c=>c.id==id)+1;
+const deComp=id=>SENS.filter(s=>s.c==id&&esta(s));
+
+/* Qué va en la cifra de un panel: su primer Sensor. Si no tiene Lectura, la Carga; y se dice cuál falta. */
+function lider(c){const l=PINES[c].map(i=>PORID[i]),p=l[0];if(!p||vivo(p))return{s:p||null};const r=l.find(s=>s.t=='Carga'&&vivo(s))||l.find(vivo);return r?{s:r,falta:p}:{s:null,falta:p}}
+/* Lo mismo en grande, salvo que el usuario haya puesto otro Sensor. */
+function cifraDe(c){const id=E.sel[c],p=PORID[BASE[c].cifra];if(id)return{s:PORID[id],elegida:true};if(vivo(p))return{s:p};const r=PORID[BASE[c].uso];return vivo(r)?{s:r,falta:p}:{s:p}}
+const queFalta=s=>s.t=='Temperatura'?'la temperatura':s.t=='Ventilador'?'el ventilador':s.n;
+
+/* ───────── buffer de celdas ───────── */
+let B;
+function nuevo(){B={ch:Array(W*Hh).fill(' '),fg:Array(W*Hh).fill(COLOR.tintaFria),bg:Array(W*Hh).fill(COLOR.grafito),bd:Array(W*Hh).fill(0)}}
+function pon(x,y,t,fg,bg,bd=0){if(y<0||y>=Hh)return;for(const c of String(t)){if(x>=0&&x<W){const i=y*W+x;B.ch[i]=c;if(fg)B.fg[i]=fg;if(bg)B.bg[i]=bg;B.bd[i]=bd}x++}return x}
+function caja(x,y,w,h,bg=COLOR.grafito){for(let j=y;j<y+h;j++)pon(x,j,' '.repeat(Math.max(0,w)),COLOR.tintaFria,bg)}
+const cab=(t,n)=>n<=0?'':(t=String(t),t.length<=n?t:t.slice(0,n-1)+'…');
+const izq=(t,n)=>cab(t,n).padEnd(Math.max(0,n)), der=(t,n)=>cab(t,n).padStart(Math.max(0,n));
+function partir(t,n){const o=[];let l='';for(const p of t.split(' ')){if((l+' '+p).trim().length>n){o.push(l);l=p}else l=(l+' '+p).trim()}o.push(l);return o}
+/* Niveles de la tecla g. 1: sin marcos gruesos ni cuartos de bloque. 2: dibujo solo con ASCII. */
+const NIVELES=['Caracteres completos','Windows 10: marcos en bloques','ASCII: + - | #'];
+const mapa=(de,a)=>Object.fromEntries([...de].map((c,i)=>[c,[...a][i]]));
+const GLIFOS=[{},mapa('▗▖▝▘━┃┏┓┗┛┣┫┳┻╋▸▾','▄▄▀▀▄▌▄▄████▄██►▼'),
+  mapa('━┃┏┓┗┛┣┫┳┻╋═║╔╗╚╝─│├┤└▌█▀▄▓▒░·■↑↓←→►◄▸▾—−…','-|+++++++++=#####-|||+|###=--.*^v<>><>v--~')];
+const ascii=()=>E.glifos==2;
+const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+let previas=[];
+function volcar(){
+  const g=document.getElementById('grilla');
+  if(g.children.length!=Hh){g.innerHTML='';previas=[];for(let i=0;i<Hh;i++)g.appendChild(document.createElement('div'))}
+  let celdas=0;
+  for(let y=0;y<Hh;y++){let o='',run='',f,b,d,n=0;
+    const cierra=()=>{if(run){const t=esc(run);o+=`<span style="color:${f};background:${b}">${d?'<b>'+t+'</b>':t}</span>`;run=''}};
+    for(let x=0;x<W;x++){const i=y*W+x;let c=GLIFOS[E.glifos][B.ch[i]]||B.ch[i],fondo=B.bg[i];if(c=='#'&&fondo===B.fg[i])fondo=COLOR.grafito;
+      if([...c].length!==1)console.error('Celda inválida en',x,y);n+=[...c].length;
+      if(B.fg[i]!==f||fondo!==b||B.bd[i]!==d){cierra();f=B.fg[i];b=fondo;d=B.bd[i]}run+=c}
+    cierra();celdas+=n;if(n!==W)console.error(`Fila ${y}: ${n} celdas, van ${W}`);
+    if(previas[y]!==o){g.children[y].innerHTML=o;previas[y]=o}}
+  if(celdas!==W*Hh)console.error('La grilla no cierra: '+celdas);
+  document.documentElement.dataset.grilla=W+'x'+Hh}
+/* Media celda: a es el color de arriba y b el de abajo; vacío deja ver el fondo.
+   En ASCII no hay medias celdas: manda el tramo de arriba y el tono pasa a ser otro carácter. */
+const FUERTE=new Set([COLOR.fosforoVivo,COLOR.ambarCalor,COLOR.cianVivo,COLOR.cianFoco]);
+function medio(x,y,a,b){if(!a&&!b)return;
+  if(ascii()){const c=a||b;pon(x,y,FUERTE.has(c)?'#':c==COLOR.chapa?' ':'+',c==COLOR.chapa?COLOR.cianMarco:c,COLOR.grafito);return}
+  if(a&&b)pon(x,y,a==b?'█':'▀',a,b);else pon(x,y,a?'▀':'▄',a||b,COLOR.grafito)}
+
+/* ───────── cifras de bloques: placa con esquinas cortadas ───────── */
+const SEG={0:'abcdef',2:'abged',3:'abgcd',4:'fgbc',5:'afgcd',6:'afgedc',7:'abc',8:'abcdefg',9:'abcdfg','—':'g'};
+const TAM={S:{w:4,h:6,t:1,s:1},M:{w:6,h:10,t:2,s:1},L:{w:10,h:16,t:3,s:2},X:{w:14,h:22,t:4,s:2}};
+function anchoCifras(t,k){const z=TAM[k];return[...t].reduce((a,c)=>a+(c=='.'?z.t:z.w)+z.s,-z.s)}
+/* Ancho reservado con Mín y Máx: la cifra no cambia de talla porque la Lectura pase de 99.9 a 100.0. */
+const anchoReservado=(s,k)=>Math.max(...[s.min,s.max,s.h[N-1]].map(v=>anchoCifras(num(v,s.t),k)));
+/* Sin medios bloques: segmentos de celdas enteras, y en la talla chica _ y |. */
+function cifrasAscii(x,y,t,k,fg){const z=TAM[k],R=z.h/2;
+  for(const c of t){const w=c=='.'?z.t:z.w,q=c=='1'?'bc':SEG[c]||'',on=s=>q.includes(s);
+    if(k=='S'){if(c=='.')pon(x,y+2,'.',fg,null,1);else{pon(x+1,y,on('a')?'_':' ',fg,null,1);for(const[j,i,s,g]of[[1,0,'f','|'],[1,1,'g','_'],[1,2,'b','|'],[2,0,'e','|'],[2,1,'d','_'],[2,2,'c','|']])if(on(s))pon(x+i,y+j,g,fg,null,1)}}
+    else{const h=z.t>3?2:1,m=(R-h)>>1,b=(i,j,a,l)=>{for(let n=0;n<l;n++)pon(x+i,y+j+n,'#'.repeat(a),fg,null,1)};
+      if(c=='.')b(0,R-h,w,h);else for(const s of q){if(s=='a')b(0,0,w,h);if(s=='d')b(0,R-h,w,h);if(s=='g')b(0,m,w,h);if(s=='f')b(0,0,z.t,m+h);if(s=='b')b(w-z.t,0,z.t,m+h);if(s=='e')b(0,m,z.t,R-m);if(s=='c')b(w-z.t,m,z.t,R-m)}}
+    x+=w+z.s}
+  return x-z.s}
+function cifras(x,y,t,k,fg){if(ascii())return cifrasAscii(x,y,t,k,fg);const z=TAM[k];
+  for(const c of t){const w=c=='.'?z.t:z.w,p=Array.from({length:z.h},()=>Array(w).fill(0));
+    const r=(x0,y0,a,b)=>{for(let j=y0;j<y0+b;j++)for(let i=x0;i<x0+a;i++)if(p[j]&&i>=0&&i<w)p[j][i]=1};
+    const m=(z.h-z.t)>>1;
+    if(c=='.')r(0,z.h-z.t,w,z.t);
+    else if(c=='1'){const q=(w-z.t)>>1;r(q,0,z.t,z.h);r(q-z.t,z.t>1?1:0,z.t,z.t);r(0+(w>4?1:0),z.h-z.t,w-(w>4?2:0),z.t)}
+    else{for(const s of SEG[c]||''){if(s=='a')r(0,0,w,z.t);if(s=='d')r(0,z.h-z.t,w,z.t);if(s=='g')r(0,m,w,z.t);if(s=='f')r(0,0,z.t,m+z.t);if(s=='b')r(w-z.t,0,z.t,m+z.t);if(s=='e')r(0,m,z.t,z.h-m);if(s=='c')r(w-z.t,m,z.t,z.h-m)}
+      const n=z.t-1;for(let j=0;j<n;j++)for(let i=0;i<n-j;i++){if(c!='—'){if(c!='4'){p[j][i]=0;p[j][w-1-i]=0}if(c!='7'&&c!='4'){p[z.h-1-j][i]=0;p[z.h-1-j][w-1-i]=0}}}}
+    for(let j=0;j<z.h;j+=2)for(let i=0;i<w;i++){const a=p[j][i],b=p[j+1]?.[i];if(a&&b)pon(x+i,y+j/2,'█',fg,fg);else if(a)pon(x+i,y+j/2,'▀',fg,COLOR.grafito);else if(b)pon(x+i,y+j/2,'▄',fg,COLOR.grafito)}
+    x+=w+z.s}
+  return x-z.s}
+
+/* ───────── firma: regla de guardia con estela ─────────
+   Mín ├···░░▒▓█···┤ Máx. El bloque lleno es la Lectura; la estela, las anteriores, en el color de su Tipo. */
+const pos=(s,v,n)=>s.max===s.min?n>>1:Math.max(0,Math.min(n-1,Math.round((v-s.min)/(s.max-s.min)*(n-1))));
+function regla(x,y,w,s,o={}){
+  const F=familia(s.t),bg=o.bg;if(w<6)return;const n=w-2;
+  if(!vivo(s)){pon(x,y,cab(motivo(s),w),bg==COLOR.chapa?COLOR.tintaApoyo:COLOR.ciego,bg);return}
+  pon(x,y,'├',F.riel,bg);pon(x+w-1,y,'┤',F.riel,bg);
+  if(s.fijo){pon(x+1,y,'─'.repeat(n),F.riel,bg);return}
+  pon(x+1,y,'·'.repeat(n),F.riel,F.pista);
+  for(let a=7;a>=1;a--){const v=s.h[N-1-a];if(v==null)continue;pon(x+1+pos(s,v,n),y,a>4?'░':a>2?'▒':'▓',F.medio,F.pista)}
+  const c=o.fg||F.vivo;pon(x+1+pos(s,s.h[N-1],n),y,'█',c,c)}
+/* Nombre, Lectura, unidad, deriva y regla. Sin Lectura, la regla deja su lugar al motivo. */
+function filaSensor(x,y,w,s,o={}){
+  const F=familia(s.t),u=uni(s),v=lec(s),hay=vivo(s),val=o.fuerte?COLOR.fosforoVivo:hay?F.vivo:COLOR.ciego,rotulo=o.nom||etiq(s),nom=o.ancho||Math.max(19,rotulo.length+1);
+  if(w-nom-15<8){const larga='— '+motivo(s);if(!hay&&rotulo.length+larga.length+2<=w){pon(x,y,rotulo,COLOR.tintaApoyo);pon(x+w-larga.length,y,larga,COLOR.ciego);return}const d=v+(hay&&u?' '+u:''),n=w-d.length-3;let q=rotulo;if(q.length>n)q=BREVE[q]||q;pon(x,y,izq(q,n),COLOR.tintaApoyo);const e=pon(x+n+1,y,v,val,null,1);if(hay&&u)pon(e+1,y,u,COLOR.ciego);pon(x+w-1,y,deriva(s),COLOR.tintaApoyo,null,1);return}
+  pon(x,y,izq(rotulo,nom),COLOR.tintaApoyo);pon(x+nom,y,der(v,7),val,null,1);
+  if(!hay){pon(x+nom+8,y,cab(motivo(s),w-nom-8),COLOR.ciego);return}
+  pon(x+nom+8,y,izq(u,4),COLOR.ciego);pon(x+nom+13,y,deriva(s),COLOR.tintaApoyo,null,1);
+  if(w-nom>=48){const m=x+nom+15;pon(m,y,der(num(s.min,s.t),8),COLOR.ciego);regla(m+9,y,w-nom-15-18,s,{fg:o.fuerte&&COLOR.fosforoVivo});pon(x+w-8,y,izq(num(s.max,s.t),8),COLOR.ciego)}
+  else regla(x+nom+15,y,w-nom-15,s,{fg:o.fuerte&&COLOR.fosforoVivo})}
+function reglaLarga(x,y,w,s,fg){if(!vivo(s))return;const pal=w>=40,a=(pal?'Mín ':'')+num(s.min,s.t),b=(pal?'Máx ':'')+num(s.max,s.t);
+  if(w<22){regla(x,y,w,s,{fg});return}
+  pon(x,y,a,COLOR.ciego);regla(x+a.length+1,y,w-a.length-b.length-2,s,{fg});pon(x+w-b.length,y,b,COLOR.ciego)}
+
+/* ───────── ventilador: aspas en medias celdas ─────────
+   D es el diámetro en medias celdas (D columnas por D/2 filas). El ángulo avanza en girar(). */
+let ANG=.35;
+function rotor(x,y,D,s){
+  if(!vivo(s))return;const R=D/2-.5,grande=D>=16,aspas=grande?5:4;
+  if(s.h[N-1]>0)E.rotor=s;
+  const px=(i,j)=>{const dx=i-R,dy=j-R,r=Math.hypot(dx,dy);
+    if(r>R+.4)return grande&&(i<2||i>D-3)&&(j<2||j>D-3)?COLOR.cianMarco:grande?COLOR.chapa:null;
+    if(r>R-.7)return grande?COLOR.cianViga:COLOR.cianRiel;
+    if(grande&&r>R-1.6)return null;
+    if(r<(grande?1.8:.9))return COLOR.cianVivo;if(grande&&r<3)return COLOR.cianRiel;
+    const a=(((Math.atan2(dy,dx)-ANG-r*.13)/(2*Math.PI)*aspas)%1+1)%1;
+    return a<(grande?.3:.45)?COLOR.cianFoco:grande&&a<.52?COLOR.cianMarco:null};
+  for(let j=0;j<D/2;j++)for(let i=0;i<D;i++)medio(x+i,y+j,px(i,2*j),px(i,2*j+1))}
+
+/* ───────── tablero: carriles con vigas compartidas ───────── */
+let FILAS=[];
+/* Reparte los paneles en filas y les da su rectángulo. Los bordes se comparten, así que las vigas cierran solas. */
+function ubicar(z){FILAS=[];let f=null;for(const p of E.paneles){if(!f||f.suma+p.ancho>12){f={ps:[],suma:0};FILAS.push(f)}p.col=f.suma;f.ps.push(p);f.suma+=p.ancho}
+  const n=FILAS.length,cx=c=>z.x+Math.round(c*(z.w-1)/12),cy=i=>z.y+(n==1?i*Math.round((z.h-1)*.6):Math.round(i*(z.h-1)/n));
+  FILAS.forEach((f,i)=>{f.y=cy(i);f.h=cy(i+1)-cy(i)+1;for(const p of f.ps){const a=cx(p.col),b=cx(p.col+p.ancho);p.rect={x:a,y:f.y,w:b-a+1,h:f.h}}});
+  // tramos libres: el resto de cada fila y lo que queda abajo
+  const l=FILAS.filter(f=>f.suma<12).map(f=>({x:cx(f.suma),y:f.y,w:z.x+z.w-cx(f.suma),h:f.h})),u=n?cy(n):z.y;
+  if(u<z.y+z.h-3)l.push({x:z.x,y:u,w:z.w,h:z.y+z.h-u});
+  return l.sort((a,b)=>b.w*b.h-a.w*a.h)}
+const panelDe=c=>E.paneles.find(p=>p.c==c);
+const enfocado=()=>panelDe(E.foco)||E.paneles[0]||null;
+const fuera=()=>COMP.filter(c=>!panelDe(c.id));
+function vecino(dir){const h=enfocado();if(!h)return null;const r=h.rect,cx=r.x+r.w/2,cy=r.y+r.h/2;let m=null,md=1e9;
+  for(const o of E.paneles){if(o===h)continue;const q=o.rect,sv=Math.min(r.y+r.h,q.y+q.h)-Math.max(r.y,q.y)>1,sh=Math.min(r.x+r.w,q.x+q.w)-Math.max(r.x,q.x)>1;
+    const ok={h:q.x+q.w-1<=r.x&&sv,l:q.x>=r.x+r.w-1&&sv,k:q.y+q.h-1<=r.y&&sh,j:q.y>=r.y+r.h-1&&sh}[dir];if(!ok)continue;
+    const d='hl'.includes(dir)?Math.abs(q.x+q.w/2-cx)+Math.abs(q.y+q.h/2-cy)*.5:Math.abs(q.y+q.h/2-cy)*2+Math.abs(q.x+q.w/2-cx)*.5;if(d<md){md=d;m=o}}
+  // sin vecino en esa dirección, sigue el orden de lectura
+  const i=E.paneles.indexOf(h);return m||E.paneles[i+('jl'.includes(dir)?1:-1)]||null}
+
+const VIGA=[' ','╹','╺','┗','╻','┃','┏','┣','╸','┛','━','┻','┓','┫','┳','╋'];
+function vigas(rs){const m=new Map(),ad=(x,y,b)=>m.set(y*W+x,(m.get(y*W+x)||0)|b);
+  for(const r of rs){const X=r.x+r.w-1,Y=r.y+r.h-1;for(let x=r.x;x<X;x++){ad(x,r.y,2);ad(x+1,r.y,8);ad(x,Y,2);ad(x+1,Y,8)}for(let y=r.y;y<Y;y++){ad(r.x,y,4);ad(r.x,y+1,1);ad(X,y,4);ad(X,y+1,1)}}
+  for(const[i,b]of m)pon(i%W,i/W|0,VIGA[b],COLOR.cianViga,COLOR.chapa)}
+function bordeFoco(r){for(let x=r.x;x<r.x+r.w;x++)for(const y of[r.y,r.y+r.h-1])B.fg[y*W+x]=COLOR.tintaApoyo;for(let y=r.y;y<r.y+r.h;y++)for(const x of[r.x,r.x+r.w-1])B.fg[y*W+x]=COLOR.tintaApoyo}
+function doble(r,fg,bg){const X=r.x+r.w-1,Y=r.y+r.h-1;pon(r.x,r.y,'╔'+'═'.repeat(r.w-2)+'╗',fg,bg);pon(r.x,Y,'╚'+'═'.repeat(r.w-2)+'╝',fg,bg);for(let y=r.y+1;y<Y;y++){pon(r.x,y,'║',fg,bg);pon(X,y,'║',fg,bg)}}
+/* El título va grabado en la viga. El enfocado lleva ► y video inverso. */
+function titulo(r,t,foc,extra){const max=r.w-6;t=cab(t,max);
+  if(foc)pon(r.x+2,r.y,`►${t} `,COLOR.grafito,COLOR.tintaApoyo,1);else pon(r.x+2,r.y,` ${t} `,COLOR.tintaFria,COLOR.chapa,1);
+  if(extra&&t.length+extra.length+9<r.w)pon(r.x+r.w-extra.length-4,r.y,` ${extra} `,COLOR.tintaApoyo,COLOR.chapa)}
+function nombreDe(c,w){const o=comp(c);return nro(c)+' '+(o.nombre.length+14<w?o.nombre:o.corto)}
+
+/* Bloque principal de un panel: rótulo, cifra, unidad y cambio. Enfocado se enciende; en reposo queda en
+   el tono apagado de su Tipo, en el mismo lugar. Si sobra lugar, el enfocado muestra girando su ventilador. */
+function bloque(x,y,w,q,k,c,foc){const s=q.s,z=TAM[k],l=y+z.h/2,F=familia(s.t);
+  pon(x,y,cab(etiqEn(s,c)+(q.falta?`, falta ${queFalta(q.falta)}`:''),w),foc?COLOR.tintaFria:COLOR.tintaApoyo);
+  const e=cifras(x,y+1,lec(s),k,foc?COLOR.fosforoVivo:F.viejo)+(z.t>2?2:1),t=cambio(s),cabe=x+w-e>=t.length;
+  pon(e,l-1,uni(s),COLOR.tintaApoyo);pon(e,l,cabe?t:deriva(s),COLOR.tintaApoyo,null,1);
+  const v=PORID[BASE[c].vent||(c=='placa'?VCPU:'')],D=k=='S'?0:z.h+2,libre=x+w-e-Math.max(uni(s).length,cabe?t.length:1);
+  if(foc&&v&&D&&libre>=D+2&&(q.falta?40:etiqEn(s,c).length)<w-D)rotor(x+w-D,y,D,v)}
+/* Filas de un panel. Si no entran todas, la última dice cuántas faltan y con qué tecla se ven. */
+function filasDe(x,y,w,cabe,lista,c,foc,fuerte){const corta=lista.length>cabe,m=lista.slice(0,corta?Math.max(0,cabe-1):cabe),ancho=Math.max(0,...lista.map(s=>etiqEn(s,c).length))+1;
+  m.forEach((s,i)=>filaSensor(x,y+i,w,s,{nom:etiqEn(s,c),ancho,fuerte:fuerte&&s==fuerte}));
+  if(corta&&cabe>0)pon(x,y+m.length,cab(`${lista.length-m.length} más: ${foc?'Enter':'tecla '+nro(c)}`,w),COLOR.ciego)}
+function sinSensores(c,x,y,w,ih){const t=!PINES[c].length?'Panel sin Sensores. Abrí el explorador con / y sumalos con p.':c=='placa'&&E.lim?'El Super I/O no está en la Instantánea: sus Sensores vuelven cuando PawnIO responde.':'';
+  if(!t)return false;partir(t,Math.min(w,60)).forEach((l,i)=>i<ih&&pon(x,y+(ih>4?1:0)+i,l,COLOR.tintaFria));return true}
+/* El diseño de un panel depende de su tamaño, nunca del foco: al enfocar solo cambia la luz. */
+function panel(p){
+  const r=p.rect,c=p.c,foc=p==enfocado(),iw=r.w-2,ih=r.h-2,y0=r.y+1,pad=iw>=44?2:1,x=r.x+1+pad,w=iw-2*pad;
+  if(sinSensores(c,x,y0,w,ih))return;
+  const lista=PINES[c].map(i=>PORID[i]),q=lider(c),resto=lista.filter(s=>s!=q.s);
+  if(!q.s){filasDe(x,y0,w,ih,lista,c,foc);return}
+  if(w>=84&&ih<14&&ih>=4){apaisado(x,y0,w,ih,q,resto,c,foc);return}
+  const aire=ih>=14?1:0,alto=k=>aire+1+TAM[k].h/2+(k=='S'?0:aire)+1;
+  const k=['M','S'].find(k=>anchoReservado(q.s,k)+8<=w&&alto(k)+Math.min(resto.length,k=='S'?1:4)+(k=='S'?0:1)<=ih);
+  if(!k){filasDe(x,y0,w,ih,[q.s,...resto],c,foc,foc&&q.s);return}
+  const yr=y0+alto(k)+(alto(k)+1+resto.length<=ih?1:0);
+  bloque(x,y0+aire,w,q,k,c,foc);reglaLarga(x,y0+alto(k)-1,w,q.s,foc&&COLOR.fosforoVivo);filasDe(x,yr,w,y0+ih-yr,resto,c,foc)}
+/* Panel ancho y bajo: cifra a la izquierda, filas a la derecha, regla de lado a lado. */
+function apaisado(x,y0,w,ih,q,resto,c,foc){const k=ih>=7&&anchoReservado(q.s,'M')+8<=w*.5?'M':'S',alto=TAM[k].h/2,y=y0+(ih>=9?1:0),x2=x+Math.max(36,Math.round(w*.42));
+  bloque(x,y,x2-x-2,q,k,c,foc);if(ih>=alto+2)reglaLarga(x,y+alto+1+(ih>=8?1:0),w,q.s,foc&&COLOR.fosforoVivo);
+  const sube=resto.length>=alto?1:0;filasDe(x2,y+1-sube,x+w-x2,alto+sube,resto,c,foc)}
+function tablero(z){const libres=ubicar(z),f=enfocado();E.foco=f?f.c:null;
+  vigas([z,...E.paneles.map(p=>p.rect)]);
+  for(const p of E.paneles)panel(p);
+  if(f)bordeFoco(f.rect);
+  for(const p of E.paneles)titulo(p.rect,nombreDe(p.c,p.rect.w),p==f,comp(p.c).clase);
+  if(libres[0])libre(libres[0]);
+  if(E.menu)elector(z)}
+/* El espacio libre es grafito abierto, sin caja. Una sola leyenda, en el tramo más grande. */
+function libre(r){const n=fuera().map(c=>nro(c.id)),w=r.w-4,cuales=n.length>1?n.slice(0,-1).join(', ')+' o '+n.at(-1):n[0];
+  const l=[[E.paneles.length?'Espacio libre':'El tablero está vacío',COLOR.tintaApoyo],...partir(n.length?`${cuales} trae un Componente`:'+ ensancha el panel elegido',w).map(t=>[t,COLOR.ciego])];
+  let y=r.y+(r.h>>1)-(l.length>>1);for(const[t,col]of l){if(y>r.y&&y<r.y+r.h-1&&t.length<=w)pon(r.x+((r.w-t.length)>>1),y,t,col);y++}}
+function elector(r){const w=Math.min(44,W-4),h=COMP.length+2,x=r.x+((r.w-w)>>1),y=r.y+((r.h-h)>>1);
+  caja(x,y,w,h);doble({x,y,w,h},COLOR.tintaApoyo,COLOR.chapa);pon(x+2,y,' Sumar un Componente ',COLOR.tintaFria,COLOR.chapa,1);pon(x+w-15,y,' Esc cierra ',COLOR.tintaMando,COLOR.chapa);
+  COMP.forEach((c,i)=>{const on=i==E.menu.i,ya=panelDe(c.id);pon(x+1,y+1+i,izq(`${on?'►':' '} ${i+1} ${c.corto}`,w-2-16)+der(ya?'en el tablero ':'',16),on?COLOR.grafito:ya?COLOR.ciego:COLOR.tintaFria,on?COLOR.tintaApoyo:COLOR.grafito,on?1:0)})}
+
+/* ───────── ventana chica: un Componente arriba y los demás en tiras ───────── */
+const compacta=()=>W<120||Hh<34;
+function tableroCompacto(z){const c=E.lider,r={x:0,y:z.y,w:W,h:z.h>=22?12:9},q=lider(c);
+  vigas([r]);bordeFoco(r);titulo(r,nombreDe(c,W),true,comp(c).clase);
+  if(!sinSensores(c,3,r.y+1,W-6,r.h-2))apaisado(3,r.y+1,W-6,r.h-2,q,PINES[c].map(i=>PORID[i]).filter(s=>s!=q.s),c,true);
+  tiras(r.y+r.h+1)}
+let TIRAS=[];
+function tiras(y){TIRAS=[];for(const c of COMP){if(c.id==E.lider)continue;const l=PINES[c.id].slice(0,2).map(q=>PORID[q]);TIRAS.push([y,c.id]);
+  caja(1,y,W-2,1,COLOR.chapa);pon(1,y,` ${nro(c.id)} `,COLOR.tintaFria,COLOR.grafito,1);pon(5,y,c.corto,COLOR.tintaFria,COLOR.chapa,1);
+  if(!l.length)pon(20,y,'sin Sensores en su panel',COLOR.tintaApoyo,COLOR.chapa);
+  l.forEach((s,j)=>{const bg=j?COLOR.grafito:COLOR.chapa,hay=vivo(s);pon(20,y+j,cab(etiqEn(s,c.id),23),COLOR.tintaApoyo,bg);pon(43,y+j,der(lec(s),7),hay?familia(s.t).vivo:COLOR.tintaApoyo,bg,1);
+    if(!hay){pon(51,y+j,motivo(s),COLOR.tintaApoyo,bg);return}
+    pon(51,y+j,uni(s),j?COLOR.ciego:COLOR.tintaApoyo,bg);pon(56,y+j,deriva(s),COLOR.tintaApoyo,bg,1);regla(58,y+j,W-60,s,{bg})});
+  y+=2}}
+
+/* ───────── en grande ─────────
+   Izquierda: la cifra y su historial. Derecha: los instrumentos del Componente y, abajo, la lista de los demás
+   Sensores, cerrada. Abierta, la lista tapa los instrumentos y la cifra sigue a la vista. */
+const sen=id=>id&&PORID[id];
+/* Si la cifra ya es la Carga, el gráfico cede su lugar a la temperatura: nunca se ve dos veces lo mismo. */
+function graficoDe(c,s){const b=BASE[c];return s&&s.id==b.uso?PORID[b.cifra]:sen(b.uso)}
+/* Sensores a la vista con la lista cerrada; el resto se cuenta en el renglón que la abre. */
+let VISTOS=new Set();
+const ver=s=>{if(s)VISTOS.add(s.id);return s};
+function grande(z){VISTOS=new Set();E.rotor=null;
+  const c=E.grande,q=cifraDe(c),s=ver(q.s),lw=Math.max(37,Math.round(z.w*.34)),A={...z,w:z.w-lw+1},D={...z,x:z.x+z.w-lw,w:lw},ab=!!E.lista;
+  const total=z.h-5,h1=Math.max(6,Math.min(13,Math.round(total*.45))),r1={...D,h:h1+2},r2={...D,y:z.y+h1+1,h:z.h-h1-3},r12={...D,h:z.h-2},r3={...D,y:z.y+z.h-3,h:3},doblePieza=c!='ram';
+  vigas(ab?[A,D]:doblePieza?[A,r1,r2,r3]:[A,r12,r3]);bordeFoco(ab?D:A);
+  titulo(A,nombreDe(c,A.w),!ab,q.elegida?(z.w>=120?'0 vuelve a los datos por defecto':'0 por defecto'):comp(c).clase);
+  cifraGrande(A,z,q,s,c);
+  if(ab){lista(D,c);return}
+  const x=D.x+(lw>=45?2:1)+1,w=lw-2*(x-D.x),y1=r1.y+1,y2=r2.y+1,h2=r2.h-2;
+  if(c=='placa'){titulo(r1,'Ventiladores de gabinete');gabinetes(x,y1,w,h1);titulo(r2,'Temperaturas de la placa');temperaturas(x,y2,w,h2)}
+  else if(c=='ram'){titulo(r12,'Memoria ocupada y libre');memoria(x,r12.y+1,w,r12.h-2)}
+  else if(c=='disco'){BASE.disco.graficos.forEach((id,i)=>{const g=ver(PORID[id]),r=i?r2:r1;titulo(r,etiq(g).replace('Throughput Escritura','Throughput de escritura'));grafico(x,r.y+1,w,r.h-2,g)})}
+  else{const v=ver(sen(BASE[c].vent)),g=ver(graficoDe(c,s));
+    titulo(r1,c=='cpu'?(lw>=45?'Ventilador CPU, lo mide el Super I/O':'Ventilador CPU (Super I/O)'):v.n);ventilador(x,y1,w,h1,v,ver(sen(BASE[c].control)));
+    titulo(r2,etiq(g));grafico(x,y2,w,h2,g)}
+  // renglón que abre la lista
+  const n=deComp(c).filter(p=>!VISTOS.has(p.id)).length,y=r3.y+1;pon(D.x+2,y,'▸',COLOR.tintaFria,null,1);pon(D.x+4,y,`${n} Sensores más`,COLOR.tintaFria,null,1);pon(D.x+D.w-14,y,' s ',COLOR.tintaMando,COLOR.chapa,1);pon(D.x+D.w-10,y,'elegir',COLOR.tintaApoyo)}
+
+function cifraGrande(A,z,q,s,c){
+  const pad=z.w>=120?4:2,x=z.x+1+pad,w=A.w-2-2*pad,ih=A.h-2,alto=ih>=20;let y=z.y+1+(alto?1:0);
+  if(c=='placa'&&!esta(s)&&!deComp(c).length){partir('La placa no tiene Sensores en la Instantánea: el Super I/O se lee con PawnIO. Mirá la Limitación de arriba.',w).forEach((l,i)=>pon(x,y+i,l,COLOR.tintaFria));return}
+  const F=familia(s.t),nota=s.c!=c||s.id==VCPU?'lo mide el Super I/O':'';
+  pon(x,y,cab(s.t,w),F.vivo);if(s.t.length+s.n.length+3<=w)pon(x+s.t.length+2,y,s.n,COLOR.tintaFria,null,1);
+  if(nota&&s.t.length+s.n.length+nota.length+6<=w)pon(x+w-nota.length,y,nota,COLOR.ciego);
+  if(q.falta){y++;pon(x,y,cab([`Falta la temperatura (${motivo(q.falta)}): mientras tanto, la cifra muestra la carga`,`Falta la temperatura: la cifra muestra la carga`,'Sin temperatura: la cifra es la carga'].find((t,i)=>t.length<=w||i==2),w),COLOR.tintaFria)}
+  y+=alto?2:1;
+  if(!vivo(s)){pon(x,y,'—',COLOR.tintaFria,null,1);partir(esta(s)?'sin Lectura: el Sensor existe, pero no entrega valor.':'falta PawnIO: este Sensor no está en la Instantánea.',w-4).forEach((t,i)=>pon(x+3,y+i,t,COLOR.tintaFria));return}
+  const k=['X','L','M','S'].find(k=>anchoReservado(s,k)+10<=w&&TAM[k].h/2<=ih*.45)||'S',zt=TAM[k],e=cifras(x,y,lec(s),k,COLOR.fosforoVivo)+2,l=y+zt.h/2-1,d=delta(s);
+  pon(e,y,uni(s),COLOR.tintaFria,null,1);pon(e,l,cambio(s),COLOR.tintaFria,null,1);if(zt.h>12)pon(e,l-1,s.fijo?'no cambia':d>0?'subió':d<0?'bajó':'quieta',COLOR.tintaApoyo);
+  y+=zt.h/2+(ih>=18?1:0);
+  // con lugar, la línea ya muestra Mín y Máx; sin lugar queda la regla sola
+  const queda=z.y+1+ih-y-(alto?1:0);if(queda>=5||queda>=3&&s.fijo)historial(x,y,w,queda,s);else reglaLarga(x,y,w,s,COLOR.fosforoVivo)}
+/* Historial: una línea en medias celdas, de izquierda (viejo) a derecha (ahora), entre el Mín y el Máx de la sesión.
+   Si sobra ancho se estira interpolando; si falta, muestra menos segundos. Una Lectura ausente corta la línea. */
+function historial(x,y,w,h,s){
+  if(s.fijo){pon(x,y+1,'Lectura fija: no hay historial que dibujar.',COLOR.ciego);return}
+  const F=familia(s.t),a='Máx '+num(s.max,s.t),b='Mín '+num(s.min,s.t),n=w-Math.max(a.length,b.length)-1,H=h-1,M=2*H,q=Math.min(N,n),d=s.h.slice(-q);
+  const niv=v=>s.max===s.min?H:M-1-Math.max(0,Math.min(M-1,Math.round((v-s.min)/(s.max-s.min)*(M-1))));
+  const en=i=>{const t=i/(n-1)*(q-1),k=Math.floor(t),v=d[k],z=d[Math.min(q-1,k+1)];return v==null||z==null?null:niv(v+(z-v)*(t-k))};
+  const g=Array.from({length:M},()=>Array(n).fill(0));let ant=null;
+  for(let i=0;i<n;i++){const p=en(i);if(p==null){ant=null;continue}
+    const z=ant==null||ant==p?p:ant<p?ant+1:ant-1,lo=Math.min(p,z),hi=Math.max(p,z),col=i>=n-4?COLOR.fosforoVivo:i>n*.5?F.vivo:F.medio;
+    for(let j=lo;j<=hi;j++)g[j][i]=col;if(!ascii())for(let j=hi+1;j<=hi+3&&j<M;j++)g[j][i]=j==hi+1?F.sombra:F.pista;ant=p}
+  for(let r=0;r<H;r++)for(let i=0;i<n;i++){const u=g[2*r][i],v=g[2*r+1][i];if(u||v)medio(x+i,y+r,u,v);else if(i%8==0&&r%3==1)pon(x+i,y+r,'·',COLOR.cianMarco)}
+  pon(x+n+1,y,a,COLOR.tintaApoyo);pon(x+n+1,y+H-1,b,COLOR.tintaApoyo);pon(x,y+H,`−${q-1} s`,COLOR.ciego);pon(x+n-5,y+H,'ahora',COLOR.ciego)}
+
+/* ───────── instrumentos ───────── */
+const falta=(x,y,w,s)=>{pon(x,y,'—',COLOR.tintaFria,null,1);partir(motivo(s),w-3).forEach((t,i)=>pon(x+3,y+i,t,COLOR.ciego))};
+const diametro=(w,h,lado)=>Math.max(8,Math.min(22,2*h,w-lado)&~1);
+function ventilador(x,y,w,h,s,ctl){
+  if(!vivo(s)){falta(x,y+(h>>1),w,s);return}
+  const D=diametro(w,h,21),y0=y+((h-D/2)>>1);rotor(x,y0,D,s);
+  const X=x+D+2,lw=w-D-2,r=lec(s),aire=h>=11?1:0;let Y=y0+aire;
+  cifras(X,Y,r,'S',COLOR.cianVivo);Y+=3+aire;pon(X,Y,'RPM',COLOR.tintaApoyo);pon(X+5,Y,s.h[N-1]?cambio(s):'detenido',COLOR.tintaFria,null,1);Y+=1+aire;
+  if(ctl){pon(X,Y,'Control',COLOR.tintaApoyo);pon(X+8,Y,vivo(ctl)?lec(ctl)+' %':'—',COLOR.cianVivo,null,1);Y+=1+aire}
+  if(Y<y+h){regla(X,Y,lw,s);if(aire){Y++;const pal=lw>=17,m=(pal?'Máx ':'')+num(s.max,s.t);pon(X,Y,(pal?'Mín ':'')+num(s.min,s.t),COLOR.ciego);pon(X+lw-m.length,Y,m,COLOR.ciego)}}
+  if(!gira()&&s.h[N-1]&&Y+1<y+h)pon(X,Y+1,cab('dibujo quieto',lw),COLOR.ciego)}
+/* Gráfico de columnas en medias celdas: una columna por segundo. Los porcentajes van de 0 a 100; lo demás, de 0 a su Máx. */
+function grafico(x,y,w,h,s){
+  if(!vivo(s)){falta(x,y+(h>>1),w,s);return}
+  const F=familia(s.t),top=uni(s)=='%'?100:Math.max(s.max,1),v=lec(s),gr=h>=10;let e;if(gr){y++;h--}
+  if(gr){e=cifras(x,y,v,'S',F.vivo)+1;pon(e,y+1,uni(s),COLOR.tintaApoyo);pon(e,y+2,cambio(s),COLOR.tintaFria,null,1)}else{e=pon(x,y,v,F.vivo,null,1)+1;e=pon(e,y,uni(s),COLOR.tintaApoyo)+1;pon(e,y,deriva(s),COLOR.tintaFria,null,1)}
+  const tt=num(top,top==100?'Reloj':s.t).replace(/\.\d$/,''),n=Math.min(N,w-tt.length-1),y1=y+(gr?4:1),H=y+h-y1,rot=`últimos ${n} s`;pon(x+w-rot.length,y+(gr?2:0),rot,COLOR.ciego);
+  for(let i=0;i<n;i++){const q=s.h[N-n+i],m=q==null?0:q>0?Math.max(1,Math.min(2*H,Math.round(q/top*2*H))):0,cuerpo=i>=n*.66?F.medio:F.viejo;
+    const c=j=>j<m?(j==m-1?F.vivo:cuerpo):null;
+    for(let r=0;r<H;r++){const b=(H-1-r)*2;if(c(b+1)||c(b))medio(x+i,y1+r,c(b+1),c(b));else if(i%8==0&&r%2==0)pon(x+i,y1+r,'·',COLOR.cianMarco)}}
+  pon(x+n+1,y1,tt,COLOR.ciego);pon(x+n+1,y1+H-1,'0',COLOR.ciego)}
+/* Un bloque es 1 GB. Lleno, ocupado; tramado, libre: se distinguen también sin color. */
+function memoria(x,y,w,h){const u=ver(sen(BASE.ram.usada)),l=ver(sen(BASE.ram.libre));if(!vivo(u)||!vivo(l)){falta(x,y,w,u);return}
+  const cap=Math.round(u.h[N-1]+l.h[N-1]),m=w>>1;let Y=y+(h>=14?1:0);
+  if(w>=40)[[x,'Ocupados',u],[x+m+1,'Libres',l]].forEach(([X,t,s],i)=>{pon(X,Y,t,COLOR.tintaApoyo);pon(X+t.length+1,Y,'GB',COLOR.ciego);const e=cifras(X,Y+1,lec(s),'S',i?COLOR.cianFoco:COLOR.cianVivo);if(m-(e-X)>=2)pon(e+1,Y+3,deriva(s),COLOR.tintaFria,null,1)});
+  else{pon(x,Y,'Ocupados',COLOR.tintaApoyo);pon(x+9,Y,'GB',COLOR.ciego);cifras(x,Y+1,lec(u),'S',COLOR.cianVivo);pon(x+20,Y,'Libres',COLOR.tintaApoyo);pon(x+20,Y+2,lec(l)+' GB',COLOR.cianFoco,null,1)}
+  Y+=4+(h>=12?1:0);const bw=Math.floor((w-7)/8),fil=Math.ceil(cap/8),sp=y+h-Y-1>=2*fil-1?1:0,bh=Math.max(1,Math.min(4,Math.floor((y+h-Y-1-(fil-1)*sp)/fil)));
+  for(let i=0;i<cap;i++){const X=x+(i%8)*(bw+1),Q=Y+(i>>3)*(bh+sp),lleno=Math.round(Math.max(0,Math.min(1,u.h[N-1]-i))*bw);for(let r=0;r<bh;r++){pon(X,Q+r,'░'.repeat(bw),COLOR.cianViga,COLOR.filaActiva);pon(X,Q+r,'▓'.repeat(lleno),COLOR.cianFoco,COLOR.cianMarco)}}
+  Y+=fil*bh+(fil-1)*sp;if(sp)Y++;if(Y<y+h)pon(x,Y,cab(`Cada bloque es 1 GB de ${cap}`,w),COLOR.ciego)}
+/* Gira el primer ventilador con Lectura; los demás son filas. */
+function gabinetes(x,y,w,h){const l=BASE.placa.gabinetes.map(i=>PORID[i]),s=l.find(vivo);if(!s){falta(x,y+(h>>1),w,l[0]);return}
+  const D=diametro(w,h,20),y0=y+((h-D/2)>>1),X=x+D+2,a=h>=11?2:1;rotor(x,y0,D,s);l.forEach(ver);
+  let Y=y0+(h>=11?1:0);l.forEach(g=>{const on=g==s,hay=vivo(g);pon(X,Y,g.n.slice(-2),on?COLOR.tintaFria:COLOR.tintaApoyo,null,on?1:0);pon(X+3,Y,der(lec(g),4),hay?COLOR.cianVivo:COLOR.ciego,null,1);if(hay){pon(X+8,Y,'RPM',COLOR.ciego);pon(X+12,Y,deriva(g),COLOR.tintaApoyo,null,1)}else pon(X+8,Y,motivo(g),COLOR.ciego);Y+=a});
+  if(Y<y+h)pon(X,Y,cab(`Dibujado: el ${s.n.slice(-2)}`,w-D-2),COLOR.ciego)}
+function temperaturas(x,y,w,h){const l=SENS.filter(s=>s.c=='placa'&&s.t=='Temperatura');if(!l.some(vivo)){falta(x,y+(h>>1),w,l[0]);return}
+  const sep=h>=13?2:1,o=l.filter(vivo).slice(0,Math.min(7,Math.ceil(h/sep))),a=Math.max(...o.map(s=>s.n.length))+1;o.forEach((s,i)=>filaSensor(x,y+(sep-1)+i*sep,w,ver(s),{nom:s.n,ancho:a}))}
+
+/* ───────── lista desplegable ───────── */
+function gruposLista(c){const b=BASE[c],base=[b.cifra,b.vent,b.uso,...(b.graficos||[]),b.usada,b.libre,...(c=='placa'?b.gabinetes.slice(0,1):[])].filter(Boolean).map(i=>PORID[i]).filter((s,i,l)=>l.indexOf(s)==i&&(esta(s)||s.c==c||s.id==VCPU));
+  const f=[['Datos por defecto',base]];const aus=PINES[c].map(i=>PORID[i]).filter(s=>!esta(s)&&!base.includes(s));if(aus.length)f.push(['Fijados, falta PawnIO',aus]);
+  for(const s of deComp(c)){if(base.includes(s))continue;const u=f.at(-1);if(u[0]==s.t)u[1].push(s);else f.push([s.t,[s]])}return f}
+const listaDe=c=>gruposLista(c).flatMap(g=>g[1]);
+function lista(D,c){const g=gruposLista(c),l=g.flatMap(q=>q[1]),cx=D.x+1,cw=D.w-2,y0=D.y+1,ch=D.h-2;E.lista.i=Math.max(0,Math.min(l.length-1,E.lista.i));
+  const s=l[E.lista.i],act=cifraDe(c).s,f=[];for(const[t,q]of g)f.push(t,...q);
+  titulo(D,`▾ ${deComp(c).length} Sensores`,true,'■ en su panel');
+  const off=Math.max(0,Math.min(f.length-ch,f.indexOf(s)-(ch>>1)));
+  f.slice(off,off+ch).forEach((q,i)=>{const Y=y0+i;if(typeof q=='string'){if(i<ch-1)pon(cx+1,Y,q,COLOR.ciego);return}
+    const on=q===s,bg=on?COLOR.filaActiva:null,F=familia(q.t),hay=vivo(q),an=cw>=46,nom=q.c!=c?q.n+' (Super I/O)':i<=g[0][1].length&&!off?etiq(q):q.n;if(on)caja(cx,Y,cw,1,COLOR.filaActiva);
+    pon(cx,Y,on?'►':' ',COLOR.tintaFria,bg,1);pon(cx+2,Y,PINES[c].includes(q.id)?'■':' ',COLOR.cianFoco,bg);
+    const nw=an?cw-20:cw-13;pon(cx+4,Y,izq(nom.length>nw?q.n:nom,nw),on?COLOR.tintaFria:COLOR.tintaApoyo,bg,on?1:0);
+    if(q==act&&nom.length+7<=nw)pon(cx+4+nw-5,Y,'cifra',COLOR.ciego,bg);
+    pon(cx+cw-(an?16:9),Y,der(lec(q),an?8:7),hay?F.vivo:COLOR.ciego,bg,1);if(an)pon(cx+cw-7,Y,izq(hay?uni(q):'',4),COLOR.ciego,bg);pon(cx+cw-(an?2:1),Y,deriva(q),COLOR.tintaApoyo,bg)});
+  barrita(D.x+D.w-1,y0,ch,off,f.length)}
+function barrita(x,y,h,off,tot){if(tot<=h)return;const n=Math.max(1,Math.round(h*h/tot)),p=Math.round(off/(tot-h)*(h-n));for(let i=0;i<n;i++)pon(x,y+p+i,'█',COLOR.tintaApoyo,COLOR.chapa)}
+
+/* ───────── explorador ───────── */
+const llano=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function casa(s,sinTipo,sinComp){if(!esta(s))return false;if(!sinTipo&&E.tipo&&s.t!=E.tipo)return false;if(!sinComp&&E.comp&&s.c!=E.comp)return false;
+  if(!E.q)return true;const c=comp(s.c),h=llano([c.nombre,c.clase,c.sub||'',s.t,s.n,uni(s)].join(' '));return llano(E.q).split(/\s+/).every(p=>h.includes(p))}
+const hallados=()=>SENS.filter(s=>casa(s));
+function explorador(z){
+  const lat=z.w>=110?33:0,tR={...z,x:z.x+(lat?lat-1:0),w:z.w-(lat?lat-1:0)},r=hallados();E.cur=Math.max(0,Math.min(r.length-1,E.cur));
+  const s=r[E.cur];
+  if(lat){const LR={...z,w:lat},hc=COMP.length+4;vigas([{...LR,h:hc},{...LR,y:z.y+hc-1,h:z.h-hc+1},tR]);titulo(LR,'Componente',false);titulo({...LR,y:z.y+hc-1},'Tipo de sensor',false,'← →');
+    let y=z.y+1;const fila=(on,a,n,vac,col)=>{pon(z.x+1,y,izq((on?'►':' ')+a,lat-7)+der(n,4)+' ',on?(E.escribe?COLOR.tintaFria:COLOR.grafito):vac?COLOR.ciego:COLOR.tintaApoyo,on?(E.escribe?COLOR.filaActiva:COLOR.tintaApoyo):null,on?1:0);if(col&&!on)pon(z.x+2,y,'▌',col);y++};
+    fila(!E.comp,' Todos',SENS.filter(q=>casa(q,0,1)).length);
+    COMP.forEach((c,i)=>{const n=SENS.filter(q=>q.c==c.id&&casa(q,0,1)).length;fila(E.comp==c.id,` ${i+1} ${c.corto}`,c.sub?'':n,!n);if(c.sub){pon(z.x+1,y,izq('    └ '+c.sub,lat-7)+der(n,4),n?COLOR.tintaApoyo:COLOR.ciego);y++}});
+    y=z.y+hc;fila(!E.tipo,'  Todos',SENS.filter(q=>casa(q,1)).length);TIPOS.forEach(t=>{const n=SENS.filter(q=>q.t==t&&casa(q,1)).length;fila(E.tipo==t,'  '+t,n,!n,familia(t).medio)});
+    if(s&&z.y+z.h-1-y>=5){y++;pon(z.x+2,y++,'Elegido',COLOR.ciego);pon(z.x+2,y++,cab(s.n,lat-4),COLOR.tintaFria,null,1);pon(z.x+2,y++,cab(s.t,lat-4),familia(s.t).vivo);pon(z.x+2,y++,cab(comp(s.c).corto+(comp(s.c).sub?' › '+comp(s.c).sub:''),lat-4),COLOR.tintaApoyo)}}
+  else vigas([tR]);
+  titulo(tR,`${r.length} de ${SENS.filter(esta).length} Sensores`,false,'■ en su panel');
+  const x=tR.x+2,w=tR.w-4;let y=z.y+1;
+  // renglón de filtro
+  const ft=E.escribe?COLOR.filaActiva:null;caja(x,y,Math.min(w,lat?60:44),1,ft||COLOR.grafito);pon(x,y,'/',COLOR.tintaMando,ft,1);
+  if(E.q||!E.escribe)pon(x+2,y,cab(E.q||'sin texto',40),E.q?COLOR.tintaFria:COLOR.ciego,ft,1);else pon(x+4,y,'nombre, Tipo, unidad o Componente',COLOR.tintaApoyo,ft);
+  if(E.escribe)pon(x+2+E.q.length,y,' ',COLOR.grafito,COLOR.tintaFria);
+  if(!lat)pon(x+46,y,cab(`◄► ${E.tipo||'todos los Tipos'}`,w-46),COLOR.tintaApoyo);
+  y++;const an=w>=100,cn=an?26:w>=70?24:20,cT=an?23:0,xv=x+3+cn+cT;
+  pon(x+3,y,izq('Sensor',cn)+(an?izq('Tipo',cT):'')+der('Lectura',8),COLOR.ciego);pon(xv+17,y,der('Mín',8),COLOR.ciego);if(an)pon(xv+27,y,'recorrido desde Mín hasta Máx',COLOR.ciego);pon(x+w-9,y,izq('Máx',8),COLOR.ciego);y++;
+  if(!r.length){partir(`Ningún Sensor coincide con "${E.q}"${E.tipo?' en '+E.tipo:''}${E.comp?' de '+comp(E.comp).corto:''}. ${E.q?'Esc borra el texto.':'← → cambia el Tipo.'}`,w).forEach((l,i)=>pon(x,y+1+i,l,COLOR.tintaFria));return}
+  const f=[];let g='';for(const q of r){if(q.c!=g){g=q.c;f.push(comp(g))}f.push(q)}
+  const ch=z.y+z.h-1-y,iS=f.indexOf(s);let off=Math.max(0,Math.min(f.length-ch,iS-(ch>>1)));
+  f.slice(off,off+ch).forEach((q,i)=>{const Y=y+i;if(q.clase){pon(tR.x+1,Y,izq(` ${COMP.indexOf(q)+1} ${q.nombre}${q.sub?' › '+q.sub:''}`,tR.w-2),COLOR.tintaFria,COLOR.chapa,1);return}
+    const on=q===s,bg=on?COLOR.filaActiva:null,F=familia(q.t),u=vivo(q);if(on)caja(tR.x+1,Y,tR.w-2,1,COLOR.filaActiva);
+    pon(x-1,Y,on?'►':' ',COLOR.tintaFria,bg,1);pon(x+1,Y,PINES[q.c].includes(q.id)?'■':' ',COLOR.cianFoco,bg);pon(x+3,Y,izq(q.n,cn),on?COLOR.tintaFria:COLOR.tintaApoyo,bg,on?1:0);if(an)pon(x+3+cn,Y,izq(q.t,cT),COLOR.ciego,bg);
+    pon(xv,Y,der(lec(q),8),u?F.vivo:COLOR.ciego,bg,1);if(!u){pon(xv+9,Y,motivo(q),COLOR.ciego,bg);return}
+    pon(xv+9,Y,izq(uni(q),4),COLOR.ciego,bg);pon(xv+14,Y,deriva(q),COLOR.tintaApoyo,bg,1);
+    pon(xv+17,Y,der(num(q.min,q.t),8),COLOR.ciego,bg);pon(x+w-9,Y,izq(num(q.max,q.t),8),COLOR.ciego,bg);
+    const rx=xv+26,rw=x+w-10-rx;if(rw>=8)regla(rx,Y,rw,q,{bg})});
+  barrita(tR.x+tR.w-1,y,ch,off,f.length)}
+
+/* ───────── cabecera, Limitación, placas y teclas ───────── */
+function cabecera(){caja(0,0,W,1,COLOR.chapa);let x=pon(1,0,'PCMonitor',COLOR.tintaMando,COLOR.chapa,1)+2;
+  for(const[v,t]of[['tablero','Tablero'],['grande','En grande'],['explorador','Explorador']]){const on=E.vista==v;x=pon(x,0,on?`►${t} `:` ${t} `,on?COLOR.tintaFria:COLOR.tintaApoyo,on?COLOR.grafito:COLOR.chapa,on?1:0)+(W>=120?1:0)}
+  const h=d=>d.toTimeString().slice(0,8);let der_=`${SENS.filter(esta).length} Sensores`+(W>=120?`    Mín/Máx desde ${h(E.desde)}    `:'  ')+`Instantánea ${h(E.inst)}`;
+  if(E.aviso){if(W<120)caja(0,0,W,1,COLOR.chapa);const t=cab(E.aviso,W<120?W-2:W-x-3);pon(W<120?1:W-t.length-2,0,t,COLOR.tintaMando,COLOR.chapa,1)}else pon(W-der_.length-1,0,der_,COLOR.tintaApoyo,COLOR.chapa)}
+function limitacion(y){if(!E.lim)return;partir(LIMIT,W-15).forEach((t,i)=>{caja(0,y+i,W,1,COLOR.pistaCalor);pon(14,y+i,t,COLOR.tintaMando,COLOR.pistaCalor)});pon(1,y,' Limitación ',COLOR.grafito,COLOR.fosforoVivo,1)}
+/* Placas de mando: un Componente cada una, siempre en el mismo lugar.
+   Muestran la Lectura solo si ese Componente no está a la vista. */
+let PL=[];
+function placas(y,alta){const n=COMP.length,g=alta?2:1,w=Math.floor((W-2-g*(n-1))/n);let x=1;PL=[];const f=enfocado();
+  COMP.forEach((c,i)=>{const s=lider(c.id).s||PORID[BASE[c.id].cifra],puesto=!!panelDe(c.id),hay=vivo(s);
+    const on=E.vista=='tablero'?f&&f.c==c.id:E.vista=='grande'?E.grande==c.id:E.comp==c.id;
+    const est=E.vista=='explorador'?`coinciden ${SENS.filter(q=>q.c==c.id&&casa(q,0,1)).length}`:!hay&&!deComp(c.id).length?'falta PawnIO':E.vista=='grande'?(on?'en grande':puesto?'espera en el tablero':'fuera del tablero'):puesto?'en el tablero':'fuera del tablero';
+    const lee=E.vista=='grande'?!on:E.vista=='tablero'&&!puesto,v=lec(s)+(hay?' '+uni(s):'')+' '+deriva(s);
+    if(alta){caja(x,y+1,w,3,COLOR.chapa);if(!ascii()){pon(x,y,'▗'+'▄'.repeat(w-2)+'▖',COLOR.chapa,COLOR.grafito);pon(x,y+4,'▝'+'▀'.repeat(w-2)+'▘',COLOR.chapa,COLOR.grafito)}
+      pon(x+2,y+1,on?`►${i+1} `:` ${i+1} `,on?COLOR.grafito:COLOR.tintaFria,on?COLOR.tintaApoyo:COLOR.grafito,1);pon(x+6,y+1,c.corto,COLOR.tintaFria,COLOR.chapa,1);pon(x+w-c.clase.length-2,y+1,c.clase,COLOR.tintaApoyo,COLOR.chapa);
+      if(lee){pon(x+6,y+2,v,hay?familia(s.t).vivo:COLOR.tintaApoyo,COLOR.chapa,1);const rw=w-8-Math.max(8,v.length)-2;if(rw>=8&&hay)regla(x+w-2-rw,y+2,rw,s,{bg:COLOR.chapa})}else pon(x+6,y+2,`${deComp(c.id).length} Sensores`,COLOR.tintaApoyo,COLOR.chapa);
+      pon(x+6,y+3,est,COLOR.tintaApoyo,COLOR.chapa);PL.push([x,w]);x+=w+g}
+    else{const t=(on?'►':' ')+(i+1)+' '+c.clase+(lee?' '+(hay?Math.round(s.h[N-1])+' '+uni(s)+deriva(s):'—'):'')+' ';pon(x,y,t,on?COLOR.grafito:COLOR.tintaFria,on?COLOR.tintaApoyo:COLOR.chapa,1);PL.push([x,t.length]);x+=t.length+1}})}
+/* [tecla, texto largo, texto corto, prioridad]. Si no entra todo, se acorta y después salen las de prioridad 3 y 2;
+   la ayuda las tiene siempre. */
+const T_=(k,l,s,p=1)=>({k,l,s:s??l,p});
+function teclas(y){let t;const f=enfocado();
+  if(E.menu)t=[T_('↑↓','elegir'),T_('1-5','sumar directo'),T_('Enter','sumar'),T_('Esc','cerrar')];
+  else if(E.vista=='tablero'&&compacta())t=[T_('1-5','subir Componente','subir'),T_('↑↓','anterior y siguiente','otro',2),T_('Enter','agrandar'),T_('/','explorar Sensores','Sensores'),T_('r','reiniciar Mín/Máx','Mín/Máx',2),T_('q','salir','salir',2),T_('?','ayuda')];
+  else if(E.vista=='tablero')t=[T_('1-5','traer'),...(f?[T_('Tab','panel'),T_('Enter','agrandar'),T_('< >','mover'),T_('+ -','ancho')]:[]),T_('n','sumar'),...(f?[T_('d','quitar')]:[]),T_('u','deshacer','deshacer',2),T_('/','Sensores'),T_('r','Mín/Máx','Mín/Máx',2),T_('q','salir','salir',2),T_('?','ayuda')];
+  else if(E.vista=='grande'&&E.lista)t=[T_('↑↓','recorrer'),T_('Enter','poner en la cifra','a la cifra'),T_('p','fijar en su panel','fijar'),T_('0','datos por defecto','por defecto',E.sel[E.grande]?1:2),T_('Esc','cerrar sin cambiar','cerrar')];
+  else if(E.vista=='grande')t=[T_('s','elegir otro Sensor','Sensores'),...(E.sel[E.grande]?[T_('0','datos por defecto','por defecto')]:[]),T_('1-5','otro Componente','Componente'),T_('p','fijar en su panel','fijar',3),T_('/','explorador','explorador',2),T_('r','reiniciar Mín/Máx','Mín/Máx',3),T_('?','ayuda'),T_('Esc',E.volver=='explorador'?'volver al explorador':'volver al tablero','volver')];
+  else if(E.escribe)t=[T_('A-Z','escribir el filtro','filtrar'),T_('↓ Enter','ir a la lista','lista'),T_('← →','Tipo de sensor','Tipo'),T_('Esc',E.q?'borrar el texto':'volver al tablero',E.q?'borrar':'volver')];
+  else t=[T_('↑↓','elegir'),T_('← →','Tipo de sensor','Tipo'),T_('1-5','Componente'),T_('p','fijar en su panel','fijar'),T_('Enter','ver en grande','en grande'),T_('/','escribir el filtro','filtrar',2),T_('?','ayuda','ayuda',3),T_('Esc','volver al tablero','volver')];
+  const largo=(q,c)=>q.reduce((a,o)=>a+o.k.length+(c?o.s:o.l).length+(c?3:5),0);let c=false;
+  for(const[cc,p]of[[false,3],[false,2],[true,3],[true,2],[true,1]]){c=cc;const q=t.filter(o=>o.p<=p);if(largo(q,c)<=W+1||c&&p==1){t=q;break}}
+  let x=1;for(const o of t){x=pon(x,y,c?o.k:` ${o.k} `,COLOR.tintaMando,COLOR.chapa,1);x=pon(x+1,y,c?o.s:o.l,COLOR.tintaApoyo)+2}}
+
+const AYUDA=[
+  ['Tablero',[['1 a 5','traer o enfocar; otra vez, en grande'],['Tab, flechas','elegir panel'],['< >','mover; también Alt+← →'],['+ -','cambiar su ancho'],['n','sumar un Componente'],['d','quitar el panel'],['u','deshacer'],['Enter','agrandar']]],
+  ['En grande',[['s','abrir o cerrar la lista de Sensores'],['↑↓ Enter','elegir y poner en la cifra'],['0','volver a los datos por defecto'],['v','frenar o soltar el ventilador']]],
+  ['En todas',[['/','explorar todos los Sensores'],['p','fijar o soltar un Sensor en su panel'],['r','reiniciar Mín y Máx'],['Esc','volver'],['q','salir']]],
+  ['Solo de esta maqueta',[['t','simular la Limitación'],['f','ventilador: gira, 0 RPM, sin Lectura'],['w','cambiar entre 150x40 y 80x24'],['g','caracteres: Windows 10, ASCII']]]];
+function ayuda(){const dos=W<120,w=dos?80:112,h=dos?Math.min(Hh,24):24,x=(W-w)>>1,y=(Hh-h)>>1,cw=(w-4)>>1,kw=dos?10:15;
+  caja(x,y,w,h);doble({x,y,w,h},COLOR.tintaApoyo,COLOR.chapa);pon(x+2,y,' Teclas ',COLOR.tintaFria,COLOR.chapa,1);pon(x+w-15,y,' Esc cierra ',COLOR.tintaMando,COLOR.chapa);
+  [[AYUDA[0],AYUDA[2]],[AYUDA[1],AYUDA[3]]].forEach((col,i)=>{let q=y+1;const X=x+2+i*(cw+1);
+    for(const[t,l]of col){pon(X,q++,t,COLOR.ciego);for(const[k,d]of l){pon(X+(dos?0:2),q,izq(dos?k.replace('Tab, ',''):k,kw),COLOR.tintaMando,null,1);pon(X+(dos?0:2)+kw,q++,cab(dos?({'fijar o soltar un Sensor en su panel':'fijar o soltar en su panel','ventilador: gira, 0 RPM, sin Lectura':'0 RPM o sin Lectura','volver a los datos por defecto':'datos por defecto','caracteres: Windows 10, ASCII':'Windows 10 y ASCII','cambiar entre 150x40 y 80x24':'ventana 150x40 u 80x24','abrir o cerrar la lista de Sensores':'abrir la lista de Sensores','traer o enfocar; otra vez, en grande':'traer, enfocar o agrandar','frenar o soltar el ventilador':'frenar el ventilador'}[d]||d):d,cw-kw-(dos?0:3)),COLOR.tintaApoyo)}q++}});
+  const Y=y+h-5+(dos?0:0),q=x+2;pon(q,Y,'Colores',COLOR.ciego);pon(q,Y+1,'█ ámbar',COLOR.ambarCalor,null,1);pon(q+9,Y+1,'Temperatura, Carga y Consumo',COLOR.tintaApoyo);
+  pon(q+(dos?39:56),Y+1,'█ cian',COLOR.cianVivo,null,1);pon(q+(dos?39:56)+8,Y+1,'los demás Tipos de sensor',COLOR.tintaApoyo);pon(q,Y+2,'█ amarillo',COLOR.fosforoVivo,null,1);pon(q+11,Y+2,'la cifra elegida y la Limitación',COLOR.tintaApoyo);
+  pon(q,Y+3,'El color dice qué mide un Sensor. Nunca indica peligro.',COLOR.tintaFria)}
+
+/* ───────── composición ───────── */
+function zona(){const alta=!compacta(),l=E.lim?partir(LIMIT,W-15).length:0,p=alta?5:E.vista=='tablero'?0:1;return{alta,p,l,r:{x:0,y:1+l,w:W,h:Hh-2-l-p}}}
+function pintar(){nuevo();E.rotor=null;const z=zona();cabecera();limitacion(1);
+  const v=E.anim?'tablero':E.vista;
+  if(v=='tablero')(z.alta?tablero:tableroCompacto)(z.r);else if(v=='grande')grande(z.r);else explorador(z.r);
+  if(E.anim){const{de,a,i,n}=E.anim,t=(i+1)/(n+1),m=(p,q)=>Math.round(p+(q-p)*t),q={x:m(de.x,a.x),y:m(de.y,a.y),w:m(de.w,a.w),h:m(de.h,a.h)};caja(q.x,q.y,q.w,q.h);doble(q,COLOR.tintaApoyo,COLOR.chapa);titulo(q,nombreDe(E.grande,q.w),true)}
+  if(z.p)placas(Hh-1-z.p,z.alta);teclas(Hh-1);if(E.ayuda)ayuda();if(E.anim||E.ayuda||E.menu)E.rotor=null;volcar()}
+/* Unos 10 cuadros por segundo, y solo si hay un ventilador girando a la vista. A 1900 RPM da media vuelta cada 1,3 s. */
+let ult=0;function girar(){const t=performance.now(),dt=Math.min(.2,(t-ult)/1000);ult=t;if(!E.rotor||!gira()||document.hidden)return;ANG=(ANG+dt*E.rotor.h[N-1]/1900*2.4)%(2*Math.PI);pintar()}
+
+/* ───────── acciones ───────── */
+let relojAviso;function avisar(t){E.aviso=t;clearTimeout(relojAviso);relojAviso=setTimeout(()=>{E.aviso=null;pintar()},3500)}
+let relojAnim;function animar(de,a){clearInterval(relojAnim);E.anim=null;if(quieto.matches||!de)return;E.anim={de,a,i:0,n:2};relojAnim=setInterval(()=>{if(!E.anim||++E.anim.i>=E.anim.n){E.anim=null;clearInterval(relojAnim)}pintar()},110)}
+function abrirGrande(c,s,anima=true){const desde=E.vista;if(desde!='grande')E.volver=desde;const h=panelDe(c);
+  E.grande=E.lider=c;E.lista=null;if(s)elegir(c,s);E.vista='grande';
+  if(anima&&desde=='tablero'&&!compacta()){const z=zona(),w=W/5|0;ubicar(z.r);animar(h?h.rect:{x:(nro(c)-1)*w,y:z.r.y+z.r.h-4,w,h:4},z.r)}}
+/* Al volver, la elección de Sensor se olvida: agrandar otra vez muestra los datos por defecto. */
+function cerrarGrande(){const h=panelDe(E.grande);if(h)E.foco=h.c;E.lider=E.grande;E.vista=E.volver;E.lista=null;E.sel={};if(E.vista=='tablero'&&h&&!compacta()){const z=zona();ubicar(z.r);animar(z.r,h.rect)}}
+function elegir(c,id){if(id==BASE[c].cifra)delete E.sel[c];else E.sel[c]=id}
+const copia=()=>({p:E.paneles.map(({c,ancho})=>({c,ancho})),f:E.foco});
+const guardar=()=>{E.pila.push(copia());if(E.pila.length>50)E.pila.shift()};
+function deshacer(){const p=E.pila.pop();if(!p){avisar('No queda nada por deshacer');return}E.paneles=p.p;E.foco=p.f;avisar('Último cambio deshecho')}
+const enfocar=c=>{E.foco=E.lider=c};
+function sumar(c){guardar();E.paneles.push({c,ancho:4});enfocar(c);avisar(`${comp(c).corto} entró al tablero. u deshace`)}
+function traer(c){E.lider=c;if(!panelDe(c))sumar(c);else if(E.foco==c)abrirGrande(c);else enfocar(c)}
+function mover(d){const p=enfocado(),i=E.paneles.indexOf(p),j=i+d;if(!p)return;if(j<0||j>=E.paneles.length){avisar(`${comp(p.c).corto} ya está ${d<0?'primero':'último'}`);return}
+  guardar();[E.paneles[i],E.paneles[j]]=[E.paneles[j],E.paneles[i]];avisar(`${comp(p.c).corto}: lugar ${j+1} de ${E.paneles.length}`)}
+function ensanchar(d){const p=enfocado();if(!p)return;const a=ANCHOS[ANCHOS.indexOf(p.ancho)+d];if(!a){avisar(d>0?'Ya ocupa todo el ancho':'Un tercio es el ancho mínimo');return}guardar();p.ancho=a;avisar(`${comp(p.c).corto} ocupa ${DECIR[a]}`)}
+function quitar(){const p=enfocado();if(!p)return;guardar();const i=E.paneles.indexOf(p);E.paneles.splice(i,1);const q=E.paneles[Math.min(i,E.paneles.length-1)];if(q)enfocar(q.c);else E.foco=null;avisar(`${comp(p.c).corto} salió del tablero. ${nro(p.c)} lo trae, u deshace`)}
+function anclar(s){if(!s)return;const l=PINES[s.c],i=l.indexOf(s.id),c=comp(s.c).corto,visto=compacta()||!!panelDe(s.c);
+  const entra=()=>{const f=E.foco;guardar();E.paneles.push({c:s.c,ancho:4});E.foco=f||s.c};
+  if(i>=0&&!visto){entra();avisar(`"${s.n}" ya estaba fijado. ${c} entró al tablero`);return}
+  if(i>=0){l.splice(i,1);avisar(`"${s.n}" salió del panel ${c}`);return}
+  l.splice(Math.min(1,l.length),0,s.id);if(visto){avisar(`"${s.n}" sumado al panel ${c}`);return}entra();avisar(`"${s.n}" sumado. ${c} entró al tablero`)}
+function reiniciar(){for(const s of SENS)if(s.h[N-1]!=null)s.min=s.max=s.h[N-1];E.desde=new Date();avisar('Mín y Máx reiniciados')}
+/* Maqueta: los ventiladores giran, quedan en 0 RPM o pierden la Lectura. */
+function ventiladores(m){E.vent=m;for(const s of SENS)if(s.t=='Ventilador'&&s.h.some(v=>v!=null)){s.antes??=s.h[N-1]||s.base;anotar(s,m==0?s.antes:m==1?0:null);if(m==0)delete s.antes}for(const s of SENS)if(s.f&&s.de.t=='Ventilador')anotar(s,s.f(s.de.h[N-1]))}
+function anotar(s,v){s.h.push(v);s.h.shift();if(v!=null){s.min=Math.min(s.min,v);s.max=Math.max(s.max,v)}}
+function abrirExplorador(){E.vista='explorador';E.escribe=true;E.cur=0;E.lista=null;E.sel={}}
+const salir=()=>{E.vista='tablero';E.q='';E.tipo=E.comp=null;E.cur=0};
+function tamano(w){W=w;Hh=w==80?24:40}
+
+const FL={ArrowLeft:'h',ArrowRight:'l',ArrowUp:'k',ArrowDown:'j'};
+function tecla(e){
+  const k=e.key,alt=e.altKey&&(k=='ArrowLeft'||k=='ArrowRight');
+  if(e.ctrlKey||e.metaKey||e.altKey&&!alt||/^F\d/.test(k)||['Shift','Alt','AltGraph','CapsLock','Dead','Process'].includes(k))return;
+  if(k=='Tab'&&(E.vista=='explorador'||E.ayuda))return;
+  e.preventDefault();E.anim=null;E.aviso=null;const d=FL[k]||null,n=/^[1-5]$/.test(k)?COMP[k-1].id:null,texto=E.vista=='explorador'&&E.escribe;
+  if(E.ayuda){if(['Escape','?','Enter','q'].includes(k))E.ayuda=false;pintar();return}
+  if(!texto&&!E.menu){const g={'?':()=>E.ayuda=true,t:()=>E.lim=!E.lim,w:()=>tamano(W==150?80:150),g:()=>{E.glifos=(E.glifos+1)%3;avisar(NIVELES[E.glifos])},r:reiniciar,q:()=>avisar('En la app, q la cierra'),
+      f:()=>{ventiladores((E.vent+1)%3);avisar(['Ventiladores girando','Ventiladores en 0 RPM','Ventiladores sin Lectura'][E.vent])},
+      v:()=>{if(quieto.matches){avisar('Windows pide menos movimiento: el ventilador queda quieto');return}E.giro=!E.giro;avisar(E.giro?'El ventilador vuelve a girar':'Ventilador quieto. v lo suelta')}}[k];
+    if(g){g();pintar();return}}
+  if(E.vista=='tablero'){if(alt)compacta()?avisar(CHICA):mover(k=='ArrowLeft'?-1:1);else teclaTablero(k,d,n,e.shiftKey)}else if(alt);else if(E.vista=='grande')teclaGrande(k,d,n,e.shiftKey);else teclaExplorador(k,n);
+  pintar()}
+const CHICA='Para acomodar paneles, la ventana necesita 120x34 o más';
+function teclaTablero(k,d,n,may){
+  if(E.menu){const i=E.menu.i;if(k=='Escape'||k=='n')E.menu=null;else if(d=='j'||d=='k')E.menu.i=(i+(d=='j'?1:4))%5;else if(n||k=='Enter'){const c=n||COMP[i].id;E.menu=null;panelDe(c)?enfocar(c):sumar(c)}return}
+  if(k=='/')return abrirExplorador();
+  if(compacta()){const i=nro(E.lider)-1,sube=c=>{E.lider=c;if(panelDe(c))E.foco=c};
+    if(n)return n==E.lider?abrirGrande(n):sube(n);if(d||k=='Tab')return sube(COMP[(i+(d=='h'||d=='k'||may?4:1))%5].id);if(k=='Enter')return abrirGrande(E.lider);if('+=-_<>ndu'.includes(k))avisar(CHICA);return}
+  const p=enfocado();if(n)return traer(n);if(k=='u')return deshacer();if(k=='n'){E.menu={i:Math.max(0,COMP.findIndex(c=>!panelDe(c.id)))};return}
+  if(!p){if(k=='Enter')E.menu={i:0};return}
+  if(k=='Tab'){const l=E.paneles;return enfocar(l[(l.indexOf(p)+(may?l.length-1:1))%l.length].c)}
+  if(d){const v=vecino(d);if(v)enfocar(v.c);return}
+  if(k=='Enter')return abrirGrande(p.c);if(k=='<'||k=='>')return mover(k=='<'?-1:1);if(k=='+'||k=='=')return ensanchar(1);if(k=='-'||k=='_')return ensanchar(-1);if(k=='d')quitar()}
+function teclaGrande(k,d,n,may){const c=E.grande,otro=s=>abrirGrande(COMP[(nro(c)-1+s+5)%5].id,null,false);
+  if(n)return abrirGrande(n,null,false);if(k=='/')return abrirExplorador();if(k=='Tab')return otro(may?-1:1);
+  if(k=='0'){delete E.sel[c];E.lista=null;return}
+  if(!E.lista){if(k=='Escape')return cerrarGrande();if(d=='h'||d=='l')return otro(d=='h'?-1:1);if(k=='p')return anclar(cifraDe(c).s);if(k=='s'||k=='Enter'||d)E.lista={i:Math.max(0,listaDe(c).indexOf(cifraDe(c).s))};return}
+  const l=listaDe(c),t=E.lista;
+  if(k=='Escape'||k=='s')E.lista=null;else if(k=='Enter'){elegir(c,l[t.i].id);E.lista=null}else if(k=='p')anclar(l[t.i]);
+  else{const m={ArrowDown:1,ArrowUp:-1,PageDown:10,PageUp:-10,Home:-1e4,End:1e4}[k];if(m)t.i=Math.max(0,Math.min(l.length-1,t.i+m))}}
+function teclaExplorador(k,n){const r=hallados();
+  if(k=='ArrowLeft'||k=='ArrowRight'){const l=[null,...TIPOS],i=l.indexOf(E.tipo);E.tipo=l[(i+(k=='ArrowRight'?1:l.length-1))%l.length];E.cur=0;return}
+  if(E.escribe){if(k=='Escape'){if(E.q){E.q='';E.cur=0}else salir()}else if(k=='Backspace'){E.q=E.q.slice(0,-1);E.cur=0}else if(k=='Enter'||k=='ArrowDown'){if(r.length)E.escribe=false}else if(k.length==1&&E.q.length<38){E.q+=k;E.cur=0}return}
+  if(k=='Escape')return salir();if(k=='/'){E.escribe=true;return}
+  if(k=='ArrowDown')E.cur++;else if(k=='ArrowUp'){if(E.cur==0)E.escribe=true;else E.cur--}else if(k=='PageDown')E.cur+=15;else if(k=='PageUp')E.cur=Math.max(0,E.cur-15);else if(k=='Home')E.cur=0;else if(k=='End')E.cur=1e4;
+  else if(n){E.comp=E.comp==n?null:n;E.cur=0}else if(k=='p')anclar(r[E.cur]);else if(k=='Enter'&&r[E.cur]){const s=r[E.cur];abrirGrande(s.c,s.id)}}
+
+/* ───────── arranque ───────── */
+function medir(){const g=document.getElementById('grilla'),p=document.createElement('span');p.style.cssText='position:absolute;visibility:hidden;white-space:pre;letter-spacing:0';p.textContent='█'.repeat(100);g.appendChild(p);
+  g.style.letterSpacing='0';g.style.fontSize='14px';const f=14*800/p.getBoundingClientRect().width;g.style.fontSize=f+'px';g.style.letterSpacing=(8-p.getBoundingClientRect().width/100)+'px';p.remove()}
+function hash(){const h=location.hash.slice(1);E.anim=E.menu=E.lista=null;E.ayuda=false;E.sel={};E.lim=h=='limitacion';tamano(h=='80x24'?80:150);E.vista='tablero';
+  if(['grande','grande-ram','lista'].includes(h)){abrirGrande(h=='grande-ram'?'ram':h=='lista'?'gpu':'cpu',null,false);if(h=='lista')E.lista={i:0}}else if(h=='explorador')abrirExplorador();if(W==80)E.lider='gpu';pintar()}
+function paso1s(){E.tick++;E.inst=new Date();
+  for(const s of SENS){if(s.f)continue;if(E.vent&&s.t=='Ventilador'&&s.antes!=null){anotar(s,E.vent==1?0:null);continue}if(s.fijo||s.h[N-1]==null)continue;let x;[x,s.meta]=paso(s.h[N-1],s.meta,s);anotar(s,red(x,s.t))}
+  // los ligados se calculan al final, desde su Sensor de origen
+  for(const s of SENS)if(s.f&&!s.de.f)anotar(s,s.f(s.de.h[N-1]));for(const s of SENS)if(s.f&&s.de.f)anotar(s,s.f(s.de.h[N-1]));pintar()}
+const term=document.getElementById('term'),aviso=document.getElementById('sinfoco');
+term.addEventListener('keydown',tecla);
+term.addEventListener('focus',()=>aviso.textContent='');term.addEventListener('blur',()=>aviso.textContent='sin foco: hacé clic en la terminal');
+term.addEventListener('mousedown',e=>{if(E.ayuda||E.menu)return;const g=document.getElementById('grilla').getBoundingClientRect(),x=(e.clientX-g.left)/8|0,y=(e.clientY-g.top)/16|0,z=zona();E.anim=null;
+  if(E.vista=='tablero'&&!z.alta){const q=TIRAS.find(q=>y>=q[0]&&y<q[0]+2);if(q)E.lider=q[1]}
+  else if(y>=Hh-1-z.p&&y<Hh-1){const i=PL.findIndex(p=>x>=p[0]&&x<p[0]+p[1]);if(i<0)return;const c=COMP[i].id;if(E.vista=='explorador')E.comp=E.comp==c?null:c;else if(E.vista=='tablero')traer(c);else abrirGrande(c,null,false)}
+  else if(E.vista=='grande'&&!E.lista&&y==z.r.y+z.r.h-2&&x>z.r.w-Math.max(37,Math.round(z.r.w*.34)))E.lista={i:0};
+  else if(E.vista=='tablero'){const p=E.paneles.find(({rect:r})=>x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h);if(p)enfocar(p.c)}pintar()});
+addEventListener('hashchange',()=>{hash();term.focus()});quieto.addEventListener('change',pintar);
+medir();hash();term.focus({preventScroll:true});setInterval(paso1s,1000);setInterval(girar,100);
+document.fonts&&document.fonts.ready.then(()=>{medir()});
+</script></body></html>
