@@ -1,62 +1,42 @@
 //! Vista Tablero: un panel por Componente, solo con sus datos principales.
 
-use std::cmp::Ordering;
-
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 
 use crate::acumulado::Acumulado;
 use crate::colores::{
     CHAPA, CIEGO, FOSFORO_VIVO, GRAFITO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia,
 };
-use crate::fuente::{ClaseDeComponente, Componente, Id, Instantanea, Limitacion, Papel, Sensor};
+use crate::fuente::{ClaseDeComponente, Instantanea, Papel, Sensor};
 use crate::lienzo::{
     SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
 };
+use crate::principales::{Dato, Principales, sin_sensor};
+use crate::tarjetas::{Tarjeta, Tarjetas};
 
 /// El tablero se reparte en estas columnas.
 const COLUMNAS: u16 = 12;
 /// Lo que hay al abrir, si la PC lo tiene: la clase y cuántas columnas ocupa.
 const ACOMODO_INICIAL: [(ClaseDeComponente, u16); 2] =
     [(ClaseDeComponente::Gpu, 4), (ClaseDeComponente::Cpu, 6)];
+/// Las que ocupa un panel que se trae con su número.
+const AL_TRAER: u16 = 4;
 /// Desde este tamaño entra la disposición completa.
 const ANCHO_COMPLETO: u16 = 120;
 const ALTO_COMPLETO: u16 = 34;
-/// El lugar de las tarjetas de los Componentes, al pie.
-const ALTO_DE_TARJETAS: u16 = 5;
 /// Con menos que esto no se distingue ningún panel.
 const TABLERO_MINIMO: (u16, u16) = (36, 5);
-
-/// Los datos principales de una clase, en orden. El primero va en la cifra. Las demás
-/// clases todavía no tienen panel.
-fn principales(clase: ClaseDeComponente) -> &'static [Papel] {
-    match clase {
-        ClaseDeComponente::Gpu => &[
-            Papel::Temperatura,
-            Papel::Uso,
-            Papel::Ventilador,
-            Papel::Consumo,
-            Papel::MemoriaUsada,
-        ],
-        ClaseDeComponente::Cpu => &[
-            Papel::Temperatura,
-            Papel::Uso,
-            Papel::VentiladorDeCpu,
-            Papel::Consumo,
-            Papel::Reloj,
-        ],
-        _ => &[],
-    }
-}
+/// Con más de una fila de paneles, lo que necesita cada una: hasta cinco datos y los
+/// bordes.
+const ALTO_DE_FILA: u16 = 7;
 
 /// Un Componente en el tablero. Sigue en su lugar aunque el Componente no esté.
 struct Panel {
-    componente: Id,
-    clase: ClaseDeComponente,
-    nombre: String,
+    /// La posición de su tarjeta.
+    tarjeta: usize,
     columnas: u16,
 }
 
@@ -66,6 +46,10 @@ pub struct Tablero {
     foco: usize,
     /// Lo que falta del acomodo inicial porque su Componente todavía no apareció.
     por_ubicar: Vec<(ClaseDeComponente, u16)>,
+    /// Cuántas filas de paneles entran en la ventana, según el último dibujo.
+    filas_que_entran: u16,
+    /// Por qué la última tecla no hizo nada.
+    aviso: Option<&'static str>,
 }
 
 impl Default for Tablero {
@@ -74,33 +58,68 @@ impl Default for Tablero {
             paneles: Vec::new(),
             foco: 0,
             por_ubicar: ACOMODO_INICIAL.into(),
+            filas_que_entran: u16::MAX,
+            aviso: None,
         }
     }
 }
 
 impl Tablero {
-    /// Incorpora los Componentes de una Instantánea nueva.
-    pub fn actualizar(&mut self, componentes: &[Componente]) {
+    /// Ubica lo que faltaba del acomodo inicial, si ya tiene tarjeta.
+    pub fn actualizar(&mut self, tarjetas: &Tarjetas) {
         let estaba_vacio = self.paneles.is_empty();
-        self.por_ubicar.retain(|&(clase, columnas)| {
-            let Some(componente) = componentes.iter().find(|c| c.clase == clase) else {
-                return true;
-            };
-            self.paneles.push(Panel {
-                componente: componente.id.clone(),
-                clase,
-                nombre: componente.nombre.trim().into(),
-                columnas,
-            });
-            false
-        });
+        for (clase, columnas) in std::mem::take(&mut self.por_ubicar) {
+            match tarjetas.primera_de(clase) {
+                None => self.por_ubicar.push((clase, columnas)),
+                Some(tarjeta) if self.entra(columnas) => {
+                    self.paneles.push(Panel { tarjeta, columnas });
+                }
+                // El usuario ya ocupó ese lugar con otros.
+                Some(_) => {}
+            }
+        }
         if estaba_vacio {
-            let cpu = |panel: &Panel| panel.clase == ClaseDeComponente::Cpu;
+            let cpu = |p: &Panel| tarjetas.tarjeta(p.tarjeta).clase == ClaseDeComponente::Cpu;
             self.foco = self.paneles.iter().position(cpu).unwrap_or(0);
         }
     }
 
-    pub fn tecla(&mut self, tecla: KeyCode) {
+    /// Para mostrar en la cabecera hasta la próxima tecla.
+    pub fn aviso(&self) -> Option<&'static str> {
+        self.aviso
+    }
+
+    /// Lleva el foco al panel de esa tarjeta. Si no está, lo suma al final.
+    fn traer(&mut self, tarjeta: usize) {
+        if let Some(panel) = self.paneles.iter().position(|p| p.tarjeta == tarjeta) {
+            self.foco = panel;
+        } else if self.entra(AL_TRAER) {
+            self.foco = self.paneles.len();
+            self.paneles.push(Panel {
+                tarjeta,
+                columnas: AL_TRAER,
+            });
+        } else {
+            self.aviso = Some("No entra otro panel: agrandá la ventana");
+        }
+    }
+
+    /// Si queda lugar para un panel más, de ese ancho.
+    fn entra(&self, columnas: u16) -> bool {
+        let anchos = self.paneles.iter().map(|p| p.columnas);
+        let lugares = repartir(anchos.chain([columnas]));
+        cantidad_de_filas(&lugares) <= self.filas_que_entran
+    }
+
+    pub fn tecla(&mut self, tecla: KeyCode, tarjetas: &Tarjetas) {
+        self.aviso = None;
+        if let KeyCode::Char(numero @ '1'..='9') = tecla {
+            let posicion = numero as usize - '1' as usize;
+            if posicion < tarjetas.cantidad() {
+                self.traer(posicion);
+            }
+            return;
+        }
         let Some(ultimo) = self.paneles.len().checked_sub(1) else {
             return;
         };
@@ -114,9 +133,10 @@ impl Tablero {
     }
 
     pub fn dibujar(
-        &self,
+        &mut self,
         frame: &mut Frame,
         area: Rect,
+        tarjetas: &Tarjetas,
         instantanea: &Instantanea,
         acumulado: &Acumulado,
     ) {
@@ -124,84 +144,154 @@ impl Tablero {
         let completo = ventana.width >= ANCHO_COMPLETO && ventana.height >= ALTO_COMPLETO;
         let buffer = frame.buffer_mut();
         if area.height > 1 {
-            self.teclas(buffer, area);
+            self.teclas(buffer, area, tarjetas.cantidad());
         }
-        let pie = 1 + if completo { ALTO_DE_TARJETAS } else { 0 };
+        let alto_de_tarjetas = if completo { tarjetas.alto() } else { 0 };
         let zona = Rect {
-            height: area.height.saturating_sub(pie),
+            height: area.height.saturating_sub(1 + alto_de_tarjetas),
             ..area
         };
-        if zona.width < TABLERO_MINIMO.0 || zona.height < TABLERO_MINIMO.1 {
+        // Con muchas Limitaciones puede no quedar lugar ni para las tarjetas.
+        if completo && area.height > alto_de_tarjetas {
+            let pie = Rect {
+                y: zona.bottom(),
+                height: alto_de_tarjetas,
+                ..area
+            };
+            tarjetas.dibujar(
+                buffer,
+                pie,
+                self.paneles.get(self.foco).map(|p| p.tarjeta),
+                |tarjeta| self.paneles.iter().any(|p| p.tarjeta == tarjeta),
+                instantanea,
+                acumulado,
+            );
+        }
+        // Las filas vecinas comparten el borde.
+        self.filas_que_entran = (zona.height.saturating_sub(1) / (ALTO_DE_FILA - 1)).max(1);
+        let reparto = repartir(self.paneles.iter().map(|p| p.columnas));
+        let entran = cantidad_de_filas(&reparto) <= self.filas_que_entran;
+        if zona.width < TABLERO_MINIMO.0 || zona.height < TABLERO_MINIMO.1 || !entran {
             let aviso = "Falta lugar: agrandá la ventana";
             pon(buffer, area.x, area.y, aviso, Style::new().fg(TINTA_FRIA));
             return;
         }
 
-        let lugares = self.ubicar(zona, completo);
+        let (lugares, libre) = self.ubicar(zona, completo, &reparto);
         let bordes: Vec<_> = std::iter::once(zona).chain(lugares.clone()).collect();
         vigas(buffer, &bordes);
         if let Some(lugar) = lugares.get(self.foco) {
             aclarar_borde(buffer, *lugar, TINTA_APOYO);
         }
         for (i, (panel, lugar)) in self.paneles.iter().zip(&lugares).enumerate() {
-            let enfocado = i == self.foco;
-            panel.titulo(buffer, *lugar, i + 1, enfocado);
             let interior = Interior {
-                panel,
-                enfocado,
-                instantanea,
-                acumulado,
+                enfocado: i == self.foco,
+                principales: Principales {
+                    tarjeta: tarjetas.tarjeta(panel.tarjeta),
+                    instantanea,
+                    acumulado,
+                },
             };
+            let numero = panel.tarjeta + 1;
+            titulo(
+                buffer,
+                *lugar,
+                numero,
+                interior.principales.tarjeta,
+                interior.enfocado,
+            );
             interior.dibujar(buffer, *lugar);
         }
-        self.espacio_libre(buffer, zona, &lugares);
+        if let Some(libre) = libre {
+            self.espacio_libre(buffer, libre, tarjetas.cantidad());
+        }
     }
 
-    /// El rectángulo de cada panel. Los vecinos comparten el borde.
-    fn ubicar(&self, zona: Rect, completo: bool) -> Vec<Rect> {
+    /// El rectángulo de cada panel y el hueco más grande que queda. Los vecinos comparten
+    /// el borde.
+    fn ubicar(
+        &self,
+        zona: Rect,
+        completo: bool,
+        reparto: &[(u16, u16)],
+    ) -> (Vec<Rect>, Option<Rect>) {
+        let filas = cantidad_de_filas(reparto);
         let columna = |n: u16| zona.x + redondear(n * (zona.width - 1), COLUMNAS);
-        let alto = if completo {
-            redondear((zona.height - 1) * 3, 5) + 1
-        } else {
-            zona.height
+        // Dónde empieza cada fila. Una sola no estira sus paneles hasta abajo.
+        let fila = |n: u16| {
+            zona.y
+                + match filas {
+                    0 => 0,
+                    1 if completo => n * redondear((zona.height - 1) * 3, 5),
+                    _ => redondear(n * (zona.height - 1), filas),
+                }
         };
-        let mut desde = 0;
-        let ubicar = |panel: &Panel| {
-            let (x, fin) = (columna(desde), columna(desde + panel.columnas));
-            desde += panel.columnas;
-            Rect::new(x, zona.y, fin - x + 1, alto)
+        let tramo = |f: u16, desde: u16, hasta: u16| {
+            let (x, y) = (columna(desde), fila(f));
+            Rect::new(x, y, columna(hasta) - x + 1, fila(f + 1) - y + 1)
         };
-        self.paneles.iter().map(ubicar).collect()
+        let paneles = self.paneles.iter().zip(reparto);
+        let lugares = paneles.map(|(p, &(f, desde))| tramo(f, desde, desde + p.columnas));
+
+        let mut huecos = vec![Rect {
+            y: fila(filas),
+            height: zona.bottom() - fila(filas),
+            ..zona
+        }];
+        for f in 0..filas {
+            let de_la_fila = self.paneles.iter().zip(reparto).filter(|(_, l)| l.0 == f);
+            let ocupadas = de_la_fila.map(|(p, _)| p.columnas).sum();
+            if ocupadas < COLUMNAS {
+                huecos.push(tramo(f, ocupadas, COLUMNAS));
+            }
+        }
+        let libre = huecos.into_iter().max_by_key(|hueco| hueco.area());
+        (lugares.collect(), libre)
     }
 
-    /// Un cartel en lo que queda debajo de los paneles.
-    fn espacio_libre(&self, buffer: &mut Buffer, zona: Rect, lugares: &[Rect]) {
-        let desde = lugares.first().map_or(zona.y, |lugar| lugar.bottom() - 1);
-        let alto = zona.bottom() - desde;
-        if alto < 5 {
+    /// Un cartel en el hueco, que dice con qué teclas se llena.
+    fn espacio_libre(&self, buffer: &mut Buffer, hueco: Rect, tarjetas: usize) {
+        if hueco.height < 5 {
             return;
         }
-        let texto = if lugares.is_empty() {
+        let titulo = if self.paneles.is_empty() {
             "El tablero está vacío"
         } else {
             "Espacio libre"
         };
-        let x = zona.x + (zona.width - ancho(texto)) / 2;
-        pon(
-            buffer,
-            x,
-            desde + (alto - 1) / 2,
-            texto,
-            Style::new().fg(TINTA_APOYO),
-        );
+        // Desde la décima no tienen tecla.
+        let afuera = (0..tarjetas.min(9)).filter(|t| self.paneles.iter().all(|p| p.tarjeta != *t));
+        let mut teclas: Vec<_> = afuera.map(|t| (t + 1).to_string()).collect();
+        let ultima = teclas.pop();
+        let ayuda = ultima.map(|ultima| match teclas.join(", ") {
+            otras if otras.is_empty() => format!("{ultima} trae un Componente"),
+            otras => format!("{otras} o {ultima} trae un Componente"),
+        });
+        let renglones = [
+            (titulo.to_string(), TINTA_APOYO),
+            (ayuda.unwrap_or_default(), CIEGO),
+        ];
+        let y = hueco.y + hueco.height / 2 - 1;
+        for ((texto, color), y) in renglones.iter().zip(y..) {
+            if ancho(texto) + 2 <= hueco.width {
+                let x = hueco.x + (hueco.width - ancho(texto)) / 2;
+                pon(buffer, x, y, texto, Style::new().fg(*color));
+            }
+        }
     }
 
-    fn teclas(&self, buffer: &mut Buffer, area: Rect) {
+    fn teclas(&self, buffer: &mut Buffer, area: Rect, tarjetas: usize) {
         let y = area.bottom() - 1;
         let mut x = area.x + 1;
         let panel = (self.paneles.len() > 1).then_some(("Tab", "panel"));
         let resto = [("/", "Sensores"), ("r", "Mín/Máx"), ("q", "salir")];
-        for (tecla, accion) in panel.into_iter().chain(resto) {
+        let numeros = match tarjetas {
+            0 => None,
+            1 => Some("1".into()),
+            _ => Some(format!("1-{}", tarjetas.min(9))),
+        };
+        let traer = numeros.as_deref().map(|numeros| (numeros, "traer"));
+        for (tecla, accion) in traer.into_iter().chain(panel).chain(resto) {
             if x + ancho(tecla) + ancho(accion) + 3 > area.right() {
                 return;
             }
@@ -217,80 +307,51 @@ fn redondear(a: u16, b: u16) -> u16 {
     (a + b / 2) / b
 }
 
-impl Panel {
-    /// Va grabado en la viga. El del foco lleva `►` y los colores invertidos.
-    fn titulo(&self, buffer: &mut Buffer, lugar: Rect, numero: usize, enfocado: bool) {
-        let nombre = acortar(
-            &format!("{numero} {}", self.nombre),
-            lugar.width.saturating_sub(6),
-        );
-        let (marca, estilo) = if enfocado {
-            ("►", Style::new().fg(GRAFITO).bg(TINTA_APOYO))
-        } else {
-            (" ", Style::new().fg(TINTA_FRIA).bg(CHAPA))
-        };
-        let texto = format!("{marca}{nombre} ");
-        let fin = pon(buffer, lugar.x + 2, lugar.y, &texto, estilo.bold());
-        let clase = format!(" {} ", self.clase.nombre());
-        if fin + ancho(&clase) + 3 < lugar.right() {
-            let estilo = Style::new().fg(TINTA_APOYO).bg(CHAPA);
-            pon_a_la_derecha(buffer, lugar.right() - 2, lugar.y, &clase, estilo);
+/// En qué fila y desde qué columna va cada panel. El que no entra pasa a la de abajo.
+fn repartir(anchos: impl Iterator<Item = u16>) -> Vec<(u16, u16)> {
+    let (mut fila, mut desde) = (0, 0);
+    let lugares = anchos.map(|columnas| {
+        if desde + columnas > COLUMNAS {
+            (fila, desde) = (fila + 1, 0);
         }
-    }
+        let lugar = (fila, desde);
+        desde += columnas;
+        lugar
+    });
+    lugares.collect()
 }
 
-/// Un dato principal. El Sensor falta si no está en la Instantánea.
-#[derive(Clone, Copy)]
-struct Dato<'a> {
-    papel: Papel,
-    sensor: Option<&'a Sensor>,
+fn cantidad_de_filas(reparto: &[(u16, u16)]) -> u16 {
+    reparto.last().map_or(0, |(fila, _)| fila + 1)
 }
 
-impl<'a> Dato<'a> {
-    /// El Sensor con su Lectura actual, si la tiene.
-    fn vivo(self) -> Option<(&'a Sensor, f64)> {
-        let sensor = self.sensor?;
-        Some((sensor, sensor.lectura?))
-    }
-
-    fn rotulo(self) -> String {
-        let nombre = self.sensor.map(|sensor| sensor.nombre.as_str());
-        match (self.papel, nombre) {
-            // Es de otro Componente: dice quién lo mide.
-            (Papel::VentiladorDeCpu, _) => "Ventilador (Super I/O)".into(),
-            (_, None) => sin_sensor(self.papel).into(),
-            // El nombre y la unidad ya dicen qué es.
-            (Papel::Ventilador | Papel::MemoriaUsada, Some(nombre)) => nombre.into(),
-            (papel, Some(nombre)) => format!("{} {nombre}", sin_sensor(papel)),
-        }
-    }
-}
-
-/// Cómo se nombra un dato principal cuando no hay un Sensor que lo haga.
-fn sin_sensor(papel: Papel) -> &'static str {
-    match papel {
-        Papel::Temperatura => "Temperatura",
-        Papel::Uso => "Carga",
-        Papel::Ventilador | Papel::VentiladorDeCpu => "Ventilador",
-        Papel::ControlDeVentilador | Papel::ControlDeVentiladorDeCpu => "Control",
-        Papel::Consumo => "Consumo",
-        Papel::Reloj => "Reloj",
-        Papel::MemoriaUsada => "Memoria usada",
-        Papel::MemoriaDisponible => "Memoria disponible",
-        Papel::LecturaDeDisco => "Lectura",
-        Papel::EscrituraDeDisco => "Escritura",
+/// Va grabado en la viga. El del foco lleva `►` y los colores invertidos.
+fn titulo(buffer: &mut Buffer, lugar: Rect, numero: usize, tarjeta: &Tarjeta, enfocado: bool) {
+    let nombre = acortar(
+        &format!("{numero} {}", tarjeta.nombre),
+        lugar.width.saturating_sub(6),
+    );
+    let (marca, estilo) = if enfocado {
+        ("►", Style::new().fg(GRAFITO).bg(TINTA_APOYO))
+    } else {
+        (" ", Style::new().fg(TINTA_FRIA).bg(CHAPA))
+    };
+    let texto = format!("{marca}{nombre} ");
+    let fin = pon(buffer, lugar.x + 2, lugar.y, &texto, estilo.bold());
+    let clase = format!(" {} ", tarjeta.clase.nombre());
+    if fin + ancho(&clase) + 3 < lugar.right() {
+        let estilo = Style::new().fg(TINTA_APOYO).bg(CHAPA);
+        pon_a_la_derecha(buffer, lugar.right() - 2, lugar.y, &clase, estilo);
     }
 }
 
 /// Un panel por dentro, con lo que hace falta para dibujarlo.
 struct Interior<'a> {
-    panel: &'a Panel,
     enfocado: bool,
-    instantanea: &'a Instantanea,
-    acumulado: &'a Acumulado,
+    principales: Principales<'a>,
 }
 
-impl<'a> Interior<'a> {
+impl Interior<'_> {
     /// El diseño depende del tamaño, nunca del foco: al enfocar cambia solo la luz.
     fn dibujar(&self, buffer: &mut Buffer, lugar: Rect) {
         let margen = if lugar.width >= 46 { 2 } else { 1 };
@@ -300,8 +361,7 @@ impl<'a> Interior<'a> {
             width: lugar.width.saturating_sub(2 + 2 * margen),
             height: lugar.height.saturating_sub(2),
         };
-        let papeles = principales(self.panel.clase).iter();
-        let mut datos: Vec<_> = papeles.map(|papel| self.dato(*papel)).collect();
+        let mut datos = self.principales.datos();
         let mut vivos = datos.iter().enumerate();
         let primero = vivos.find_map(|(i, dato)| Some((i, dato.vivo()?)));
         let Some((en_la_cifra, (sensor, lectura))) = primero else {
@@ -320,7 +380,7 @@ impl<'a> Interior<'a> {
         let (talla, alto) =
             if reservado(Talla::MEDIANA) <= area.width && alto_mediano + filas < area.height {
                 (Talla::MEDIANA, alto_mediano)
-            } else if reservado(Talla::CHICA) <= area.width && alto_chico < area.height {
+            } else if reservado(Talla::CHICA) <= area.width && alto_chico + filas <= area.height {
                 (Talla::CHICA, alto_chico)
             } else {
                 datos.insert(0, cifra);
@@ -329,10 +389,14 @@ impl<'a> Interior<'a> {
             };
 
         let y = area.y + aire;
-        let mut rotulo = cifra.rotulo();
+        let clase = self.principales.tarjeta.clase;
+        let mut rotulo = cifra.rotulo(clase);
         if let Some(falta) = falta {
-            let nombre = sin_sensor(falta.papel).to_lowercase();
-            rotulo = format!("{rotulo}, falta la {nombre}");
+            let falta = match falta.papel {
+                Papel::VentiladorDeCpu => "el ventilador del CPU".into(),
+                papel => format!("la {}", sin_sensor(papel).to_lowercase()),
+            };
+            rotulo = format!("{rotulo}, falta {falta}");
         }
         let tinta = if self.enfocado {
             TINTA_FRIA
@@ -351,7 +415,7 @@ impl<'a> Interior<'a> {
         let abajo = y + talla.alto();
         let apoyo = Style::new().fg(TINTA_APOYO);
         pon(buffer, x, abajo - 1, sensor.tipo.unidad(), apoyo);
-        let cambio = self.cambio(sensor);
+        let cambio = self.principales.cambio(sensor);
         let texto = match &cambio {
             Some((marca, cuanto)) if x + 2 + ancho(cuanto) <= area.right() => {
                 format!("{marca} {cuanto}")
@@ -382,67 +446,19 @@ impl<'a> Interior<'a> {
         self.filas(buffer, resto, &datos, None);
     }
 
-    fn dato(&self, papel: Papel) -> Dato<'a> {
-        let componentes = &self.instantanea.componentes;
-        let sensor = if papel == Papel::VentiladorDeCpu {
-            let mut placas = componentes
-                .iter()
-                .filter(|c| c.clase == ClaseDeComponente::PlacaMadre);
-            placas.find_map(|placa| con_papel(placa, papel))
-        } else {
-            let mut componentes = componentes.iter();
-            componentes
-                .find(|c| c.id == self.panel.componente)
-                .and_then(|c| con_papel(c, papel))
-        };
-        Dato { papel, sensor }
-    }
-
-    /// Por qué un dato no tiene Lectura.
-    fn motivo(&self, papel: Papel) -> &'static str {
-        let limitaciones = &self.instantanea.limitaciones;
-        let vigente = |codigo| limitaciones.iter().any(|l| l.codigo == codigo);
-        if !usa_el_driver(self.panel.clase, papel) {
-            "sin Lectura"
-        } else if vigente(Limitacion::SIN_ADMIN) {
-            // El driver también pide permisos.
-            "sin permisos"
-        } else if vigente(Limitacion::DRIVER_NO_INSTALADO) {
-            "falta PawnIO"
-        } else if vigente(Limitacion::DRIVER_NO_RESPONDE) {
-            "PawnIO no responde"
-        } else {
-            "sin Lectura"
-        }
-    }
-
     /// El ancho no cambia porque la Lectura gane o pierda un dígito dentro de lo visto.
     fn ancho_reservado(&self, sensor: &Sensor, lectura: f64, talla: Talla) -> u16 {
-        let extremos = self.acumulado.min_max(&sensor.id);
+        let extremos = self.principales.acumulado.min_max(&sensor.id);
         let (min, max) = extremos.map_or((lectura, lectura), |e| (e.min, e.max));
         let anchos = [min, max, lectura].map(|v| talla.ancho_de(&sensor.tipo.numero(v)));
         anchos.into_iter().max().unwrap_or(0)
     }
 
-    /// Hacia dónde cambió la Lectura y cuánto, con la precisión que se muestra. `None`
-    /// si no hay con qué comparar.
-    fn cambio(&self, sensor: &Sensor) -> Option<(&'static str, String)> {
-        let visible = |lectura| sensor.tipo.numero(lectura).parse::<f64>().ok();
-        let mut recientes = self.acumulado.recientes(&sensor.id);
-        let actual = visible(recientes.next()??)?;
-        let anterior = visible(recientes.next()??)?;
-        let cuanto = sensor.tipo.numero((actual - anterior).abs());
-        Some(match actual.partial_cmp(&anterior)? {
-            Ordering::Greater => ("↑", cuanto),
-            Ordering::Less => ("↓", cuanto),
-            Ordering::Equal => ("=", "igual".into()),
-        })
-    }
-
     /// Una fila por dato. `encendido` es el Sensor que ocupa el lugar de la cifra
     /// cuando no hay espacio para dibujarla.
     fn filas(&self, buffer: &mut Buffer, area: Rect, datos: &[Dato], encendido: Option<&Sensor>) {
-        let rotulos: Vec<_> = datos.iter().map(|dato| dato.rotulo()).collect();
+        let clase = self.principales.tarjeta.clase;
+        let rotulos: Vec<_> = datos.iter().map(|dato| dato.rotulo(clase)).collect();
         let columna = rotulos.iter().map(|r| ancho(r)).max().unwrap_or(0) + 1;
         for ((dato, rotulo), y) in datos.iter().zip(&rotulos).zip(area.y..area.bottom()) {
             let renglon = Rect {
@@ -477,7 +493,7 @@ impl<'a> Interior<'a> {
         // Rótulo, Lectura, unidad, cambio y una regla de al menos ocho columnas.
         let entera = area.width >= columna + 23;
         let Some((sensor, lectura)) = dato.vivo() else {
-            let motivo = self.motivo(dato.papel);
+            let motivo = self.principales.motivo(dato.papel);
             if entera {
                 pon(buffer, area.x, y, rotulo, apoyo);
                 pon_a_la_derecha(buffer, area.x + columna + 7, y, SIN_VALOR, ciego.bold());
@@ -507,7 +523,10 @@ impl<'a> Interior<'a> {
         let valor = Style::new().fg(color).bold();
         let numero = sensor.tipo.numero(lectura);
         let unidad = sensor.tipo.unidad();
-        let cambio = self.cambio(sensor).map_or(" ", |(marca, _)| marca);
+        let cambio = self
+            .principales
+            .cambio(sensor)
+            .map_or(" ", |(marca, _)| marca);
         if entera {
             let x = area.x + columna;
             pon(buffer, area.x, y, rotulo, apoyo);
@@ -519,7 +538,8 @@ impl<'a> Interior<'a> {
                 width: area.width - columna - 15,
                 ..area
             };
-            self.regla(buffer, regla, sensor, lectura, color);
+            self.principales
+                .regla(buffer, regla, sensor, lectura, color);
         } else {
             let ocupa = ancho(&numero) + ancho(unidad) + 3;
             let lugar = area.width.saturating_sub(ocupa + 1);
@@ -532,7 +552,7 @@ impl<'a> Interior<'a> {
 
     /// La regla con el Mín y el Máx escritos a los costados.
     fn regla_larga(&self, buffer: &mut Buffer, area: Rect, sensor: &Sensor, lectura: f64) {
-        let Some(extremos) = self.acumulado.min_max(&sensor.id) else {
+        let Some(extremos) = self.principales.acumulado.min_max(&sensor.id) else {
             return;
         };
         let con_nombre = area.width >= 40;
@@ -559,70 +579,7 @@ impl<'a> Interior<'a> {
             width: fin.saturating_sub(x),
             ..area
         };
-        self.regla(buffer, regla, sensor, lectura, color);
+        self.principales
+            .regla(buffer, regla, sensor, lectura, color);
     }
-
-    /// Del Mín al Máx. El bloque lleno es la Lectura; la estela, las anteriores.
-    fn regla(&self, buffer: &mut Buffer, area: Rect, sensor: &Sensor, lectura: f64, color: Color) {
-        let Some(extremos) = self.acumulado.min_max(&sensor.id) else {
-            return;
-        };
-        if area.width < 6 {
-            return;
-        }
-        let tonos = familia(sensor.tipo);
-        let marcas = area.width - 2;
-        let riel = Style::new().fg(tonos.riel);
-        pon(buffer, area.x, area.y, "├", riel);
-        let puntos = "·".repeat(marcas.into());
-        pon(buffer, area.x + 1, area.y, &puntos, riel.bg(tonos.pista));
-        pon(buffer, area.right() - 1, area.y, "┤", riel);
-
-        let recorrido = extremos.max - extremos.min;
-        let columna = |valor: f64| {
-            let parte = if recorrido > 0.0 {
-                (valor - extremos.min) / recorrido
-            } else {
-                0.5
-            };
-            area.x + 1 + (parte * f64::from(marcas - 1)).round() as u16
-        };
-        let anteriores: Vec<_> = self.acumulado.recientes(&sensor.id).skip(1).collect();
-        let estela = Style::new().fg(tonos.medio).bg(tonos.pista);
-        // De la más vieja a la más nueva, para que la nueva quede encima.
-        for (edad, valor) in anteriores.into_iter().enumerate().rev() {
-            // Después de reiniciar Mín y Máx puede haber quedado afuera.
-            let Some(valor) = valor.filter(|v| (extremos.min..=extremos.max).contains(v)) else {
-                continue;
-            };
-            let bloque = match edad {
-                0 | 1 => "▓",
-                2 | 3 => "▒",
-                _ => "░",
-            };
-            pon(buffer, columna(valor), area.y, bloque, estela);
-        }
-        pon(
-            buffer,
-            columna(lectura),
-            area.y,
-            "█",
-            Style::new().fg(color),
-        );
-    }
-}
-
-/// El primer Sensor con ese papel, del Componente o de un subcomponente.
-fn con_papel(componente: &Componente, papel: Papel) -> Option<&Sensor> {
-    let propio = componente.sensores.iter().find(|s| s.papel == Some(papel));
-    propio.or_else(|| {
-        let mut subcomponentes = componente.subcomponentes.iter();
-        subcomponentes.find_map(|c| con_papel(c, papel))
-    })
-}
-
-/// Si la Fuente necesita PawnIO para ese dato del panel. Del CPU, todo menos la Carga,
-/// que la da Windows. La GPU informa por su propio driver.
-fn usa_el_driver(clase: ClaseDeComponente, papel: Papel) -> bool {
-    clase == ClaseDeComponente::Cpu && papel != Papel::Uso
 }

@@ -3,122 +3,48 @@
 
 mod comun;
 
-use std::time::{Duration, Instant};
-
-use comun::{HORA, apretar, componente, dashboard, dibujar, instantanea, pantalla, sensor};
-use pcmonitor::dashboard::Dashboard;
-use pcmonitor::fuente::{
-    ClaseDeComponente, Componente, ErrorFatal, Id, Instantanea, Limitacion, Papel, Sensor,
-    TipoDeSensor,
+use comun::{
+    HORA, Momento, NORMAL, abrir, apretar, cpu, dibujar, disco, gpu, pantalla, pc, ram, recorrer,
 };
+use pcmonitor::dashboard::Dashboard;
+use pcmonitor::fuente::{Componente, Id, Instantanea, Limitacion, Papel};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Color;
 
-fn principal(
-    componente: &str,
-    nombre: &str,
-    tipo: TipoDeSensor,
-    papel: Papel,
-    lectura: f64,
-) -> Sensor {
-    Sensor {
-        id: Id::new(format!("{componente}/{tipo:?}/{nombre}")),
-        papel: Some(papel),
-        ..sensor(nombre, tipo, Some(lectura))
-    }
-}
-
-fn de_clase(clase: ClaseDeComponente, componente: Componente) -> Componente {
-    Componente {
-        clase,
-        ..componente
-    }
-}
-
-/// Las Lecturas de un momento: temperatura, uso, ventilador, consumo y el quinto dato.
-type Momento = [f64; 5];
-
-fn gpu([temperatura, uso, ventilador, consumo, memoria]: Momento) -> Componente {
-    use TipoDeSensor::*;
-    let s = |nombre, tipo, papel, lectura| principal("gpu", nombre, tipo, papel, lectura);
-    let sensores = vec![
-        s("Núcleo", Temperatura, Papel::Temperatura, temperatura),
-        sensor("Punto caliente", Temperatura, None),
-        s("Núcleo", Carga, Papel::Uso, uso),
-        s("Ventilador #1", Ventilador, Papel::Ventilador, ventilador),
-        s("Total", Consumo, Papel::Consumo, consumo),
-        s("VRAM usada", Datos, Papel::MemoriaUsada, memoria),
-    ];
-    let gpu = componente("NVIDIA GeForce GTX 1650", sensores, vec![]);
-    de_clase(ClaseDeComponente::Gpu, gpu)
-}
-
-/// El CPU y la placa, que es la que mide su ventilador.
-fn cpu([temperatura, uso, ventilador, consumo, reloj]: Momento) -> [Componente; 2] {
-    use TipoDeSensor::*;
-    let s = |nombre, tipo, papel, lectura| principal("cpu", nombre, tipo, papel, lectura);
-    let sensores = vec![
-        s("Total", Carga, Papel::Uso, uso),
-        s("Paquete", Consumo, Papel::Consumo, consumo),
-        s("Núcleo #1", Reloj, Papel::Reloj, reloj),
-        s("Tctl/Tdie", Temperatura, Papel::Temperatura, temperatura),
-    ];
-    let cpu = componente("AMD Ryzen 7 5700X", sensores, vec![]);
-    let fan = s("CPU Fan", Ventilador, Papel::VentiladorDeCpu, ventilador);
-    let super_io = componente("Super I/O", vec![fan], vec![]);
-    let placa = componente("Placa madre B550", vec![], vec![super_io]);
-    [
-        de_clase(ClaseDeComponente::PlacaMadre, placa),
-        de_clase(ClaseDeComponente::Cpu, cpu),
-    ]
-}
-
-fn pc(de_la_gpu: Momento, del_cpu: Momento) -> Vec<Componente> {
-    // La Fuente no entrega la GPU primero.
-    let mut componentes: Vec<_> = cpu(del_cpu).into();
-    componentes.push(gpu(de_la_gpu));
+/// Los cinco Componentes del diseño. Lo último son la RAM y el disco.
+fn todo(de_la_gpu: Momento, del_cpu: Momento, [memoria, temperatura]: [f64; 2]) -> Vec<Componente> {
+    let mut componentes = pc(de_la_gpu, del_cpu);
+    componentes.extend(ram(memoria));
+    componentes.push(disco("NVMe 1 TB", temperatura));
     componentes
 }
 
 /// Los valores de la captura del diseño, después de haber pasado por sus Mín y Máx.
 fn como_en_el_diseno() -> Dashboard {
     abrir([
-        pc(
+        todo(
             [38.0, 4.0, 0.0, 11.2, 0.6],
             [39.4, 6.2, 980.0, 21.0, 3600.0],
+            [42.5, 31.0],
         ),
-        pc(
+        todo(
             [68.5, 96.0, 1940.0, 73.4, 3.1],
             [71.0, 88.4, 1620.0, 76.5, 4650.0],
+            [61.2, 42.0],
         ),
-        pc(
+        todo(
             [61.8, 73.0, 1600.0, 64.8, 2.8],
             [58.8, 36.0, 1390.0, 54.3, 4400.0],
+            [53.0, 37.0],
         ),
-        pc(
+        todo(
             [62.4, 74.2, 1680.0, 64.8, 2.8],
             [58.2, 34.6, 1340.0, 54.3, 4425.0],
+            [54.0, 37.0],
         ),
     ])
 }
-
-/// Un dashboard que ya mostró todas esas Instantáneas, una por segundo.
-fn abrir(guion: impl IntoIterator<Item = Vec<Componente>>) -> Dashboard {
-    recorrer(guion.into_iter().map(instantanea).collect())
-}
-
-fn recorrer(guion: Vec<Instantanea>) -> Dashboard {
-    let cantidad = guion.len() as u64;
-    let mut d = dashboard(guion.into_iter().map(Ok::<_, ErrorFatal>));
-    let inicio = Instant::now();
-    for segundo in 0..cantidad {
-        d.avanzar(inicio + Duration::from_secs(segundo)).unwrap();
-    }
-    d
-}
-
-const NORMAL: Momento = [50.0, 20.0, 1000.0, 40.0, 2.0];
 
 fn con_limitaciones(componentes: Vec<Componente>, limitaciones: Vec<Limitacion>) -> Dashboard {
     recorrer(vec![Instantanea {
@@ -159,7 +85,7 @@ fn cpu_sin_driver() -> Vec<Componente> {
 
 // Leída de `docs/design/tablero-nave/desktop-1280.png`. Cambian la estela, que depende
 // de las Lecturas anteriores, y lo que todavía no existe: el ventilador dibujado, las
-// tarjetas y las teclas que las usan.
+// teclas de otros tickets.
 const CAPTURA: &str = "
 ┏━ 1 NVIDIA GeForce GTX 1650 ━━━━━━━━━━━━━━━ GPU ━┳━►2 AMD Ryzen 7 5700X ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ CPU ━┳━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃                                                 ┃                                                                         ┃                        ┃
@@ -182,6 +108,15 @@ const CAPTURA: &str = "
 ┃                                                 ┃                                                                         ┃                        ┃
 ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛                        ┃";
 
+// De la misma captura. Las que están en el tablero también dicen su Lectura, como pide
+// la spec, y los nombres son los que da la Fuente.
+const TARJETAS: &str = "
+ ▗▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▖  ▗▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▖  ▗▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▖  ▗▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▖  ▗▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▖
+    1  GeForce GTX 1650 GPU      ►2  Ryzen 7 5700X    CPU       3  madre B550     Placa       4  DDR4 32 GB       RAM       5  NVMe 1 TB      Disco
+       62.4 °C ↑  ├·····█·┤          58.2 °C ↓  ├····█··┤          1340 RPM ↓  ├···█··┤          54.0 % ↑  ├····█···┤          37.0 °C =  ├···█···┤
+       en el tablero                 en el tablero                 fuera del tablero             fuera del tablero             fuera del tablero
+ ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▘  ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▘  ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▘  ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▘  ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▘";
+
 #[test]
 fn al_abrir_se_ve_el_tablero_del_diseno_con_la_gpu_y_el_cpu() {
     let mut d = como_en_el_diseno();
@@ -196,18 +131,24 @@ fn al_abrir_se_ve_el_tablero_del_diseno_con_la_gpu_y_el_cpu() {
     assert!(filas[0].contains("►Tablero"), "{}", filas[0]);
     assert!(
         filas[0].ends_with(&format!(
-            "11 Sensores    Mín/Máx desde {HORA}    Instantánea {HORA}"
+            "19 Sensores    Mín/Máx desde {HORA}    Instantánea {HORA}"
         )),
         "{}",
         filas[0]
     );
     assert_eq!(filas[26].trim_matches(['┃', ' ']), "Espacio libre");
     assert!(filas[33].starts_with('┗') && filas[33].ends_with('┛'));
-    // El lugar de las tarjetas.
-    assert_eq!(filas[34..39], [""; 5]);
+    assert_eq!(
+        filas[27].trim_matches(['┃', ' ']),
+        "3, 4 o 5 trae un Componente"
+    );
+    assert_eq!(
+        sin_estela[34..39].join("\n"),
+        TARJETAS.trim_start_matches('\n')
+    );
     assert_eq!(
         filas[39].trim(),
-        "Tab  panel   /  Sensores   r  Mín/Máx   q  salir"
+        "1-5  traer   Tab  panel   /  Sensores   r  Mín/Máx   q  salir"
     );
 }
 
@@ -508,14 +449,14 @@ fn un_componente_que_llega_tarde_entra_sin_mover_a_los_que_estaban() {
 }
 
 #[test]
-fn con_dos_gpu_se_ve_la_primera() {
+fn con_dos_gpu_abre_con_la_primera() {
     let mut segunda = gpu([99.0; 5]);
     segunda.id = Id::new("otra");
     segunda.nombre = "Otra GPU".into();
     let mut d = abrir([vec![gpu(NORMAL), segunda]]);
 
     assert_eq!(enfocado(&mut d), "1 NVIDIA GeForce GTX 1650");
-    assert!(!pantalla(&mut d, 150, 40).join("\n").contains("Otra GPU"));
+    assert!(!pantalla(&mut d, 150, 40)[1].contains("Otra GPU"));
 }
 
 #[test]

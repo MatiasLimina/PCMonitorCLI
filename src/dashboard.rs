@@ -16,6 +16,7 @@ use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limit
 use crate::lienzo::{ancho, pon, pon_a_la_derecha};
 use crate::panel_dividido::PanelDividido;
 use crate::tablero::Tablero;
+use crate::tarjetas::Tarjetas;
 
 /// Cada cuánto se pide una Instantánea.
 const REFRESCO: Duration = Duration::from_secs(1);
@@ -54,6 +55,8 @@ pub struct Dashboard {
     /// Desde cuándo valen el Mín y el Máx.
     medida_desde: String,
     vista: Vista,
+    /// Un Componente conserva la suya, y su número, hasta cerrar la app.
+    tarjetas: Tarjetas,
     tablero: Tablero,
     exploracion: Exploracion,
     /// Las dos se actualizan siempre, así cada una vuelve como estaba.
@@ -82,6 +85,7 @@ impl Dashboard {
             leida_a_las: String::new(),
             medida_desde: String::new(),
             vista: Vista::Tablero,
+            tarjetas: Tarjetas::default(),
             tablero: Tablero::default(),
             exploracion: Exploracion::Arbol,
             arbol: Arbol::default(),
@@ -106,7 +110,8 @@ impl Dashboard {
             .actualizar(&self.instantanea.componentes, &nueva.componentes);
         self.panel_dividido
             .actualizar(&self.instantanea.componentes, &nueva.componentes);
-        self.tablero.actualizar(&nueva.componentes);
+        self.tarjetas.actualizar(&nueva.componentes);
+        self.tablero.actualizar(&self.tarjetas);
         self.acumulado.actualizar(&nueva.componentes);
         self.leida_a_las = (self.hora)();
         if self.proximo_pedido.is_none() {
@@ -145,7 +150,7 @@ impl Dashboard {
             KeyCode::Char('/') => self.vista = Vista::Explorador,
             KeyCode::Esc => self.vista = Vista::Tablero,
             otra => match self.vista {
-                Vista::Tablero => self.tablero.tecla(otra),
+                Vista::Tablero => self.tablero.tecla(otra, &self.tarjetas),
                 Vista::Explorador => self.explorar(otra),
             },
         }
@@ -187,8 +192,13 @@ impl Dashboard {
         let componentes = &self.instantanea.componentes;
         match (self.vista, self.exploracion) {
             (Vista::Tablero, _) => {
-                self.tablero
-                    .dibujar(frame, cuerpo, &self.instantanea, &self.acumulado);
+                self.tablero.dibujar(
+                    frame,
+                    cuerpo,
+                    &self.tarjetas,
+                    &self.instantanea,
+                    &self.acumulado,
+                );
             }
             (Vista::Explorador, Exploracion::Arbol) => {
                 self.arbol
@@ -226,6 +236,16 @@ impl Dashboard {
             } else {
                 pon(buffer, x, y, &format!(" {texto} "), chapa.fg(TINTA_APOYO))
             } + 1;
+        }
+        if self.vista == Vista::Tablero
+            && let Some(aviso) = self.tablero.aviso()
+        {
+            // Manda sobre las pestañas si la ventana es angosta.
+            if x + ancho(aviso) + 2 > area.right() {
+                pon(buffer, area.x, y, &" ".repeat(area.width.into()), chapa);
+            }
+            pon_a_la_derecha(buffer, area.right() - 1, y, aviso, nombre);
+            return;
         }
         // Lo más completo que entre.
         let entra = |texto: &String| x + ancho(texto) + 2 <= area.right();

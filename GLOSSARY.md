@@ -55,3 +55,7 @@ _Avoid_: Dashboard, inicio, resumen
 **Panel**:
 El recuadro de un Componente en el Tablero.
 _Avoid_: Widget, ventana
+
+**Tarjeta**:
+El recuadro chico al pie del Tablero, con el número y la Lectura principal de un Componente. Está siempre, tenga o no Panel. Toda la RAM comparte una, y la clase "Otro" no tiene.
+_Avoid_: Placa, ficha
