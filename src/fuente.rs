@@ -26,6 +26,8 @@ pub struct Instantanea {
 pub struct Componente {
     pub id: Id,
     pub nombre: String,
+    /// Solo la llevan los de primer nivel. La de un subcomponente es `Otro`.
+    pub clase: ClaseDeComponente,
     pub sensores: Vec<Sensor>,
     pub subcomponentes: Vec<Componente>,
 }
@@ -35,8 +37,58 @@ pub struct Sensor {
     pub id: Id,
     pub nombre: String,
     pub tipo: TipoDeSensor,
+    /// `None` si no es uno de los principales o si la Fuente no lo reconoce.
+    pub papel: Option<Papel>,
     /// `None` si el Sensor fue detectado pero no entrega valor.
     pub lectura: Option<f64>,
+}
+
+/// Qué pieza de hardware es un Componente. La asigna la Fuente y nadie la deduce del
+/// nombre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClaseDeComponente {
+    Gpu,
+    Cpu,
+    PlacaMadre,
+    /// La memoria física, la virtual y cada módulo son Componentes separados.
+    Ram,
+    Disco,
+    Otro,
+}
+
+impl ClaseDeComponente {
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Self::Gpu => "GPU",
+            Self::Cpu => "CPU",
+            Self::PlacaMadre => "Placa",
+            Self::Ram => "RAM",
+            Self::Disco => "Disco",
+            Self::Otro => "Otro",
+        }
+    }
+}
+
+/// Por qué un Sensor es uno de los principales de su Componente. En una placa madre
+/// pueden repetirse `Temperatura`, `Ventilador` y `ControlDeVentilador`; los demás
+/// los lleva un solo Sensor por Componente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Papel {
+    Temperatura,
+    /// La Carga del Componente entero.
+    Uso,
+    Ventilador,
+    ControlDeVentilador,
+    /// Lo mide la placa madre, no el CPU.
+    VentiladorDeCpu,
+    ControlDeVentiladorDeCpu,
+    Consumo,
+    Reloj,
+    /// La física en la RAM, y la propia en una GPU.
+    MemoriaUsada,
+    MemoriaDisponible,
+    LecturaDeDisco,
+    EscrituraDeDisco,
 }
 
 /// Identidad de un Componente o un Sensor: única dentro de la Instantánea y
@@ -109,21 +161,51 @@ impl TipoDeSensor {
 
     /// La Lectura con la unidad que fija el Tipo.
     pub fn formatear(self, lectura: f64) -> String {
+        let numero = self.numero(lectura);
+        match self.unidad() {
+            "" => numero,
+            unidad => format!("{numero} {unidad}"),
+        }
+    }
+
+    /// La Lectura sin la unidad.
+    pub fn numero(self, lectura: f64) -> String {
+        format!("{lectura:.*}", self.decimales())
+    }
+
+    /// Vacía si el glosario no le fija una.
+    pub fn unidad(self) -> &'static str {
         match self {
-            Self::Temperatura => format!("{lectura:.1} °C"),
-            Self::Ventilador => format!("{lectura:.0} RPM"),
-            Self::Consumo => format!("{lectura:.1} W"),
-            Self::ControlDeVentilador | Self::Nivel => format!("{lectura:.0} %"),
-            Self::Carga => format!("{lectura:.1} %"),
-            Self::Reloj => format!("{lectura:.0} MHz"),
-            Self::Voltaje => format!("{lectura:.3} V"),
-            Self::Corriente => format!("{lectura:.1} A"),
-            Self::Datos => format!("{lectura:.1} GB"),
-            Self::Throughput => format!("{lectura:.1} MB/s"),
-            Self::Tiempo => format!("{lectura:.0} h"),
-            // El glosario no le fija unidad a los timings.
-            Self::Timing => format!("{lectura:.0}"),
-            Self::Otro => format!("{lectura:.2}"),
+            Self::Temperatura => "°C",
+            Self::Consumo => "W",
+            Self::Ventilador => "RPM",
+            Self::ControlDeVentilador | Self::Carga | Self::Nivel => "%",
+            Self::Reloj => "MHz",
+            Self::Voltaje => "V",
+            Self::Corriente => "A",
+            Self::Datos => "GB",
+            Self::Throughput => "MB/s",
+            Self::Tiempo => "h",
+            Self::Timing | Self::Otro => "",
+        }
+    }
+
+    fn decimales(self) -> usize {
+        match self {
+            Self::Voltaje => 3,
+            Self::Otro => 2,
+            Self::Temperatura
+            | Self::Consumo
+            | Self::Carga
+            | Self::Corriente
+            | Self::Datos
+            | Self::Throughput => 1,
+            Self::Ventilador
+            | Self::ControlDeVentilador
+            | Self::Reloj
+            | Self::Tiempo
+            | Self::Timing
+            | Self::Nivel => 0,
         }
     }
 }
@@ -139,6 +221,8 @@ pub struct Limitacion {
 impl Limitacion {
     /// Se lista antes que las demás.
     pub const SIN_ADMIN: &str = "sin_admin";
+    pub const DRIVER_NO_INSTALADO: &str = "driver_no_instalado";
+    pub const DRIVER_NO_RESPONDE: &str = "driver_no_responde";
 
     pub fn sin_admin() -> Self {
         Self::new(
@@ -150,7 +234,7 @@ impl Limitacion {
 
     pub fn driver_no_instalado() -> Self {
         Self::new(
-            "driver_no_instalado",
+            Self::DRIVER_NO_INSTALADO,
             "Falta el driver PawnIO (temperatura del CPU, ventiladores). Instalalo con \
              `winget install namazso.PawnIO` o desde pawnio.eu y volvé a abrir la app.",
         )
@@ -158,7 +242,7 @@ impl Limitacion {
 
     pub fn driver_no_responde() -> Self {
         Self::new(
-            "driver_no_responde",
+            Self::DRIVER_NO_RESPONDE,
             "PawnIO está instalado pero no responde. Actualizalo o reiniciá Windows; si sigue \
              igual, puede estar bloqueándolo un anti-cheat.",
         )

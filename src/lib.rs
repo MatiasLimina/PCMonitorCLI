@@ -7,6 +7,7 @@ pub mod fuente;
 pub mod fuente_lhm;
 mod lista;
 mod panel_dividido;
+mod principales_lhm;
 pub mod sistema;
 
 // Los datos falsos existen solo al desarrollar: con `--release` no se compilan.
