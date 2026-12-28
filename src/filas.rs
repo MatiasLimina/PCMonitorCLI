@@ -7,9 +7,7 @@ use ratatui::widgets::{Cell, Row};
 
 use crate::acumulado::{Acumulado, Cambio};
 use crate::fuente::{Componente, Id, Sensor, TipoDeSensor};
-
-/// Lo que se muestra donde no hay valor, para distinguirlo de un cero.
-const SIN_VALOR: &str = "—";
+use crate::lienzo::SIN_VALOR;
 
 /// Identidad de una fila. No depende de su posición, así sobrevive a un refresco.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

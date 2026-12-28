@@ -1,26 +1,22 @@
 //! Primer punto de prueba de la spec: Instantáneas y teclas adentro, texto en
-//! pantalla afuera. El reloj lo mueve cada test, así que nadie espera.
+//! pantalla afuera. El reloj lo mueve cada test, así que nadie espera. Acá está lo
+//! común a todas las vistas y la exploración con el Árbol y el Panel dividido; el
+//! tablero, en `tests/tablero.rs`.
 
-use std::collections::VecDeque;
+mod comun;
+
 use std::time::{Duration, Instant};
 
+use comun::{FuenteGuionada, HORA, apretar, componente, instantanea, pantalla, sensor, tecla};
 use pcmonitor::dashboard::{Dashboard, Orden};
 use pcmonitor::fuente::{
-    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Limitacion, Sensor, TipoDeSensor,
+    Componente, ErrorFatal, Id, Instantanea, Limitacion, Sensor, TipoDeSensor,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-/// Entrega, en orden, lo que escribió el test. `None` es que todavía no hay respuesta.
-struct FuenteGuionada(VecDeque<Option<Result<Instantanea, ErrorFatal>>>);
-
-impl FuenteDeSensores for FuenteGuionada {
-    fn instantanea(&mut self) -> Option<Result<Instantanea, ErrorFatal>> {
-        self.0.pop_front().expect("el dashboard pidió de más")
-    }
-}
-
+/// Un dashboard con la exploración abierta.
 fn dashboard(guion: impl IntoIterator<Item = Result<Instantanea, ErrorFatal>>) -> Dashboard {
     dashboard_con_demoras(guion.into_iter().map(Some))
 }
@@ -28,51 +24,9 @@ fn dashboard(guion: impl IntoIterator<Item = Result<Instantanea, ErrorFatal>>) -
 fn dashboard_con_demoras(
     guion: impl IntoIterator<Item = Option<Result<Instantanea, ErrorFatal>>>,
 ) -> Dashboard {
-    Dashboard::new(
-        Box::new(FuenteGuionada(guion.into_iter().collect())),
-        Some("prueba".into()),
-    )
-}
-
-fn componente(nombre: &str, sensores: Vec<Sensor>, subcomponentes: Vec<Componente>) -> Componente {
-    Componente {
-        id: Id::new(nombre),
-        nombre: nombre.into(),
-        sensores,
-        subcomponentes,
-    }
-}
-
-fn sensor(nombre: &str, tipo: TipoDeSensor, lectura: Option<f64>) -> Sensor {
-    Sensor {
-        id: Id::new(format!("{tipo:?}/{nombre}")),
-        nombre: nombre.into(),
-        tipo,
-        lectura,
-    }
-}
-
-fn instantanea(componentes: Vec<Componente>) -> Instantanea {
-    Instantanea {
-        componentes,
-        limitaciones: vec![],
-    }
-}
-
-fn pantalla(dashboard: &mut Dashboard, ancho: u16, alto: u16) -> Vec<String> {
-    let mut terminal = Terminal::new(TestBackend::new(ancho, alto)).unwrap();
-    terminal.draw(|frame| dashboard.dibujar(frame)).unwrap();
-    let buffer = terminal.backend().buffer();
-    buffer
-        .content
-        .chunks(ancho as usize)
-        .map(|fila| fila.iter().map(|c| c.symbol()).collect::<String>())
-        .map(|fila| fila.trim_end().to_string())
-        .collect()
-}
-
-fn tecla(codigo: KeyCode) -> KeyEvent {
-    KeyEvent::new(codigo, KeyModifiers::NONE)
+    let mut d = comun::dashboard_con_demoras(guion);
+    apretar(&mut d, [KeyCode::Char('/')]);
+    d
 }
 
 /// Las filas del Árbol sin los valores, en una terminal con lugar para `alto` filas.
@@ -169,12 +123,6 @@ fn e_expande_todo_y_c_colapsa_todo() {
             "          VRM",
         ]
     );
-}
-
-fn apretar(d: &mut Dashboard, teclas: impl IntoIterator<Item = KeyCode>) {
-    for codigo in teclas {
-        d.tecla(tecla(codigo));
-    }
 }
 
 /// La fila seleccionada, sin sangría ni marcas. Falla si no está en pantalla.
@@ -853,39 +801,45 @@ fn el_nombre_del_escenario_esta_siempre_en_pantalla() {
 #[test]
 fn sin_escenario_no_habla_de_datos_falsos() {
     let fuente = FuenteGuionada([Some(con_temperatura(41.0))].into());
-    let mut d = Dashboard::new(Box::new(fuente), None);
+    let mut d = Dashboard::new(Box::new(fuente), None, || HORA.into());
 
     d.avanzar(Instant::now()).unwrap();
 
-    assert_eq!(pantalla(&mut d, 60, 5)[0], "PCMonitor");
+    let filas = pantalla(&mut d, 60, 5);
+    assert!(filas[0].starts_with(" PCMonitor"), "{filas:#?}");
+    assert!(!filas.join("\n").contains("DATOS FALSOS"), "{filas:#?}");
 }
 
 #[test]
-fn q_esc_y_ctrl_c_cierran_la_app() {
-    let mut d = dashboard([]);
+fn q_y_ctrl_c_cierran_la_app_desde_cualquier_vista() {
+    let mut en_el_tablero = comun::dashboard([]);
+    let mut explorando = dashboard([]);
     let ctrl = |codigo| KeyEvent::new(codigo, KeyModifiers::CONTROL);
-
-    for salir in [
-        tecla(KeyCode::Char('q')),
-        tecla(KeyCode::Esc),
-        ctrl(KeyCode::Char('c')),
-        // Así llega con Bloq Mayús.
-        ctrl(KeyCode::Char('C')),
-    ] {
-        assert_eq!(d.tecla(salir), Orden::Salir, "{salir:?}");
-    }
-
     let soltar_q = KeyEvent::new_with_kind(
         KeyCode::Char('q'),
         KeyModifiers::NONE,
         KeyEventKind::Release,
     );
-    for seguir in [
-        tecla(KeyCode::Char('c')),
-        tecla(KeyCode::Char('x')),
-        soltar_q,
-    ] {
-        assert_eq!(d.tecla(seguir), Orden::Seguir, "{seguir:?}");
+
+    for d in [&mut en_el_tablero, &mut explorando] {
+        for salir in [
+            tecla(KeyCode::Char('q')),
+            ctrl(KeyCode::Char('c')),
+            // Así llega con Bloq Mayús.
+            ctrl(KeyCode::Char('C')),
+        ] {
+            assert_eq!(d.tecla(salir), Orden::Salir, "{salir:?}");
+        }
+        for seguir in [
+            tecla(KeyCode::Char('c')),
+            tecla(KeyCode::Char('x')),
+            soltar_q,
+            // Vuelve al tablero, y ahí no hace nada.
+            tecla(KeyCode::Esc),
+            tecla(KeyCode::Esc),
+        ] {
+            assert_eq!(d.tecla(seguir), Orden::Seguir, "{seguir:?}");
+        }
     }
 }
 
@@ -914,6 +868,17 @@ fn con_limitaciones(limitaciones: Vec<Limitacion>) -> Result<Instantanea, ErrorF
         limitaciones,
         ..pc()?
     })
+}
+
+/// Una Limitación como se ve cuando entra en un renglón.
+fn con_marca(texto: &str) -> String {
+    format!("  Limitación  {texto}")
+}
+
+/// Las filas en un solo texto, sin la sangría de los renglones que siguen.
+fn de_corrido(filas: &[String]) -> String {
+    let palabras: Vec<_> = filas.iter().flat_map(|f| f.split_whitespace()).collect();
+    palabras.join(" ")
 }
 
 /// Lo que hay entre el título y el encabezado de la tabla.
@@ -952,7 +917,7 @@ fn el_banner_muestra_una_linea_por_limitacion_con_sin_admin_primero() {
         let mut d = dashboard([con_limitaciones(limitaciones)]);
         d.avanzar(Instant::now()).unwrap();
 
-        let esperado: Vec<_> = textos.iter().map(|texto| format!("! {texto}")).collect();
+        let esperado: Vec<_> = textos.iter().map(|texto| con_marca(texto)).collect();
         assert_eq!(banner(&mut d, 200, 20), esperado);
     }
 }
@@ -967,19 +932,26 @@ fn todas() -> Vec<Limitacion> {
 
 #[test]
 fn el_texto_del_banner_se_lee_completo_en_una_terminal_angosta() {
-    for ancho in [20, 40, 80, 120] {
+    for (ancho, marca) in [
+        (20, "!"),
+        (40, "!"),
+        (80, "Limitación"),
+        (120, "Limitación"),
+    ] {
         let mut d = dashboard([con_limitaciones(todas())]);
         d.avanzar(Instant::now()).unwrap();
 
         let filas = pantalla(&mut d, ancho, 50);
         for texto in [SIN_ADMIN, DRIVER_NO_INSTALADO, DRIVER_NO_RESPONDE] {
-            let texto = format!("! {texto}");
+            let texto = format!("{marca} {texto}");
             assert!(
-                filas.join(" ").contains(&texto),
+                de_corrido(&filas).contains(&texto),
                 "ancho {ancho}: {filas:#?}"
             );
         }
-        let comienzos = filas.iter().filter(|fila| fila.starts_with("! "));
+        let comienzos = filas
+            .iter()
+            .filter(|fila| fila.trim_start().starts_with(marca));
         assert_eq!(comienzos.count(), 3, "cada una empieza en su propia fila");
     }
 }
@@ -989,17 +961,23 @@ fn si_falta_alto_el_arbol_cede_lugar_y_el_titulo_sigue() {
     let mut d = dashboard([con_limitaciones(todas())]);
     d.avanzar(Instant::now()).unwrap();
 
-    let filas = pantalla(&mut d, 80, 7);
+    let filas = pantalla(&mut d, 80, 8);
     assert!(filas[0].contains("DATOS FALSOS: prueba"), "{filas:#?}");
     assert_eq!(
-        filas[1..].join(" "),
-        format!("! {SIN_ADMIN} ! {DRIVER_NO_INSTALADO} ! {DRIVER_NO_RESPONDE}")
+        de_corrido(&filas[1..]),
+        format!(
+            "Limitación {SIN_ADMIN} Limitación {DRIVER_NO_INSTALADO} Limitación \
+             {DRIVER_NO_RESPONDE}"
+        )
     );
 
     // Ni siquiera entra el banner: el título sigue y nada se rompe.
     let filas = pantalla(&mut d, 80, 3);
     assert!(filas[0].contains("DATOS FALSOS: prueba"), "{filas:#?}");
-    assert!(filas[1].starts_with("! Sin permisos"), "{filas:#?}");
+    assert!(
+        filas[1].starts_with("  Limitación  Sin permisos"),
+        "{filas:#?}"
+    );
     pantalla(&mut d, 1, 1);
 }
 
@@ -1012,7 +990,7 @@ fn el_banner_no_se_puede_descartar_y_se_va_con_la_ultima_limitacion() {
     ]);
     let inicio = Instant::now();
     let segundo = |i| inicio + Duration::from_secs(i);
-    let visible = [format!("! {SIN_ADMIN}")];
+    let visible = [con_marca(SIN_ADMIN)];
     d.avanzar(segundo(0)).unwrap();
 
     apretar(
@@ -1046,7 +1024,7 @@ fn el_dashboard_muestra_el_texto_de_la_fuente_aunque_no_conozca_el_codigo() {
 
     assert_eq!(
         banner(&mut d, 80, 20),
-        ["! Un texto que solo conoce la Fuente."]
+        [con_marca("Un texto que solo conoce la Fuente.")]
     );
 }
 
@@ -1380,8 +1358,8 @@ fn el_banner_y_r_andan_igual_en_el_panel_dividido() {
     let ahora = Instant::now();
     d.avanzar(ahora + d.espera(ahora)).unwrap();
     let valores = |d: &mut Dashboard| {
-        let filas = pantalla(d, 100, 5);
-        assert_eq!(filas[1], format!("! {SIN_ADMIN}"));
+        let filas = pantalla(d, 110, 5);
+        assert_eq!(filas[1], con_marca(SIN_ADMIN));
         let columnas: Vec<_> = filas[4].split_whitespace().collect();
         columnas.join(" ")
     };

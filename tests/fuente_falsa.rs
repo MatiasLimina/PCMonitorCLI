@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 
-use pcmonitor::fuente::{Componente, FuenteDeSensores, Id, Sensor, TipoDeSensor};
+use pcmonitor::fuente::{
+    ClaseDeComponente, Componente, FuenteDeSensores, Id, Papel, Sensor, TipoDeSensor,
+};
 use pcmonitor::fuente_falsa::{Escenario, FuenteFalsa};
 
 /// Los Componentes de varios pedidos seguidos a una Fuente recién creada.
@@ -154,7 +156,7 @@ fn sin_admin_y_sin_driver_traen_solo_los_sensores_que_se_podrian_leer() {
         let pedidos = pedidos(escenario, 1);
         let ram = pedidos[0].iter().find(|c| c.id == Id::new("ram")).unwrap();
         let nombres: Vec<_> = ram.sensores.iter().map(|s| s.nombre.as_str()).collect();
-        assert_eq!(nombres, ["Memoria", "Usada"]);
+        assert_eq!(nombres, ["Memoria", "Usada", "Disponible"]);
         assert_eq!(tipos(escenario, "gpu"), tipos(Escenario::Normal, "gpu"));
     }
     // El estado del disco no usa el driver, pero sí pide permisos.
@@ -166,6 +168,68 @@ fn sin_admin_y_sin_driver_traen_solo_los_sensores_que_se_podrian_leer() {
         tipos(Escenario::SinAdmin, "disco"),
         HashSet::from([Throughput])
     );
+}
+
+#[test]
+fn normal_trae_todas_las_clases_con_sus_papeles_y_varios_discos() {
+    use ClaseDeComponente::*;
+    let pedidos = pedidos(Escenario::Normal, 1);
+    let papeles = |clase| -> Vec<HashSet<Papel>> {
+        let componentes = pedidos[0].iter().filter(|c| c.clase == clase);
+        componentes
+            .map(|c| {
+                let sensores = sensores(std::slice::from_ref(c));
+                sensores.iter().filter_map(|s| s.papel).collect()
+            })
+            .collect()
+    };
+
+    let casos: [(_, &[Papel]); 5] = [
+        (
+            Gpu,
+            &[
+                Papel::Temperatura,
+                Papel::Uso,
+                Papel::Ventilador,
+                Papel::Consumo,
+                Papel::MemoriaUsada,
+            ],
+        ),
+        (
+            Cpu,
+            &[Papel::Temperatura, Papel::Uso, Papel::Consumo, Papel::Reloj],
+        ),
+        (
+            PlacaMadre,
+            &[
+                Papel::Temperatura,
+                Papel::VentiladorDeCpu,
+                Papel::ControlDeVentiladorDeCpu,
+                Papel::Ventilador,
+                Papel::ControlDeVentilador,
+            ],
+        ),
+        (
+            Ram,
+            &[Papel::Uso, Papel::MemoriaUsada, Papel::MemoriaDisponible],
+        ),
+        (
+            Disco,
+            &[
+                Papel::Temperatura,
+                Papel::LecturaDeDisco,
+                Papel::EscrituraDeDisco,
+            ],
+        ),
+    ];
+    for (clase, esperados) in casos {
+        let traidos = papeles(clase);
+        assert!(!traidos.is_empty(), "falta {clase:?}");
+        for papeles in traidos {
+            assert_eq!(papeles, esperados.iter().copied().collect(), "{clase:?}");
+        }
+    }
+    assert!(papeles(Disco).len() > 1, "un solo disco");
 }
 
 /// El CI busca esta marca para comprobar que la versión de distribución no los trae.

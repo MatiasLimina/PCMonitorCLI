@@ -23,8 +23,10 @@ use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::fuente::{
-    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Limitacion, Sensor, TipoDeSensor,
+    ClaseDeComponente, Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Limitacion,
+    Sensor, TipoDeSensor,
 };
+use crate::principales_lhm;
 use crate::sistema::Sistema;
 
 /// Cuánto se espera al auxiliar antes de darlo por colgado.
@@ -162,7 +164,7 @@ impl FuenteDeSensores for FuenteLhm {
 fn leer(linea: &[u8]) -> Result<Vec<Componente>, String> {
     match serde_json::from_slice(linea) {
         Ok(Respuesta::Componentes(componentes)) => {
-            Ok(Traduccion::default().componentes(componentes))
+            Ok(Traduccion::default().primer_nivel(componentes))
         }
         Ok(Respuesta::Error(motivo)) => Err(format!("no pudo leerlos: {motivo}")),
         Err(error) => Err(format!("respondió algo que no se entiende: {error}")),
@@ -333,10 +335,21 @@ struct Traduccion {
 }
 
 impl Traduccion {
+    /// Los Componentes de primer nivel, con su clase y sus Sensores principales.
+    fn primer_nivel(&mut self, lhm: Vec<ComponenteLhm>) -> Vec<Componente> {
+        let identificadores: Vec<_> = lhm.iter().map(|c| c.identificador.clone()).collect();
+        let mut componentes = self.componentes(lhm);
+        for (componente, identificador) in componentes.iter_mut().zip(&identificadores) {
+            principales_lhm::marcar(componente, identificador);
+        }
+        componentes
+    }
+
     fn componentes(&mut self, lhm: Vec<ComponenteLhm>) -> Vec<Componente> {
         let traducir = |lhm: ComponenteLhm| Componente {
             id: self.id(&lhm.identificador, &lhm.nombre),
             nombre: lhm.nombre,
+            clase: ClaseDeComponente::Otro,
             sensores: lhm.sensores.into_iter().map(|s| self.sensor(s)).collect(),
             subcomponentes: self.componentes(lhm.subcomponentes),
         };
@@ -349,6 +362,7 @@ impl Traduccion {
             id: self.id(&lhm.identificador, &lhm.nombre),
             nombre: lhm.nombre,
             tipo,
+            papel: None,
             lectura: lhm.valor.map(|valor| valor / por_unidad),
         }
     }

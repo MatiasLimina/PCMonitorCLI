@@ -13,7 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pcmonitor::fuente::{
-    Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Sensor, TipoDeSensor,
+    ClaseDeComponente, Componente, ErrorFatal, FuenteDeSensores, Id, Instantanea, Papel, Sensor,
+    TipoDeSensor,
 };
 use pcmonitor::fuente_lhm::{Esperas, FuenteLhm};
 use pcmonitor::sistema::{PawnIo, Sistema};
@@ -425,6 +426,211 @@ fn la_grabacion_de_la_pc_de_referencia_llega_entera_a_la_instantanea() {
             .count()
     };
     assert_eq!((sin_lectura(&primera), sin_lectura(&segunda)), (9, 3));
+}
+
+/// Los Sensores que tienen un papel, con el nombre de su Componente.
+fn papeles(componentes: &[Componente]) -> Vec<(&str, &str, Papel)> {
+    aplanar(componentes)
+        .into_iter()
+        .filter_map(|(componente, s)| Some((componente, s.nombre.as_str(), s.papel?)))
+        .collect()
+}
+
+#[test]
+fn cada_componente_de_la_pc_de_referencia_lleva_su_clase() {
+    use ClaseDeComponente::*;
+    let instalacion = Instalacion::con_guion(&GRABACION.lines().collect::<Vec<_>>());
+
+    let componentes = pedir(&mut instalacion.fuente()).unwrap().componentes;
+
+    let clases: Vec<_> = componentes
+        .iter()
+        .map(|c| (c.nombre.trim(), c.clase))
+        .collect();
+    assert_eq!(
+        clases,
+        [
+            ("Gigabyte B550M AORUS ELITE", PlacaMadre),
+            ("AMD Ryzen 7 3700X", Cpu),
+            ("Virtual Memory", Ram),
+            ("Total Memory", Ram),
+            ("Corsair - CMW16GX4M2C3200C16 (#2)", Ram),
+            ("Corsair - CMW16GX4M2C3200C16 (#3)", Ram),
+            ("NVIDIA GeForce GTX 1660 SUPER", Gpu),
+            ("ST1000DM010-2EP102", Disco),
+            ("GIGABYTE GP-GSTFS31120GNTD", Disco),
+            ("KINGSTON SA400S37960G", Disco),
+        ]
+    );
+}
+
+#[test]
+fn cada_sensor_principal_de_la_pc_de_referencia_lleva_su_papel() {
+    use Papel::*;
+    let instalacion = Instalacion::con_guion(&GRABACION.lines().collect::<Vec<_>>());
+
+    let componentes = pedir(&mut instalacion.fuente()).unwrap().componentes;
+
+    // Los que no están en la lista no tienen papel: la memoria virtual, los módulos
+    // de RAM y las otras temperaturas del CPU, por ejemplo.
+    let super_io = "ITE IT8688E";
+    let cpu = "AMD Ryzen 7 3700X";
+    let gpu = "NVIDIA GeForce GTX 1660 SUPER";
+    let mut esperados = vec![
+        (super_io, "CPU Fan", ControlDeVentiladorDeCpu),
+        (super_io, "System Fan #1", ControlDeVentilador),
+        (super_io, "System Fan #2", ControlDeVentilador),
+        (super_io, "System", Temperatura),
+        (super_io, "VSoC MOS", Temperatura),
+        (super_io, "CPU", Temperatura),
+        (super_io, "VRM MOS", Temperatura),
+        (super_io, "Chipset", Temperatura),
+        (super_io, "CPU Fan", VentiladorDeCpu),
+        (super_io, "System Fan #1", Ventilador),
+        (super_io, "System Fan #2", Ventilador),
+        (cpu, "CPU Total", Uso),
+        (cpu, "Package", Consumo),
+        (cpu, "Core #1", Reloj),
+        (cpu, "Core (Tctl/Tdie)", Temperatura),
+        ("Total Memory", "Memory Used", MemoriaUsada),
+        ("Total Memory", "Memory Available", MemoriaDisponible),
+        ("Total Memory", "Memory", Uso),
+        (gpu, "GPU Core", Temperatura),
+        (gpu, "GPU Fan", Ventilador),
+        (gpu, "GPU Fan", ControlDeVentilador),
+        (gpu, "GPU Core", Uso),
+        (gpu, "GPU Memory Free", MemoriaDisponible),
+        (gpu, "GPU Memory Used", MemoriaUsada),
+        (gpu, "GPU Package", Consumo),
+    ];
+    for disco in [
+        "ST1000DM010-2EP102",
+        "GIGABYTE GP-GSTFS31120GNTD",
+        "KINGSTON SA400S37960G ",
+    ] {
+        esperados.extend([
+            (disco, "Temperature", Temperatura),
+            (disco, "Read Rate", LecturaDeDisco),
+            (disco, "Write Rate", EscrituraDeDisco),
+        ]);
+    }
+    assert_eq!(papeles(&componentes), esperados);
+}
+
+/// Un Componente de LHM con esos Sensores: `(nombre, tipo)`.
+fn componente_lhm(identificador: &str, sensores: &[(&str, &str)]) -> String {
+    let sensores = sensores.iter().enumerate().map(|(i, (nombre, tipo))| {
+        format!(
+            r#"{{"identificador":"{identificador}/{i}","nombre":"{nombre}","tipo":"{tipo}","valor":1}}"#
+        )
+    });
+    let sensores = sensores.collect::<Vec<_>>().join(",");
+    format!(
+        r#"{{"identificador":"{identificador}","nombre":"X","sensores":[{sensores}],"subcomponentes":[]}}"#
+    )
+}
+
+#[test]
+fn lo_que_no_se_reconoce_queda_sin_papel_y_en_la_clase_otro() {
+    let componentes = [
+        // Los nombres están bien, pero cambia el Tipo de sensor o el Componente.
+        componente_lhm("/gpu-nvidia/0", &[("GPU Core", "Voltage"), ("Algo", "Fan")]),
+        componente_lhm("/amdcpu/0", &[("CCD1 (Tdie)", "Temperature")]),
+        componente_lhm("/motherboard", &[("Temperature #1", "Temperature")]),
+        componente_lhm("/nic/x", &[("CPU Total", "Load")]),
+        componente_lhm("/gpu-powermonitor/0", &[("GPU Core", "Temperature")]),
+        componente_lhm("sin barra", &[("Temperature", "Temperature")]),
+    ];
+    let respuesta = format!(r#"{{"componentes":[{}]}}"#, componentes.join(","));
+    let instalacion = Instalacion::con_guion(&[&respuesta]);
+
+    let componentes = pedir(&mut instalacion.fuente()).unwrap().componentes;
+
+    assert_eq!(papeles(&componentes), []);
+    let clases = componentes[3..].iter().map(|c| c.clase);
+    assert_eq!(clases.collect::<Vec<_>>(), [ClaseDeComponente::Otro; 3]);
+}
+
+#[test]
+fn si_hay_varios_nombres_posibles_un_solo_sensor_lleva_el_papel() {
+    let casos = [
+        // Un Threadripper informa las dos: `Tctl` tiene un corrimiento.
+        (
+            componente_lhm(
+                "/amdcpu/0",
+                &[
+                    ("Core (Tctl)", "Temperature"),
+                    ("Core (Tdie)", "Temperature"),
+                ],
+            ),
+            vec![("X", "Core (Tdie)", Papel::Temperatura)],
+        ),
+        (
+            componente_lhm(
+                "/intelcpu/0",
+                &[
+                    ("CPU Core #1", "Temperature"),
+                    ("CPU Package", "Temperature"),
+                    ("CPU Package", "Power"),
+                    ("P-Core #1", "Clock"),
+                ],
+            ),
+            vec![
+                ("X", "CPU Package", Papel::Temperatura),
+                ("X", "CPU Package", Papel::Consumo),
+                ("X", "P-Core #1", Papel::Reloj),
+            ],
+        ),
+        (
+            componente_lhm(
+                "/nvme/0",
+                &[
+                    ("Temperature #1", "Temperature"),
+                    ("Composite Temperature", "Temperature"),
+                ],
+            ),
+            vec![("X", "Composite Temperature", Papel::Temperatura)],
+        ),
+        (
+            componente_lhm("/gpu-amd/0", &[("GPU Fan 1", "Fan"), ("GPU Fan 2", "Fan")]),
+            vec![("X", "GPU Fan 1", Papel::Ventilador)],
+        ),
+    ];
+    for (componente, esperado) in casos {
+        let respuesta = format!(r#"{{"componentes":[{componente}]}}"#);
+        let instalacion = Instalacion::con_guion(&[&respuesta]);
+
+        let componentes = pedir(&mut instalacion.fuente()).unwrap().componentes;
+
+        assert_eq!(papeles(&componentes), esperado);
+    }
+}
+
+/// Así responde LHM en la PC de referencia sin permisos de administrador.
+#[test]
+fn el_cero_que_lhm_pone_cuando_no_puede_leer_el_cpu_queda_sin_lectura() {
+    let sensor = |i, nombre, tipo, valor| {
+        format!(
+            r#"{{"identificador":"/amdcpu/0/{i}","nombre":"{nombre}","tipo":"{tipo}","valor":{valor}}}"#
+        )
+    };
+    let sensores = [
+        sensor(0, "Core (Tctl/Tdie)", "Temperature", "0"),
+        sensor(1, "Package", "Power", "0"),
+        sensor(2, "Core #1", "Clock", "null"),
+        // Un CPU sin trabajo sí puede estar en 0 %.
+        sensor(3, "CPU Total", "Load", "0"),
+    ];
+    let respuesta = format!(
+        r#"{{"componentes":[{{"identificador":"/amdcpu/0","nombre":"X","sensores":[{}],"subcomponentes":[]}}]}}"#,
+        sensores.join(",")
+    );
+    let instalacion = Instalacion::con_guion(&[&respuesta]);
+
+    let componentes = pedir(&mut instalacion.fuente()).unwrap().componentes;
+
+    let lecturas = componentes[0].sensores.iter().map(|s| s.lectura);
+    assert_eq!(lecturas.collect::<Vec<_>>(), [None, None, None, Some(0.0)]);
 }
 
 fn error_de(instalacion: &Instalacion) -> String {
