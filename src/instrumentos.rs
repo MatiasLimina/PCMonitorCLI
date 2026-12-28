@@ -8,8 +8,8 @@ use crate::colores::{CIEGO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::fuente::{ClaseDeComponente, Papel, Sensor};
 use crate::grafico;
 use crate::lienzo::{SIN_VALOR, Talla, acortar, ancho, cifras, pon, pon_a_la_derecha};
-use crate::principales::{Dato, Principales, papeles};
-use crate::ventilador::{self, EN_REPOSO};
+use crate::principales::{Dato, Principales, papeles, primero_vivo};
+use crate::ventilador::{self, Rotor};
 
 /// Con menos alto no entran dos: los seis renglones del ventilador más chico, otros
 /// tantos y los tres bordes.
@@ -194,7 +194,13 @@ impl Instrumento<'_> {
     }
 
     /// `lugar` incluye los bordes.
-    pub fn dibujar(&self, buffer: &mut Buffer, lugar: Rect, principales: &Principales) {
+    pub fn dibujar(
+        &self,
+        buffer: &mut Buffer,
+        lugar: Rect,
+        principales: &Principales,
+        rotor: &mut Rotor,
+    ) {
         let margen = if lugar.width >= 45 { 2 } else { 1 };
         let area = Rect {
             x: lugar.x + 1 + margen,
@@ -213,14 +219,23 @@ impl Instrumento<'_> {
                 sensor,
                 lectura,
                 control,
-            } => un_ventilador(buffer, area, principales, (sensor, *lectura), *control),
+            } => {
+                un_ventilador(
+                    buffer,
+                    area,
+                    principales,
+                    (sensor, *lectura),
+                    *control,
+                    rotor,
+                );
+            }
             Dibujo::Grafico(sensor) => {
                 grafico::dibujar(buffer, area, sensor, principales, self.motivo);
             }
             Dibujo::Memoria { usada, libre } => {
                 memoria(buffer, area, principales, *usada, *libre);
             }
-            Dibujo::Ventiladores(datos) => ventiladores(buffer, area, principales, datos),
+            Dibujo::Ventiladores(datos) => ventiladores(buffer, area, principales, datos, rotor),
             Dibujo::Filas(datos) => filas(buffer, area, principales, datos),
         }
     }
@@ -233,9 +248,15 @@ fn diametro(area: Rect, al_lado: u16) -> u16 {
 }
 
 /// Las aspas, contra la izquierda. Devuelve el lugar que queda al lado.
-fn aspas(buffer: &mut Buffer, area: Rect, diametro: u16) -> Rect {
+fn aspas(
+    buffer: &mut Buffer,
+    area: Rect,
+    diametro: u16,
+    medido: (&Sensor, f64),
+    rotor: &mut Rotor,
+) -> Rect {
     let y = area.y + (area.height - diametro / 2) / 2;
-    ventilador::dibujar(buffer, area.x, y, diametro, EN_REPOSO);
+    rotor.dibujar(buffer, (area.x, y), diametro, medido);
     Rect {
         x: area.x + diametro + 2,
         width: area.width - diametro - 2,
@@ -250,8 +271,10 @@ fn un_ventilador(
     principales: &Principales,
     (sensor, lectura): (&Sensor, f64),
     control: Option<&Sensor>,
+    rotor: &mut Rotor,
 ) {
-    let al_lado = aspas(buffer, area, diametro(area, DATOS_DEL_VENTILADOR));
+    let diametro = diametro(area, DATOS_DEL_VENTILADOR);
+    let al_lado = aspas(buffer, area, diametro, (sensor, lectura), rotor);
     let (x, columnas) = (al_lado.x, al_lado.width);
     // Con alto de sobra, un renglón de aire entre cada dato.
     let aire = u16::from(area.height >= 10);
@@ -307,11 +330,24 @@ fn un_ventilador(
         let ciego = Style::new().fg(CIEGO);
         pon(buffer, x, y + 1, &min, ciego);
         pon_a_la_derecha(buffer, al_lado.right(), y + 1, &max, ciego);
+        // Para que las aspas no digan que está detenido.
+        if rotor.quieto() && !ventilador::detenido(sensor, lectura) && y + 2 < area.bottom() {
+            pon(buffer, x, y + 2, &acortar("dibujo quieto", columnas), ciego);
+        }
     }
 }
 
 /// Las aspas del primero que tiene Lectura y, al lado, todos.
-fn ventiladores(buffer: &mut Buffer, area: Rect, principales: &Principales, datos: &[Dato]) {
+fn ventiladores(
+    buffer: &mut Buffer,
+    area: Rect,
+    principales: &Principales,
+    datos: &[Dato],
+    rotor: &mut Rotor,
+) {
+    let Some((_, sensor, lectura)) = primero_vivo(datos) else {
+        return;
+    };
     // El nombre y, al lado, cuatro cifras, "RPM" y el cambio, o por qué falta.
     let anchos = datos.iter().map(|dato| {
         let motivo = match dato.vivo() {
@@ -322,7 +358,7 @@ fn ventiladores(buffer: &mut Buffer, area: Rect, principales: &Principales, dato
     });
     let al_lado = anchos.max().unwrap_or(0);
     let diametro = diametro(area, al_lado.min(area.width - DIAMETRO_MINIMO - 2));
-    let al_lado = aspas(buffer, area, diametro);
+    let al_lado = aspas(buffer, area, diametro, (sensor, lectura), rotor);
     filas(buffer, al_lado, principales, datos);
 }
 

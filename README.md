@@ -69,6 +69,7 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 | `u` | Deshace el último cambio |
 | `R` | Vuelve al acomodo inicial |
 | `/` | Muestra todos los Sensores en un árbol; ahí, `v` lo cambia por dos paneles |
+| `v` | En el tablero y en grande, frena el ventilador o lo suelta |
 | `Esc` | Vuelve al tablero |
 | `r` | Reinicia Mín, Máx y el historial |
 | `q`, `Ctrl+C` | Cierran la app |
@@ -85,6 +86,8 @@ Desde 120x34, al lado de la cifra están los otros datos principales:
 | Disco | La lectura y la escritura, de 0 a su Máx |
 
 El ventilador del CPU lo mide la placa; si su nombre no se reconoce, no se muestra y otro dato toma su lugar. En 0 RPM dice "detenido". Un dato que no se puede leer se ve como "—", con la causa: "falta PawnIO", por ejemplo.
+
+El ventilador dibujado gira en proporción a sus RPM, más lento que el real para que se distingan las aspas. Gira uno solo por pantalla: en el tablero, el del panel elegido, si hay lugar. Mientras gira, la app redibuja diez veces por segundo, pero sigue leyendo los Sensores una vez por segundo. `v` lo frena. Si desactivaste los efectos de animación de Windows (Configuración > Accesibilidad > Efectos visuales), no gira; la app se fija al abrir.
 
 Los paneles se acomodan desde 120x34. El acomodo se pierde al cerrar la app.
 

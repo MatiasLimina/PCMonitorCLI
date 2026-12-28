@@ -1,6 +1,7 @@
-//! El dibujo de un ventilador, con aspas en medias celdas.
+//! El dibujo de un ventilador, con aspas en medias celdas, y su giro.
 
 use std::f64::consts::TAU;
+use std::time::{Duration, Instant};
 
 use ratatui::buffer::Buffer;
 use ratatui::style::Color;
@@ -10,7 +11,12 @@ use crate::fuente::Sensor;
 use crate::lienzo::medias_celdas;
 
 /// El ángulo de las aspas quietas, en radianes.
-pub const EN_REPOSO: f64 = 0.35;
+const EN_REPOSO: f64 = 0.35;
+/// Cada cuánto se redibuja uno que gira.
+const CUADRO: Duration = Duration::from_millis(100);
+/// En radianes por segundo, por cada RPM. A la velocidad real no se distinguirían las
+/// aspas.
+const GIRO: f64 = 2.4 / 1900.0;
 /// Desde este diámetro lleva marco y cinco aspas.
 const GRANDE: u16 = 16;
 
@@ -19,8 +25,111 @@ pub fn detenido(sensor: &Sensor, lectura: f64) -> bool {
     sensor.tipo.numero(lectura) == "0"
 }
 
-/// Ocupa `diametro` columnas por la mitad de filas. El diámetro tiene que ser par.
-pub fn dibujar(buffer: &mut Buffer, x: u16, y: u16, diametro: u16, angulo: f64) {
+/// El ventilador que gira en la pantalla. Es uno solo: el primero de cada dibujo.
+pub struct Rotor {
+    /// Si Windows permite animar.
+    con_animaciones: bool,
+    /// Lo frenó el usuario.
+    frenado: bool,
+    angulo: f64,
+    /// Las RPM del que se ve, o `None` si en el último dibujo no hubo ninguno.
+    rpm: Option<f64>,
+    /// Hasta qué instante está contado el giro.
+    hasta: Option<Instant>,
+}
+
+impl Rotor {
+    pub fn new(con_animaciones: bool) -> Self {
+        Self {
+            con_animaciones,
+            frenado: false,
+            angulo: EN_REPOSO,
+            rpm: None,
+            hasta: None,
+        }
+    }
+
+    /// Ya no hay ninguno a la vista. Va antes de dibujar cada pantalla.
+    pub fn olvidar(&mut self) {
+        self.rpm = None;
+    }
+
+    /// El de ese Sensor. Ocupa `diametro` columnas por la mitad de filas; tiene que ser
+    /// par.
+    pub fn dibujar(
+        &mut self,
+        buffer: &mut Buffer,
+        (x, y): (u16, u16),
+        diametro: u16,
+        (sensor, lectura): (&Sensor, f64),
+    ) {
+        // Ya hay uno en esta pantalla: los demás quedan quietos.
+        if self.rpm.is_some() {
+            dibujar(buffer, x, y, diametro, EN_REPOSO);
+            return;
+        }
+        let rpm = if detenido(sensor, lectura) {
+            0.0
+        } else {
+            lectura
+        };
+        self.rpm = Some(rpm);
+        dibujar(buffer, x, y, diametro, self.angulo);
+    }
+
+    /// Lo frena o lo suelta, salvo que Windows no lo permita. Devuelve qué pasó.
+    pub fn alternar(&mut self) -> &'static str {
+        if !self.con_animaciones {
+            return "Windows pide menos movimiento: el ventilador queda quieto";
+        }
+        self.frenado = !self.frenado;
+        // El rato que estuvo quieto no cuenta.
+        self.hasta = None;
+        if self.frenado {
+            "Ventilador quieto. v lo suelta"
+        } else {
+            "Ventilador suelto: gira según sus RPM"
+        }
+    }
+
+    /// Si las aspas no se mueven aunque el ventilador gire.
+    pub fn quieto(&self) -> bool {
+        self.frenado || !self.con_animaciones
+    }
+
+    /// Si hay uno a la vista que se puede frenar o soltar.
+    pub fn se_puede_alternar(&self) -> bool {
+        self.con_animaciones && self.con_vueltas()
+    }
+
+    /// Si el que se ve no está en 0 RPM.
+    fn con_vueltas(&self) -> bool {
+        self.rpm.is_some_and(|rpm| rpm > 0.0)
+    }
+
+    fn gira(&self) -> bool {
+        self.con_vueltas() && !self.quieto()
+    }
+
+    /// Suma lo que giró desde la última vez, en cuadros enteros.
+    pub fn avanzar(&mut self, ahora: Instant) {
+        let desde = self.hasta.filter(|_| self.gira()).unwrap_or(ahora);
+        let cuadros = ahora.saturating_duration_since(desde).as_millis() / CUADRO.as_millis();
+        let paso = CUADRO * cuadros as u32;
+        let rpm = self.rpm.unwrap_or(0.0);
+        self.angulo = (self.angulo + rpm * GIRO * paso.as_secs_f64()) % TAU;
+        self.hasta = Some(desde + paso);
+    }
+
+    /// Cuánto falta para el próximo cuadro, si hay uno girando a la vista.
+    pub fn espera(&self, ahora: Instant) -> Option<Duration> {
+        let hasta = self.hasta.filter(|_| self.gira())?;
+        Some((hasta + CUADRO).saturating_duration_since(ahora))
+    }
+}
+
+/// Ocupa `diametro` columnas por la mitad de filas.
+fn dibujar(buffer: &mut Buffer, x: u16, y: u16, diametro: u16, angulo: f64) {
     for fila in 0..diametro / 2 {
         for columna in 0..diametro {
             let [arriba, abajo] =

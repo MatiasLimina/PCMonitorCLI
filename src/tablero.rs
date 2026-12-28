@@ -1,7 +1,5 @@
 //! Vista Tablero: un panel por Componente, solo con sus datos principales.
 
-use std::time::{Duration, Instant};
-
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -9,23 +7,20 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 
 use crate::acomodo::{Acomodo, COLUMNAS, Direccion};
-use crate::acumulado::Acumulado;
 use crate::colores::{CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia};
-use crate::fuente::{Instantanea, Sensor};
+use crate::fuente::Sensor;
 use crate::lienzo::{Talla, aclarar_borde, acortar, ancho, cifras, pon, vigas};
 use crate::marco::{self, ALTO_COMPLETO, ANCHO_COMPLETO, Ayuda, Marco, titulo};
 use crate::menu::Menu;
-use crate::principales::{Dato, Principales, con_articulo, primero_vivo};
+use crate::principales::{Contexto, Dato, Principales, con_articulo, primero_vivo};
 use crate::tarjetas::{Tarjetas, nombre_corto};
-use crate::ventilador::{self, EN_REPOSO};
+use crate::ventilador::Rotor;
 
 /// Con más de una fila de paneles, lo que necesita cada una: hasta cinco datos y los
 /// bordes.
 const ALTO_DE_FILA: u16 = 7;
 /// Cuántos cambios se pueden deshacer.
 const DESHACER_HASTA: usize = 50;
-/// Lo que dura un aviso si no se toca ninguna tecla.
-const DURACION_DEL_AVISO: Duration = Duration::from_millis(3500);
 /// Lo que ocupa como mucho el nombre de un Componente en un aviso.
 const NOMBRE_EN_AVISO: u16 = 24;
 
@@ -59,13 +54,6 @@ impl Cambio {
     }
 }
 
-/// Qué pasó con la última tecla.
-struct Aviso {
-    texto: String,
-    /// `None` hasta que el reloj avanza por primera vez.
-    desde: Option<Instant>,
-}
-
 pub struct Tablero {
     acomodo: Acomodo,
     /// Cómo estaba antes de cada cambio, del más viejo al más nuevo.
@@ -76,7 +64,8 @@ pub struct Tablero {
     completo: bool,
     /// Cuántas filas de paneles entraban en ella.
     filas_que_entran: u16,
-    aviso: Option<Aviso>,
+    /// Qué pasó con la última tecla, si nadie lo mostró todavía.
+    aviso: Option<String>,
 }
 
 impl Default for Tablero {
@@ -98,19 +87,9 @@ impl Tablero {
         self.acomodo.completar(tarjetas, self.filas_que_entran);
     }
 
-    /// Para mostrar en la cabecera hasta la próxima tecla o hasta que venza.
-    pub fn aviso(&self) -> Option<&str> {
-        self.aviso.as_ref().map(|aviso| aviso.texto.as_str())
-    }
-
-    /// Saca el aviso si ya estuvo a la vista lo suficiente.
-    pub fn vencer_aviso(&mut self, ahora: Instant) {
-        if let Some(aviso) = &mut self.aviso {
-            let desde = *aviso.desde.get_or_insert(ahora);
-            if ahora.saturating_duration_since(desde) >= DURACION_DEL_AVISO {
-                self.aviso = None;
-            }
-        }
+    /// Lo que hay que avisar de la última tecla. Lo entrega una sola vez.
+    pub fn tomar_aviso(&mut self) -> Option<String> {
+        self.aviso.take()
     }
 
     pub fn menu_abierto(&self) -> bool {
@@ -118,10 +97,7 @@ impl Tablero {
     }
 
     fn avisar(&mut self, texto: impl Into<String>) {
-        self.aviso = Some(Aviso {
-            texto: texto.into(),
-            desde: None,
-        });
+        self.aviso = Some(texto.into());
     }
 
     /// Lo mismo, y cómo volver atrás si la ventana lo permite.
@@ -170,7 +146,6 @@ impl Tablero {
 
     /// Devuelve la tarjeta que hay que poner en grande, si la tecla lo pide.
     pub fn tecla(&mut self, tecla: KeyEvent, tarjetas: &Tarjetas) -> Option<usize> {
-        self.aviso = None;
         if self.menu.is_some() {
             self.tecla_del_menu(tecla.code, tarjetas);
             return None;
@@ -329,10 +304,10 @@ impl Tablero {
         &mut self,
         frame: &mut Frame,
         area: Rect,
-        tarjetas: &Tarjetas,
-        instantanea: &Instantanea,
-        acumulado: &Acumulado,
+        contexto: Contexto,
+        rotor: &mut Rotor,
     ) {
+        let tarjetas = contexto.tarjetas;
         let marco = Marco::new(frame.area(), area, tarjetas);
         self.completo = marco.completo;
         if !self.completo {
@@ -355,11 +330,11 @@ impl Tablero {
                         &["fuera del tablero", "fuera"]
                     }
                 },
-                instantanea,
-                acumulado,
+                contexto.instantanea,
+                contexto.acumulado,
             );
         }
-        self.dibujar_paneles(buffer, zona, tarjetas, instantanea, acumulado);
+        self.dibujar_paneles(buffer, zona, contexto, rotor);
         if let Some(menu) = &self.menu {
             menu.dibujar(buffer, zona, tarjetas, |t| self.acomodo.tiene(t));
         }
@@ -369,9 +344,8 @@ impl Tablero {
         &self,
         buffer: &mut Buffer,
         zona: Rect,
-        tarjetas: &Tarjetas,
-        instantanea: &Instantanea,
-        acumulado: &Acumulado,
+        contexto: Contexto,
+        rotor: &mut Rotor,
     ) {
         let entran = self.entra(&self.acomodo);
         if !marco::se_distingue(zona) || !entran {
@@ -394,11 +368,7 @@ impl Tablero {
         for (i, (panel, lugar)) in self.acomodo.paneles().iter().zip(&lugares).enumerate() {
             let interior = Interior {
                 enfocado: i == foco,
-                principales: Principales {
-                    tarjeta: tarjetas.tarjeta(panel.tarjeta),
-                    instantanea,
-                    acumulado,
-                },
+                principales: contexto.principales(panel.tarjeta),
             };
             let numero = panel.tarjeta + 1;
             titulo(
@@ -408,10 +378,10 @@ impl Tablero {
                 interior.principales.tarjeta,
                 interior.enfocado,
             );
-            interior.dibujar(buffer, *lugar);
+            interior.dibujar(buffer, *lugar, rotor);
         }
         if let Some(libre) = libre {
-            self.espacio_libre(buffer, libre, tarjetas.cantidad());
+            self.espacio_libre(buffer, libre, contexto.tarjetas.cantidad());
         }
     }
 
@@ -567,7 +537,7 @@ struct Interior<'a> {
 
 impl Interior<'_> {
     /// El diseño depende del tamaño, nunca del foco: al enfocar cambia solo la luz.
-    fn dibujar(&self, buffer: &mut Buffer, lugar: Rect) {
+    fn dibujar(&self, buffer: &mut Buffer, lugar: Rect, rotor: &mut Rotor) {
         let margen = if lugar.width >= 46 { 2 } else { 1 };
         let area = Rect {
             x: lugar.x + 1 + margen,
@@ -653,10 +623,10 @@ impl Interior<'_> {
         if self.enfocado
             && talla.alto() == Talla::MEDIANA.alto()
             && ocupado + 2 + diametro <= area.right()
-            && self.principales.tiene_ventilador()
+            && let Some(medido) = self.principales.ventilador()
         {
             let x = area.right() - diametro;
-            ventilador::dibujar(buffer, x, y, diametro, EN_REPOSO);
+            rotor.dibujar(buffer, (x, y), diametro, medido);
         }
 
         let y = area.y + alto - 1;

@@ -39,6 +39,7 @@ pub fn dashboard_con_demoras(
         Box::new(FuenteGuionada(guion.into_iter().collect())),
         Some("prueba".into()),
         || HORA.into(),
+        true,
     )
 }
 

@@ -801,7 +801,7 @@ fn el_nombre_del_escenario_esta_siempre_en_pantalla() {
 #[test]
 fn sin_escenario_no_habla_de_datos_falsos() {
     let fuente = FuenteGuionada([Some(con_temperatura(41.0))].into());
-    let mut d = Dashboard::new(Box::new(fuente), None, || HORA.into());
+    let mut d = Dashboard::new(Box::new(fuente), None, || HORA.into(), true);
 
     d.avanzar(Instant::now()).unwrap();
 

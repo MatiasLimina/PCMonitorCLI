@@ -1,6 +1,6 @@
 //! Lo que hace falta de Windows para leer todos los Sensores: permisos de
 //! administrador y el driver PawnIO. LHM no avisa si le falta alguno. También da la
-//! hora local, que la biblioteca estándar no trae.
+//! hora local, que la biblioteca estándar no trae, y la preferencia sobre animaciones.
 
 use std::fs::File;
 
@@ -8,6 +8,10 @@ use windows_registry::LOCAL_MACHINE;
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::UI::Shell::IsUserAnAdmin;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+};
+use windows_sys::core::BOOL;
 
 use crate::fuente::Limitacion;
 
@@ -47,6 +51,23 @@ pub fn hora_local() -> String {
         "{:02}:{:02}:{:02}",
         ahora.wHour, ahora.wMinute, ahora.wSecond
     )
+}
+
+/// Si están activados los efectos de animación, en Accesibilidad. Si no se puede saber,
+/// que sí: es como viene Windows.
+pub fn con_animaciones() -> bool {
+    let mut activadas: BOOL = 1;
+    // SAFETY: con esta acción, Windows escribe un `BOOL` en `activadas`, que vive durante
+    // la llamada.
+    let pudo = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            (&raw mut activadas).cast(),
+            0,
+        )
+    };
+    pudo == 0 || activadas != 0
 }
 
 impl Sistema {
