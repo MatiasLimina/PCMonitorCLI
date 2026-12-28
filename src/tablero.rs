@@ -131,6 +131,12 @@ impl Tablero {
         });
     }
 
+    /// Lo mismo, y cómo volver atrás si la ventana lo permite.
+    fn avisar_cambio(&mut self, texto: &str) {
+        let deshacer = if self.completo { ". u deshace" } else { "" };
+        self.avisar(format!("{texto}{deshacer}"));
+    }
+
     /// Si hay alto para todos sus paneles.
     fn entra(&self, acomodo: &Acomodo) -> bool {
         acomodo.filas() <= self.filas_que_entran
@@ -154,15 +160,10 @@ impl Tablero {
         if self.entra(&nuevo) {
             self.aplicar(nuevo);
             let nombre = nombre(tarjetas, tarjeta);
-            self.avisar(format!("{nombre} entró al tablero{}", self.y_deshace()));
+            self.avisar_cambio(&format!("{nombre} entró al tablero"));
         } else {
             self.avisar("No entra otro panel: agrandá la ventana");
         }
-    }
-
-    /// Cómo volver atrás, si la ventana lo permite.
-    fn y_deshace(&self) -> &'static str {
-        if self.completo { ". u deshace" } else { "" }
     }
 
     pub fn tecla(&mut self, tecla: KeyEvent, tarjetas: &Tarjetas) {
@@ -255,7 +256,7 @@ impl Tablero {
             Some(nuevo) => {
                 let (lugar, total) = (nuevo.foco() + 1, nuevo.paneles().len());
                 self.aplicar(nuevo);
-                self.avisar(format!("{nombre}: lugar {lugar} de {total}. u deshace"));
+                self.avisar_cambio(&format!("{nombre}: lugar {lugar} de {total}"));
             }
         }
     }
@@ -276,7 +277,7 @@ impl Tablero {
                 self.aplicar(nuevo);
                 let nombre = nombre(tarjetas, panel.tarjeta);
                 let ancho = decir_ancho(ancho);
-                self.avisar(format!("{nombre} ocupa {ancho}. u deshace"));
+                self.avisar_cambio(&format!("{nombre} ocupa {ancho}"));
             }
         }
     }
@@ -285,7 +286,7 @@ impl Tablero {
         if let Some(panel) = self.acomodo.enfocado() {
             self.aplicar(self.acomodo.sin_el_enfocado());
             let nombre = nombre(tarjetas, panel.tarjeta);
-            self.avisar(format!("{nombre} salió del tablero. u deshace"));
+            self.avisar_cambio(&format!("{nombre} salió del tablero"));
         }
     }
 
@@ -296,7 +297,7 @@ impl Tablero {
             self.avisar("El tablero ya está en el acomodo inicial");
         } else {
             self.aplicar(inicial);
-            self.avisar("Acomodo inicial. u deshace");
+            self.avisar_cambio("Acomodo inicial");
         }
     }
 
@@ -479,8 +480,8 @@ impl Tablero {
     }
 
     /// De lo más completo a lo más corto.
-    fn como_llenarlo(&self, tarjetas: usize) -> Vec<String> {
-        let afuera: Vec<_> = (0..tarjetas).filter(|t| !self.acomodo.tiene(*t)).collect();
+    fn como_llenarlo(&self, cantidad: usize) -> Vec<String> {
+        let afuera: Vec<_> = (0..cantidad).filter(|t| !self.acomodo.tiene(*t)).collect();
         let mut ayudas = Vec::new();
         // Desde la décima no tienen tecla.
         let con_tecla = afuera.iter().filter(|t| **t < 9);
@@ -497,67 +498,90 @@ impl Tablero {
         if self.completo && !afuera.is_empty() {
             ayudas.push("n suma un Componente".into());
             ayudas.push("n suma otro".into());
-        } else if self.completo && tarjetas > 0 {
+        } else if self.completo && cantidad > 0 {
             ayudas.push("+ ensancha el panel elegido".into());
         }
         ayudas
     }
 
     fn teclas(&self, buffer: &mut Buffer, area: Rect, tarjetas: usize) {
-        let numeros = match tarjetas {
-            0 => None,
-            1 => Some("1".to_string()),
-            _ => Some(format!("1-{}", tarjetas.min(9))),
-        };
-        let numeros = numeros.as_deref();
-        let paneles = self.acomodo.paneles().len();
-        let (hay, varios) = (paneles > 0, paneles > 1);
-        // Si no entran todas, salen primero las del número más alto.
-        let mut teclas: Vec<(&str, &str, u8)> = if self.menu.is_some() {
-            let directo = numeros.map(|numeros| (numeros, "sumar directo", 1));
-            let resto = [("Enter", "sumar", 0), ("Esc", "cerrar", 0)];
-            let elegir = ("↑↓", "elegir", 0);
-            std::iter::once(elegir)
-                .chain(directo)
-                .chain(resto)
-                .collect()
-        } else {
-            let acomodar = self.completo;
-            let todas = [
-                (true, numeros.unwrap_or(""), "traer", 0),
-                (varios, "Tab", "panel", 0),
-                (acomodar && varios, "< >", "mover", 0),
-                (acomodar && hay, "+ -", "ancho", 0),
-                (acomodar, "n", "sumar", 0),
-                (acomodar && hay, "d", "quitar", 0),
-                (acomodar, "u", "deshacer", 3),
-                (acomodar, "R", "inicial", 4),
-                (true, "/", "Sensores", 0),
-                (true, "r", "Mín/Máx", 2),
-                (true, "q", "salir", 1),
-            ];
-            let visibles = todas.into_iter().filter(|t| t.0 && !t.1.is_empty());
-            visibles
-                .map(|(_, tecla, hace, sale)| (tecla, hace, sale))
-                .collect()
-        };
-        let ocupa = |(tecla, hace, _): &(&str, &str, u8)| ancho(tecla) + ancho(hace) + 5;
-        while teclas.iter().map(ocupa).sum::<u16>() > area.width
-            && let Some(sale) = teclas.iter().map(|t| t.2).max().filter(|sale| *sale > 0)
+        let mut ayudas = self.ayudas(tarjetas);
+        // Si no entran todas, salen primero las más prescindibles.
+        while ayudas.iter().map(Ayuda::ancho).sum::<u16>() > area.width
+            && let Some(sale) = ayudas.iter().map(|a| a.prescindible).max()
+            && sale > 0
         {
-            teclas.retain(|t| t.2 != sale);
+            ayudas.retain(|ayuda| ayuda.prescindible != sale);
         }
 
         let y = area.bottom() - 1;
         let mut x = area.x + 1;
-        for (tecla, hace, _) in teclas {
-            if x + ancho(tecla) + ancho(hace) + 3 > area.right() {
+        for ayuda in ayudas {
+            // Después de la última no hace falta la separación.
+            if x + ayuda.ancho() - 2 > area.right() {
                 return;
             }
             let placa = Style::new().fg(TINTA_MANDO).bg(CHAPA).bold();
-            x = pon(buffer, x, y, &format!(" {tecla} "), placa);
-            x = pon(buffer, x + 1, y, hace, Style::new().fg(TINTA_APOYO)) + 2;
+            x = pon(buffer, x, y, &format!(" {} ", ayuda.tecla), placa);
+            let apoyo = Style::new().fg(TINTA_APOYO);
+            x = pon(buffer, x + 1, y, ayuda.hace, apoyo) + 2;
         }
+    }
+
+    /// Las teclas que ahora hacen algo.
+    fn ayudas(&self, tarjetas: usize) -> Vec<Ayuda> {
+        let numeros = match tarjetas {
+            0 | 1 => tarjetas.to_string(),
+            _ => format!("1-{}", tarjetas.min(9)),
+        };
+        let hay_tarjetas = tarjetas > 0;
+        let paneles = self.acomodo.paneles().len();
+        let (acomoda, hay, varios) = (self.completo, paneles > 0, paneles > 1);
+        // Si va, la tecla, qué hace y qué tan prescindible es.
+        let todas: &[(bool, &str, &'static str, u8)] = if self.menu.is_some() {
+            &[
+                (true, "↑↓", "elegir", 0),
+                (true, &numeros, "sumar directo", 1),
+                (true, "Enter", "sumar", 0),
+                (true, "Esc", "cerrar", 0),
+            ]
+        } else {
+            &[
+                (hay_tarjetas, &numeros, "traer", 0),
+                (varios, "Tab", "panel", 0),
+                (acomoda && varios, "< >", "mover", 0),
+                (acomoda && hay, "+ -", "ancho", 0),
+                (acomoda && hay_tarjetas, "n", "sumar", 0),
+                (acomoda && hay, "d", "quitar", 0),
+                (acomoda, "u", "deshacer", 3),
+                (acomoda, "R", "inicial", 4),
+                (true, "/", "Sensores", 0),
+                (true, "r", "Mín/Máx", 2),
+                (true, "q", "salir", 1),
+            ]
+        };
+        let visibles = todas.iter().filter(|(va, ..)| *va);
+        let ayudas = visibles.map(|&(_, tecla, hace, prescindible)| Ayuda {
+            tecla: tecla.into(),
+            hace,
+            prescindible,
+        });
+        ayudas.collect()
+    }
+}
+
+/// Una tecla de la barra de abajo.
+struct Ayuda {
+    tecla: String,
+    hace: &'static str,
+    /// Con 0 no se saca nunca. El número más alto sale primero.
+    prescindible: u8,
+}
+
+impl Ayuda {
+    /// Con los bordes de la placa y la separación que le sigue.
+    fn ancho(&self) -> u16 {
+        ancho(&self.tecla) + ancho(self.hace) + 5
     }
 }
 
