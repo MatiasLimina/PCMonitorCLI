@@ -83,6 +83,7 @@ fn abrir_dashboard(argumentos: &Argumentos) -> Result<Dashboard, Box<dyn Error>>
     Ok(Dashboard::new(
         Box::new(FuenteFalsa::new(escenario)),
         Some(escenario.nombre().into()),
+        sistema::hora_local,
     ))
 }
 
@@ -107,5 +108,6 @@ fn abrir_dashboard_real() -> Result<Dashboard, Box<dyn Error>> {
     let carpeta = ejecutable
         .parent()
         .ok_or("el ejecutable no tiene carpeta")?;
-    Ok(Dashboard::new(Box::new(FuenteLhm::lanzar(carpeta)?), None))
+    let fuente = Box::new(FuenteLhm::lanzar(carpeta)?);
+    Ok(Dashboard::new(fuente, None, sistema::hora_local))
 }

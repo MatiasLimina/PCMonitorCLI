@@ -8,6 +8,10 @@ Monitor de hardware para la terminal: muestra en vivo los sensores de la máquin
 Una pieza de hardware que se monitorea: CPU, GPU, placa madre, RAM o disco. Puede contener subcomponentes (por ejemplo, el chip Super I/O de la placa madre).
 _Avoid_: Dispositivo, hardware, equipo
 
+**Clase de Componente**:
+Qué pieza de hardware es un Componente de primer nivel: GPU, CPU, placa madre, RAM, disco u "Otro". La asigna la Fuente de sensores.
+_Avoid_: Categoría, tipo de Componente
+
 **Sensor**:
 Una magnitud concreta que mide un Componente, como "Temperatura Core 1" o "Ventilador #2".
 _Avoid_: Métrica, canal
@@ -15,6 +19,10 @@ _Avoid_: Métrica, canal
 **Tipo de sensor**:
 La clase de magnitud que mide un Sensor, que además fija su unidad: temperatura (°C), consumo (W), ventilador (RPM), control de ventilador (%), carga (%), reloj (MHz), voltaje (V), corriente (A), datos (GB), throughput (MB/s), tiempo (h), timing o nivel (%). Lo que no encaja en ninguno es "Otro" y no tiene unidad.
 _Avoid_: Categoría, unidad
+
+**Papel**:
+Lo que hace que un Sensor sea uno de los principales de su Componente, como la temperatura, el uso o el ventilador. Lo asigna la Fuente de sensores; si no reconoce el Sensor, queda sin papel.
+_Avoid_: Rol, función, importancia
 
 ## Datos
 
@@ -37,3 +45,13 @@ _Avoid_: Snapshot, foto, captura
 **Limitación**:
 Una causa que impide a la Fuente de sensores leer todos los Sensores, como correr sin permisos de administrador. Se informa junto con las Lecturas para que el usuario sepa por qué faltan datos.
 _Avoid_: Aviso, advertencia, error
+
+## Interfaz
+
+**Tablero**:
+La vista con la que abre la app: paneles por Componente, solo con sus datos principales.
+_Avoid_: Dashboard, inicio, resumen
+
+**Panel**:
+El recuadro de un Componente en el Tablero.
+_Avoid_: Tarjeta, widget, ventana

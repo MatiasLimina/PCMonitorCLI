@@ -53,12 +53,24 @@ El pedido de permisos del instalador es distinto: dice "Procesador de comandos d
 
 Bajá la app solo de este repo. Si no confiás en el script, abrilo antes de correrlo: es texto.
 
+## Uso
+
+La app abre en el tablero, con la GPU y el CPU. El amarillo marca la cifra del panel elegido y las Limitaciones; los demás colores dicen qué mide cada Sensor. Ninguno indica peligro.
+
+| Tecla | Qué hace |
+|---|---|
+| `Tab`, flechas | Eligen un panel |
+| `/` | Muestra todos los Sensores en un árbol; ahí, `v` lo cambia por dos paneles |
+| `Esc` | Vuelve al tablero |
+| `r` | Reinicia Mín y Máx |
+| `q`, `Ctrl+C` | Cierran la app |
+
 ## Desarrollo
 
 Hace falta [Rust](https://rustup.rs) estable. Para leer los Sensores de la PC, también el [SDK de .NET](https://dotnet.microsoft.com/download) 10: con él se compila el auxiliar en C#. Correr la app no pide instalar ningún runtime.
 
 ```powershell
-cargo run    # abre el dashboard con datos falsos; se cierra con q, Esc o Ctrl+C
+cargo run    # abre el dashboard con datos falsos; se cierra con q o Ctrl+C
 cargo run -- sensores-intermitentes    # lo mismo, con otro escenario
 cargo test
 ```

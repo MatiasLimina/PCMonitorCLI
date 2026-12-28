@@ -1,9 +1,12 @@
 //! Lo que hace falta de Windows para leer todos los Sensores: permisos de
-//! administrador y el driver PawnIO. LHM no avisa si le falta alguno.
+//! administrador y el driver PawnIO. LHM no avisa si le falta alguno. También da la
+//! hora local, que la biblioteca estándar no trae.
 
 use std::fs::File;
 
 use windows_registry::LOCAL_MACHINE;
+use windows_sys::Win32::Foundation::SYSTEMTIME;
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::UI::Shell::IsUserAnAdmin;
 
 use crate::fuente::Limitacion;
@@ -33,6 +36,17 @@ pub struct PawnIo {
 pub fn es_admin() -> bool {
     // SAFETY: no recibe nada ni tiene condiciones.
     unsafe { IsUserAnAdmin() != 0 }
+}
+
+/// La hora del reloj de la PC, como "17:30:21".
+pub fn hora_local() -> String {
+    let mut ahora = SYSTEMTIME::default();
+    // SAFETY: `ahora` vive durante la llamada, que siempre la completa.
+    unsafe { GetLocalTime(&raw mut ahora) };
+    format!(
+        "{:02}:{:02}:{:02}",
+        ahora.wHour, ahora.wMinute, ahora.wSecond
+    )
 }
 
 impl Sistema {

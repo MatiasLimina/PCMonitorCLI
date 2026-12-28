@@ -1,16 +1,21 @@
 use std::time::{Duration, Instant};
 
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::{Constraint, Layout};
-use ratatui::style::Stylize;
-use ratatui::text::Line;
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Style;
+use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::acumulado::Acumulado;
 use crate::arbol::Arbol;
-use crate::fuente::{ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
+use crate::colores::{
+    CHAPA, FOSFORO_VIVO, GRAFITO, PISTA_CALOR, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO,
+};
+use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
+use crate::lienzo::{ancho, pon, pon_a_la_derecha};
 use crate::panel_dividido::PanelDividido;
+use crate::tablero::Tablero;
 
 /// Cada cuánto se pide una Instantánea.
 const REFRESCO: Duration = Duration::from_secs(1);
@@ -24,8 +29,15 @@ pub enum Orden {
     Salir,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Vista {
+    Tablero,
+    /// Hasta que tenga su propia pantalla, son el Árbol y el Panel dividido.
+    Explorador,
+}
+
+#[derive(Clone, Copy)]
+enum Exploracion {
     Arbol,
     PanelDividido,
 }
@@ -35,8 +47,16 @@ pub struct Dashboard {
     escenario: Option<String>,
     instantanea: Instantanea,
     acumulado: Acumulado,
+    /// La hora del reloj de la PC, para mostrar.
+    hora: fn() -> String,
+    /// Cuándo llegó la última Instantánea.
+    leida_a_las: String,
+    /// Desde cuándo valen el Mín y el Máx.
+    medida_desde: String,
     vista: Vista,
-    /// Las dos vistas se actualizan siempre, así cada una vuelve como estaba.
+    tablero: Tablero,
+    exploracion: Exploracion,
+    /// Las dos se actualizan siempre, así cada una vuelve como estaba.
     arbol: Arbol,
     panel_dividido: PanelDividido,
     /// Cuándo se hizo el pedido que la Fuente todavía no respondió.
@@ -46,14 +66,24 @@ pub struct Dashboard {
 }
 
 impl Dashboard {
-    /// `escenario` es el nombre de los datos falsos, o `None` si son reales.
-    pub fn new(fuente: Box<dyn FuenteDeSensores>, escenario: Option<String>) -> Self {
+    /// `escenario` es el nombre de los datos falsos, o `None` si son reales. `hora` da
+    /// la del reloj de la PC, que solo se muestra: el ritmo lo marca `avanzar`.
+    pub fn new(
+        fuente: Box<dyn FuenteDeSensores>,
+        escenario: Option<String>,
+        hora: fn() -> String,
+    ) -> Self {
         Self {
             fuente,
             escenario,
             instantanea: Instantanea::default(),
             acumulado: Acumulado::default(),
-            vista: Vista::Arbol,
+            hora,
+            leida_a_las: String::new(),
+            medida_desde: String::new(),
+            vista: Vista::Tablero,
+            tablero: Tablero::default(),
+            exploracion: Exploracion::Arbol,
             arbol: Arbol::default(),
             panel_dividido: PanelDividido::default(),
             pedido_en_curso: None,
@@ -76,7 +106,12 @@ impl Dashboard {
             .actualizar(&self.instantanea.componentes, &nueva.componentes);
         self.panel_dividido
             .actualizar(&self.instantanea.componentes, &nueva.componentes);
+        self.tablero.actualizar(&nueva.componentes);
         self.acumulado.actualizar(&nueva.componentes);
+        self.leida_a_las = (self.hora)();
+        if self.proximo_pedido.is_none() {
+            self.medida_desde = self.leida_a_las.clone();
+        }
         self.instantanea = nueva;
         self.pedido_en_curso = None;
         self.proximo_pedido = Some(pedido + REFRESCO);
@@ -99,80 +134,188 @@ impl Dashboard {
             return Orden::Seguir;
         }
         match tecla.code {
-            KeyCode::Char('q') | KeyCode::Esc => Orden::Salir,
+            KeyCode::Char('q') => return Orden::Salir,
             KeyCode::Char('c' | 'C') if tecla.modifiers.contains(KeyModifiers::CONTROL) => {
-                Orden::Salir
+                return Orden::Salir;
             }
             KeyCode::Char('r') => {
                 self.acumulado.reiniciar();
-                Orden::Seguir
+                self.medida_desde = (self.hora)();
             }
-            KeyCode::Char('v') => {
-                self.vista = match self.vista {
-                    Vista::Arbol => Vista::PanelDividido,
-                    Vista::PanelDividido => Vista::Arbol,
-                };
-                Orden::Seguir
-            }
-            otra => {
-                let componentes = &self.instantanea.componentes;
-                match self.vista {
-                    Vista::Arbol => self.arbol.tecla(otra, componentes),
-                    Vista::PanelDividido => self.panel_dividido.tecla(otra, componentes),
-                }
-                Orden::Seguir
-            }
+            KeyCode::Char('/') => self.vista = Vista::Explorador,
+            KeyCode::Esc => self.vista = Vista::Tablero,
+            otra => match self.vista {
+                Vista::Tablero => self.tablero.tecla(otra),
+                Vista::Explorador => self.explorar(otra),
+            },
         }
+        Orden::Seguir
+    }
+
+    fn explorar(&mut self, tecla: KeyCode) {
+        let componentes = &self.instantanea.componentes;
+        self.exploracion = match (tecla, self.exploracion) {
+            (KeyCode::Char('v'), Exploracion::Arbol) => Exploracion::PanelDividido,
+            (KeyCode::Char('v'), Exploracion::PanelDividido) => Exploracion::Arbol,
+            (_, actual) => {
+                match actual {
+                    Exploracion::Arbol => self.arbol.tecla(tecla, componentes),
+                    Exploracion::PanelDividido => self.panel_dividido.tecla(tecla, componentes),
+                }
+                actual
+            }
+        };
     }
 
     pub fn dibujar(&mut self, frame: &mut Frame) {
-        let banner = self.banner();
-        let alto = banner.line_count(frame.area().width) as u16;
-        let [titulo, area_banner, cuerpo] = Layout::vertical([
+        let ventana = frame.area();
+        let fondo = Style::new().fg(TINTA_FRIA).bg(GRAFITO);
+        frame.buffer_mut().set_style(ventana, fondo);
+        let banda = Banda::new(&self.instantanea.limitaciones, ventana.width);
+        let [cabecera, area_de_la_banda, cuerpo] = Layout::vertical([
             Constraint::Length(1),
-            Constraint::Length(alto),
+            Constraint::Length(banda.alto()),
             Constraint::Fill(1),
         ])
-        .areas(frame.area());
-        frame.render_widget(self.titulo(), titulo);
-        frame.render_widget(banner, area_banner);
+        .areas(ventana);
+        self.cabecera(frame.buffer_mut(), cabecera);
+        banda.dibujar(frame.buffer_mut(), area_de_la_banda);
         if self.proximo_pedido.is_none() {
             frame.render_widget("Leyendo los Sensores...", cuerpo);
             return;
         }
         let componentes = &self.instantanea.componentes;
-        match self.vista {
-            Vista::Arbol => self
-                .arbol
-                .dibujar(frame, cuerpo, componentes, &self.acumulado),
-            Vista::PanelDividido => {
+        match (self.vista, self.exploracion) {
+            (Vista::Tablero, _) => {
+                self.tablero
+                    .dibujar(frame, cuerpo, &self.instantanea, &self.acumulado);
+            }
+            (Vista::Explorador, Exploracion::Arbol) => {
+                self.arbol
+                    .dibujar(frame, cuerpo, componentes, &self.acumulado);
+            }
+            (Vista::Explorador, Exploracion::PanelDividido) => {
                 self.panel_dividido
                     .dibujar(frame, cuerpo, componentes, &self.acumulado);
             }
         }
     }
 
-    /// Una línea por Limitación, con `sin_admin` primero. La marca muestra dónde
-    /// empieza cada una.
-    fn banner(&self) -> Paragraph<'static> {
-        let mut limitaciones: Vec<_> = self.instantanea.limitaciones.iter().collect();
-        limitaciones.sort_by_key(|limitacion| limitacion.codigo != Limitacion::SIN_ADMIN);
-        let lineas = limitaciones
-            .into_iter()
-            .map(|limitacion| Line::from(format!("! {}", limitacion.texto)));
-        Paragraph::new(lineas.collect::<Vec<_>>())
-            .wrap(Wrap { trim: true })
-            .yellow()
+    /// El escenario va primero para que se lea aunque la terminal sea angosta.
+    fn cabecera(&self, buffer: &mut Buffer, area: Rect) {
+        let y = area.y;
+        let chapa = Style::new().bg(CHAPA);
+        let nombre = chapa.fg(TINTA_MANDO).bold();
+        buffer.set_style(area, chapa);
+        let mut x = area.x + 1;
+        if let Some(escenario) = &self.escenario {
+            let texto = format!(" DATOS FALSOS: {escenario} ");
+            let estilo = Style::new().fg(GRAFITO).bg(TINTA_MANDO).bold();
+            x = pon(buffer, x, y, &texto, estilo) + 1;
+        }
+        x = pon(buffer, x, y, "PCMonitor", nombre) + 2;
+        for (vista, texto) in [
+            (Some(Vista::Tablero), "Tablero"),
+            // Todavía no se puede abrir.
+            (None, "En grande"),
+            (Some(Vista::Explorador), "Explorador"),
+        ] {
+            x = if vista == Some(self.vista) {
+                let estilo = Style::new().fg(TINTA_FRIA).bg(GRAFITO).bold();
+                pon(buffer, x, y, &format!("►{texto} "), estilo)
+            } else {
+                pon(buffer, x, y, &format!(" {texto} "), chapa.fg(TINTA_APOYO))
+            } + 1;
+        }
+        // Lo más completo que entre.
+        let entra = |texto: &String| x + ancho(texto) + 2 <= area.right();
+        if let Some(texto) = self.estado().into_iter().find(entra) {
+            pon_a_la_derecha(buffer, area.right() - 1, y, &texto, chapa.fg(TINTA_APOYO));
+        }
     }
 
-    /// El escenario va primero para que se lea aunque la terminal sea angosta.
-    fn titulo(&self) -> Line<'static> {
-        match &self.escenario {
-            Some(nombre) => Line::from(vec![
-                format!("DATOS FALSOS: {nombre}").bold().reversed(),
-                " · PCMonitor".into(),
-            ]),
-            None => Line::from("PCMonitor"),
+    /// Lo que dice la cabecera a la derecha, de lo más largo a lo más corto.
+    fn estado(&self) -> Vec<String> {
+        if self.vista == Vista::Explorador {
+            return vec![
+                "Esc vuelve al tablero    v cambia la vista".into(),
+                "Esc vuelve".into(),
+            ];
+        }
+        if self.proximo_pedido.is_none() {
+            return vec![];
+        }
+        let sensores = format!("{} Sensores", contar(&self.instantanea.componentes));
+        let leida = format!("Instantánea {}", self.leida_a_las);
+        let desde = format!("Mín/Máx desde {}", self.medida_desde);
+        vec![
+            format!("{sensores}    {desde}    {leida}"),
+            format!("{sensores}  {leida}"),
+            leida,
+        ]
+    }
+}
+
+/// Los Sensores de esos Componentes y de sus subcomponentes.
+fn contar(componentes: &[Componente]) -> usize {
+    let cantidad = |c: &Componente| c.sensores.len() + contar(&c.subcomponentes);
+    componentes.iter().map(cantidad).sum()
+}
+
+/// Las Limitaciones vigentes, fijas arriba.
+struct Banda {
+    /// El texto de cada una y cuántas filas ocupa.
+    textos: Vec<(Paragraph<'static>, u16)>,
+    /// Muestra dónde empieza cada una.
+    marca: &'static str,
+    /// Dónde empieza el texto.
+    sangria: u16,
+}
+
+impl Banda {
+    /// Una por Limitación, con `sin_admin` primero.
+    fn new(limitaciones: &[Limitacion], columnas: u16) -> Self {
+        let (marca, sangria) = if columnas >= 60 {
+            (" Limitación ", 14)
+        } else {
+            ("!", 3)
+        };
+        let mut limitaciones: Vec<_> = limitaciones.iter().collect();
+        limitaciones.sort_by_key(|limitacion| limitacion.codigo != Limitacion::SIN_ADMIN);
+        let textos = limitaciones.into_iter().map(|limitacion| {
+            let texto = Paragraph::new(limitacion.texto.clone()).wrap(Wrap { trim: true });
+            let alto = texto.line_count(columnas.saturating_sub(sangria + 1).max(1));
+            (texto, alto as u16)
+        });
+        Self {
+            textos: textos.collect(),
+            marca,
+            sangria,
+        }
+    }
+
+    fn alto(&self) -> u16 {
+        self.textos.iter().map(|(_, alto)| alto).sum()
+    }
+
+    fn dibujar(self, buffer: &mut Buffer, area: Rect) {
+        buffer.set_style(area, Style::new().fg(TINTA_MANDO).bg(PISTA_CALOR));
+        let marca = Style::new().fg(GRAFITO).bg(FOSFORO_VIVO).bold();
+        let mut y = area.y;
+        for (texto, alto) in self.textos {
+            let renglones = Rect {
+                x: area.x + self.sangria,
+                y,
+                width: area.width.saturating_sub(self.sangria + 1),
+                height: alto,
+            };
+            let renglones = renglones.intersection(area);
+            if renglones.is_empty() {
+                return;
+            }
+            pon(buffer, area.x + 1, y, self.marca, marca);
+            texto.render(renglones, buffer);
+            y += alto;
         }
     }
 }

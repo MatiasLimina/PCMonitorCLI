@@ -1,0 +1,220 @@
+//! Lo básico para dibujar celda por celda: textos, vigas y cifras de bloques.
+
+use std::collections::BTreeMap;
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Style};
+use ratatui::text::Span;
+
+use crate::colores::{CHAPA, CIAN_VIGA};
+
+/// Lo que se muestra donde no hay Lectura, para distinguirlo de un cero.
+pub const SIN_VALOR: &str = "—";
+
+/// Escribe y devuelve la columna que sigue. Lo que no entra en la pantalla se pierde.
+pub fn pon(buffer: &mut Buffer, x: u16, y: u16, texto: &str, estilo: Style) -> u16 {
+    if !buffer.area.contains((x, y).into()) {
+        return x;
+    }
+    buffer.set_stringn(x, y, texto, usize::MAX, estilo).0
+}
+
+/// Como `pon`, pero termina justo antes de `fin`.
+pub fn pon_a_la_derecha(buffer: &mut Buffer, fin: u16, y: u16, texto: &str, estilo: Style) {
+    pon(buffer, fin.saturating_sub(ancho(texto)), y, texto, estilo);
+}
+
+/// Cuántas columnas ocupa.
+pub fn ancho(texto: &str) -> u16 {
+    Span::raw(texto).width() as u16
+}
+
+/// El texto, con "…" al final si no entra en `columnas`.
+pub fn acortar(texto: &str, columnas: u16) -> String {
+    if ancho(texto) <= columnas {
+        return texto.into();
+    }
+    let mut corto = String::new();
+    for letra in texto.chars() {
+        corto.push(letra);
+        if ancho(&corto) >= columnas {
+            corto.pop();
+            break;
+        }
+    }
+    if columnas > 0 {
+        corto.push('…');
+    }
+    corto
+}
+
+const ARRIBA: u8 = 1;
+const DERECHA: u8 = 2;
+const ABAJO: u8 = 4;
+const IZQUIERDA: u8 = 8;
+
+/// El carácter para cada combinación de brazos.
+const VIGAS: [&str; 16] = [
+    " ", "╹", "╺", "┗", "╻", "┃", "┏", "┣", "╸", "┛", "━", "┻", "┓", "┫", "┳", "╋",
+];
+
+/// Dibuja los bordes. Los rectángulos que comparten uno se unen en las juntas.
+pub fn vigas(buffer: &mut Buffer, rectangulos: &[Rect]) {
+    let mut brazos = BTreeMap::<(u16, u16), u8>::new();
+    let mut sumar = |x, y, brazo| *brazos.entry((x, y)).or_default() |= brazo;
+    for r in rectangulos.iter().filter(|r| r.width > 1 && r.height > 1) {
+        let (derecha, abajo) = (r.right() - 1, r.bottom() - 1);
+        for x in r.x..derecha {
+            for y in [r.y, abajo] {
+                sumar(x, y, DERECHA);
+                sumar(x + 1, y, IZQUIERDA);
+            }
+        }
+        for y in r.y..abajo {
+            for x in [r.x, derecha] {
+                sumar(x, y, ABAJO);
+                sumar(x, y + 1, ARRIBA);
+            }
+        }
+    }
+    let estilo = Style::new().fg(CIAN_VIGA).bg(CHAPA);
+    for ((x, y), brazos) in brazos {
+        pon(buffer, x, y, VIGAS[usize::from(brazos)], estilo);
+    }
+}
+
+/// Cambia el color de un borde ya dibujado.
+pub fn aclarar_borde(buffer: &mut Buffer, r: Rect, color: Color) {
+    for celda in r.positions() {
+        let en_el_borde = celda.x == r.x
+            || celda.x + 1 == r.right()
+            || celda.y == r.y
+            || celda.y + 1 == r.bottom();
+        if en_el_borde && let Some(celda) = buffer.cell_mut(celda) {
+            celda.set_fg(color);
+        }
+    }
+}
+
+/// El tamaño de las cifras de bloques, en medias celdas de alto.
+#[derive(Clone, Copy)]
+pub struct Talla {
+    ancho: u16,
+    medias: u16,
+    trazo: u16,
+}
+
+impl Talla {
+    pub const CHICA: Self = Self {
+        ancho: 4,
+        medias: 6,
+        trazo: 1,
+    };
+    pub const MEDIANA: Self = Self {
+        ancho: 6,
+        medias: 10,
+        trazo: 2,
+    };
+
+    /// En filas de la terminal.
+    pub fn alto(self) -> u16 {
+        self.medias / 2
+    }
+
+    /// Lo que ocupa un número, con una columna entre cifras.
+    pub fn ancho_de(self, numero: &str) -> u16 {
+        let anchos = numero.chars().map(|cifra| self.ancho_de_cifra(cifra) + 1);
+        anchos.sum::<u16>().saturating_sub(1)
+    }
+
+    fn ancho_de_cifra(self, cifra: char) -> u16 {
+        if cifra == '.' { self.trazo } else { self.ancho }
+    }
+
+    /// Si esa media celda de la cifra va pintada.
+    fn pintada(self, cifra: char, x: u16, y: u16) -> bool {
+        let (ancho, alto, trazo) = (self.ancho, self.medias, self.trazo);
+        let medio = (alto - trazo) / 2;
+        if cifra == '.' {
+            return y >= alto - trazo;
+        }
+        if cifra == '1' {
+            let asta = (ancho - trazo) / 2;
+            let margen = u16::from(ancho > 4);
+            let bandera = u16::from(trazo > 1);
+            return (asta..asta + trazo).contains(&x)
+                || ((asta - trazo..asta).contains(&x) && (bandera..bandera + trazo).contains(&y))
+                || (y >= alto - trazo && (margen..ancho - margen).contains(&x));
+        }
+        // Con un trazo grueso, las esquinas van cortadas.
+        let borde_x = x.min(ancho - 1 - x);
+        let borde_y = y.min(alto - 1 - y);
+        let en_la_esquina = borde_x + borde_y + 1 < trazo;
+        let cortada = if y < medio {
+            !matches!(cifra, '4' | '-')
+        } else {
+            !matches!(cifra, '4' | '7' | '-')
+        };
+        if en_la_esquina && cortada {
+            return false;
+        }
+        segmentos(cifra).chars().any(|segmento| match segmento {
+            'a' => y < trazo,
+            'b' => x >= ancho - trazo && y < medio + trazo,
+            'c' => x >= ancho - trazo && y >= medio,
+            'd' => y >= alto - trazo,
+            'e' => x < trazo && y >= medio,
+            'f' => x < trazo && y < medio + trazo,
+            _ => (medio..medio + trazo).contains(&y),
+        })
+    }
+}
+
+/// Como en un visor de siete segmentos: `a` arriba y, girando a la derecha, hasta `f`.
+/// `g` es el del medio.
+fn segmentos(cifra: char) -> &'static str {
+    match cifra {
+        '0' => "abcdef",
+        '2' => "abged",
+        '3' => "abgcd",
+        '4' => "fgbc",
+        '5' => "afgcd",
+        '6' => "afgedc",
+        '7' => "abc",
+        '8' => "abcdefg",
+        '9' => "abcdfg",
+        '-' => "g",
+        _ => "",
+    }
+}
+
+/// Dibuja un número con bloques y devuelve la columna que sigue.
+pub fn cifras(
+    buffer: &mut Buffer,
+    mut x: u16,
+    y: u16,
+    numero: &str,
+    talla: Talla,
+    color: Color,
+) -> u16 {
+    let estilo = Style::new().fg(color);
+    for cifra in numero.chars() {
+        let ancho = talla.ancho_de_cifra(cifra);
+        for fila in 0..talla.alto() {
+            for columna in 0..ancho {
+                let arriba = talla.pintada(cifra, columna, fila * 2);
+                let abajo = talla.pintada(cifra, columna, fila * 2 + 1);
+                let bloque = match (arriba, abajo) {
+                    (true, true) => "█",
+                    (true, false) => "▀",
+                    (false, true) => "▄",
+                    (false, false) => continue,
+                };
+                pon(buffer, x + columna, y + fila, bloque, estilo);
+            }
+        }
+        x += ancho + 1;
+    }
+    x.saturating_sub(1)
+}
