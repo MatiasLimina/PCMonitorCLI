@@ -6,17 +6,17 @@ use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
-use crate::acumulado::Acumulado;
 use crate::colores::{CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, familia};
-use crate::fuente::{Instantanea, Papel, Sensor};
+use crate::fuente::{Papel, Sensor};
 use crate::historial;
 use crate::instrumentos;
 use crate::lienzo::{
     SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
 };
 use crate::marco::{self, Ayuda, Marco, titulo, titulo_simple};
-use crate::principales::{Dato, Principales, con_articulo, papeles, sin_sensor};
+use crate::principales::{Dato, Datos, Principales, con_articulo, papeles, sin_sensor};
 use crate::tarjetas::Tarjetas;
+use crate::ventilador::Rotor;
 
 #[derive(Default)]
 pub struct Grande {
@@ -45,14 +45,13 @@ impl Grande {
         &self,
         frame: &mut Frame,
         area: Rect,
-        tarjetas: &Tarjetas,
-        instantanea: &Instantanea,
-        acumulado: &Acumulado,
+        datos: Datos,
         en_el_tablero: impl Fn(usize) -> bool,
+        rotor: &mut Rotor,
     ) {
+        let tarjetas = datos.tarjetas;
         let marco = Marco::new(frame.area(), area, tarjetas);
         let buffer = frame.buffer_mut();
-        marco.barra(buffer, ayudas(tarjetas.cantidad()));
         if let Some(pie) = marco.pie {
             let estado = |tarjeta| -> &[_] {
                 if tarjeta == self.tarjeta {
@@ -64,20 +63,23 @@ impl Grande {
                 }
             };
             let enfocada = Some(self.tarjeta);
-            tarjetas.dibujar(buffer, pie, enfocada, estado, instantanea, acumulado);
+            tarjetas.dibujar(
+                buffer,
+                pie,
+                enfocada,
+                estado,
+                datos.instantanea,
+                datos.acumulado,
+            );
         }
         let zona = marco.zona;
         if !marco::se_distingue(zona) {
             let aviso = "Falta lugar: agrandá la ventana";
             pon(buffer, zona.x, zona.y, aviso, Style::new().fg(TINTA_FRIA));
+            marco.barra(buffer, ayudas(tarjetas.cantidad(), false));
             return;
         }
-        let tarjeta = tarjetas.tarjeta(self.tarjeta);
-        let principales = Principales {
-            tarjeta,
-            instantanea,
-            acumulado,
-        };
+        let principales = datos.principales(self.tarjeta);
         let en_la_cifra = principales.en_grande();
         let hay_lugar = marco.completo && zona.height >= instrumentos::ALTO_MINIMO;
         let instrumentos = match en_la_cifra {
@@ -89,7 +91,13 @@ impl Grande {
         let bordes: Vec<_> = lugares.iter().copied().chain([izquierda]).collect();
         vigas(buffer, &bordes);
         aclarar_borde(buffer, izquierda, TINTA_APOYO);
-        titulo(buffer, izquierda, self.tarjeta + 1, tarjeta, true);
+        titulo(
+            buffer,
+            izquierda,
+            self.tarjeta + 1,
+            principales.tarjeta,
+            true,
+        );
         if let Some(dato) = en_la_cifra {
             let margen = if zona.width >= 120 { 4 } else { 2 };
             dibujar_cifra(buffer, izquierda, margen, &principales, dato);
@@ -97,8 +105,10 @@ impl Grande {
         for (instrumento, lugar) in instrumentos.iter().zip(lugares) {
             let texto = instrumento.titulo(lugar.width.saturating_sub(6));
             titulo_simple(buffer, lugar, texto);
-            instrumento.dibujar(buffer, lugar, &principales);
+            instrumento.dibujar(buffer, lugar, &principales, rotor);
         }
+        let con_ventilador = rotor.se_puede_alternar();
+        marco.barra(buffer, ayudas(tarjetas.cantidad(), con_ventilador));
     }
 }
 
@@ -118,12 +128,13 @@ fn partir(zona: Rect, con_instrumentos: bool) -> (Rect, Rect) {
     (izquierda, derecha)
 }
 
-fn ayudas(tarjetas: usize) -> Vec<Ayuda> {
+fn ayudas(tarjetas: usize, con_ventilador: bool) -> Vec<Ayuda> {
     let numeros = marco::numeros(tarjetas);
     let varias = tarjetas > 1;
     marco::ayudas(&[
         (varias, &numeros, "Componente", 0),
         (varias, "Tab", "siguiente", 0),
+        (con_ventilador, "v", "ventilador", 2),
         (true, "/", "Sensores", 1),
         (true, "r", "Mín/Máx", 2),
         (true, "q", "salir", 3),

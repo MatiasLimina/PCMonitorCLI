@@ -11,7 +11,7 @@ use crate::acumulado::Acumulado;
 use crate::colores::{CIEGO, TINTA_APOYO, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Instantanea, Limitacion, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, Talla, acortar, ancho, pon, pon_a_la_derecha};
-use crate::tarjetas::Tarjeta;
+use crate::tarjetas::{Tarjeta, Tarjetas};
 
 /// Cuántas Lecturas anteriores se ven en una regla.
 const ESTELA: usize = 7;
@@ -100,6 +100,25 @@ impl<'a> Dato<'a> {
     }
 }
 
+/// Lo que una vista necesita para mostrar cualquier Componente con tarjeta.
+#[derive(Clone, Copy)]
+pub struct Datos<'a> {
+    pub tarjetas: &'a Tarjetas,
+    pub instantanea: &'a Instantanea,
+    pub acumulado: &'a Acumulado,
+}
+
+impl<'a> Datos<'a> {
+    /// `tarjeta` es su posición.
+    pub fn principales(&self, tarjeta: usize) -> Principales<'a> {
+        Principales {
+            tarjeta: self.tarjetas.tarjeta(tarjeta),
+            instantanea: self.instantanea,
+            acumulado: self.acumulado,
+        }
+    }
+}
+
 /// Un Componente con tarjeta, con lo que hace falta para saber qué mostrar de él.
 #[derive(Clone, Copy)]
 pub struct Principales<'a> {
@@ -145,12 +164,12 @@ impl<'a> Principales<'a> {
         Dato { papel, sensor }
     }
 
-    /// Si alguno de sus ventiladores principales tiene Lectura.
-    pub fn tiene_ventilador(&self) -> bool {
+    /// El primero de sus ventiladores principales que tiene Lectura.
+    pub fn ventilador(&self) -> Option<(&'a Sensor, f64)> {
         let es_ventilador = |papel| matches!(papel, Papel::Ventilador | Papel::VentiladorDeCpu);
-        let datos = self.datos().into_iter();
-        let mut vivos = datos.filter(|dato| dato.vivo().is_some());
-        vivos.any(|dato| es_ventilador(dato.papel))
+        let mut datos = self.datos();
+        datos.retain(|dato| es_ventilador(dato.papel));
+        datos.into_iter().find_map(Dato::vivo)
     }
 
     /// Lo mismo que `dato`. Si el Sensor ahora no está, el último que se vio, sin Lectura.

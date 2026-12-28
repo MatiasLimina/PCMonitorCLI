@@ -16,13 +16,18 @@ use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limit
 use crate::grande::Grande;
 use crate::lienzo::{ancho, pon, pon_a_la_derecha};
 use crate::panel_dividido::PanelDividido;
+use crate::principales::Datos;
 use crate::tablero::Tablero;
 use crate::tarjetas::Tarjetas;
+use crate::ventilador::Rotor;
 
 /// Cada cuánto se pide una Instantánea.
 const REFRESCO: Duration = Duration::from_secs(1);
 /// Cada cuánto se fija si llegó la Instantánea que pidió.
 const SONDEO: Duration = Duration::from_millis(50);
+
+/// Lo que dura un aviso si no se toca ninguna tecla.
+const DURACION_DEL_AVISO: Duration = Duration::from_millis(3500);
 
 /// Qué tiene que hacer la app después de una tecla.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +50,13 @@ enum Exploracion {
     PanelDividido,
 }
 
+/// Qué pasó con la última tecla.
+struct Aviso {
+    texto: String,
+    /// `None` hasta que el reloj avanza por primera vez.
+    desde: Option<Instant>,
+}
+
 pub struct Dashboard {
     fuente: Box<dyn FuenteDeSensores>,
     escenario: Option<String>,
@@ -61,6 +73,9 @@ pub struct Dashboard {
     tarjetas: Tarjetas,
     tablero: Tablero,
     grande: Grande,
+    /// En la cabecera, hasta la próxima tecla o hasta que venza.
+    aviso: Option<Aviso>,
+    rotor: Rotor,
     exploracion: Exploracion,
     /// Las dos se actualizan siempre, así cada una vuelve como estaba.
     arbol: Arbol,
@@ -74,10 +89,12 @@ pub struct Dashboard {
 impl Dashboard {
     /// `escenario` es el nombre de los datos falsos, o `None` si son reales. `hora` da
     /// la del reloj de la PC, que solo se muestra: el ritmo lo marca `avanzar`.
+    /// `con_animaciones` es la preferencia de Windows.
     pub fn new(
         fuente: Box<dyn FuenteDeSensores>,
         escenario: Option<String>,
         hora: fn() -> String,
+        con_animaciones: bool,
     ) -> Self {
         Self {
             fuente,
@@ -91,6 +108,8 @@ impl Dashboard {
             tarjetas: Tarjetas::default(),
             tablero: Tablero::default(),
             grande: Grande::default(),
+            aviso: None,
+            rotor: Rotor::new(con_animaciones),
             exploracion: Exploracion::Arbol,
             arbol: Arbol::default(),
             panel_dividido: PanelDividido::default(),
@@ -102,8 +121,9 @@ impl Dashboard {
     /// Pide una Instantánea si ya le toca, o se fija si llegó la que pidió. No
     /// espera a la Fuente, así el teclado anda siempre.
     pub fn avanzar(&mut self, ahora: Instant) -> Result<(), ErrorFatal> {
-        self.tablero.vencer_aviso(ahora);
-        if self.pedido_en_curso.is_none() && !self.espera(ahora).is_zero() {
+        self.vencer_aviso(ahora);
+        self.rotor.avanzar(ahora);
+        if self.pedido_en_curso.is_none() && !self.falta_para_el_pedido(ahora).is_zero() {
             return Ok(());
         }
         let pedido = *self.pedido_en_curso.get_or_insert(ahora);
@@ -128,8 +148,32 @@ impl Dashboard {
         Ok(())
     }
 
-    /// Cuánto falta para que haya que volver a llamar a `avanzar`.
+    /// Saca el aviso si ya estuvo a la vista lo suficiente.
+    fn vencer_aviso(&mut self, ahora: Instant) {
+        if let Some(aviso) = &mut self.aviso {
+            let desde = *aviso.desde.get_or_insert(ahora);
+            if ahora.saturating_duration_since(desde) >= DURACION_DEL_AVISO {
+                self.aviso = None;
+            }
+        }
+    }
+
+    fn avisar(&mut self, texto: impl Into<String>) {
+        self.aviso = Some(Aviso {
+            texto: texto.into(),
+            desde: None,
+        });
+    }
+
+    /// Cuánto falta para que haya que volver a llamar a `avanzar` y a dibujar.
     pub fn espera(&self, ahora: Instant) -> Duration {
+        let pedido = self.falta_para_el_pedido(ahora);
+        let cuadro = self.rotor.espera(ahora);
+        cuadro.map_or(pedido, |cuadro| cuadro.min(pedido))
+    }
+
+    /// Cuánto falta para pedir una Instantánea, o para fijarse si llegó.
+    fn falta_para_el_pedido(&self, ahora: Instant) -> Duration {
         if self.pedido_en_curso.is_some() {
             return SONDEO;
         }
@@ -143,6 +187,7 @@ impl Dashboard {
         if tecla.is_release() {
             return Orden::Seguir;
         }
+        self.aviso = None;
         match tecla.code {
             KeyCode::Char('q') => return Orden::Salir,
             KeyCode::Char('c' | 'C') if tecla.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -162,6 +207,11 @@ impl Dashboard {
                 }
                 self.vista = Vista::Tablero;
             }
+            // En el explorador cambia la vista.
+            KeyCode::Char('v') if self.vista != Vista::Explorador => {
+                let aviso = self.rotor.alternar();
+                self.avisar(aviso);
+            }
             otra => match self.vista {
                 Vista::Tablero => {
                     if let Some(tarjeta) = self.tablero.tecla(tecla, &self.tarjetas) {
@@ -172,6 +222,9 @@ impl Dashboard {
                 Vista::EnGrande => self.grande.tecla(otra, &self.tarjetas),
                 Vista::Explorador => self.explorar(otra),
             },
+        }
+        if let Some(aviso) = self.tablero.tomar_aviso() {
+            self.avisar(aviso);
         }
         Orden::Seguir
     }
@@ -192,6 +245,7 @@ impl Dashboard {
     }
 
     pub fn dibujar(&mut self, frame: &mut Frame) {
+        self.rotor.olvidar();
         let ventana = frame.area();
         let fondo = Style::new().fg(TINTA_FRIA).bg(GRAFITO);
         frame.buffer_mut().set_style(ventana, fondo);
@@ -209,24 +263,22 @@ impl Dashboard {
             return;
         }
         let componentes = &self.instantanea.componentes;
+        let datos = Datos {
+            tarjetas: &self.tarjetas,
+            instantanea: &self.instantanea,
+            acumulado: &self.acumulado,
+        };
         match (self.vista, self.exploracion) {
             (Vista::Tablero, _) => {
-                self.tablero.dibujar(
-                    frame,
-                    cuerpo,
-                    &self.tarjetas,
-                    &self.instantanea,
-                    &self.acumulado,
-                );
+                self.tablero.dibujar(frame, cuerpo, datos, &mut self.rotor);
             }
             (Vista::EnGrande, _) => {
                 self.grande.dibujar(
                     frame,
                     cuerpo,
-                    &self.tarjetas,
-                    &self.instantanea,
-                    &self.acumulado,
+                    datos,
                     |tarjeta| self.tablero.tiene(tarjeta),
+                    &mut self.rotor,
                 );
             }
             (Vista::Explorador, Exploracion::Arbol) => {
@@ -265,9 +317,7 @@ impl Dashboard {
                 pon(buffer, x, y, &format!(" {texto} "), chapa.fg(TINTA_APOYO))
             } + 1;
         }
-        if self.vista == Vista::Tablero
-            && let Some(aviso) = self.tablero.aviso()
-        {
+        if let Some(Aviso { texto: aviso, .. }) = &self.aviso {
             // Manda sobre las pestañas si la ventana es angosta.
             if x + ancho(aviso) + 2 > area.right() {
                 pon(buffer, area.x, y, &" ".repeat(area.width.into()), chapa);

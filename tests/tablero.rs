@@ -438,8 +438,8 @@ fn la_barra_abre_la_exploracion_y_esc_vuelve_al_tablero() {
 
     apretar(&mut d, [KeyCode::Esc]);
     assert_eq!(pantalla(&mut d, 150, 40), tablero);
-    // En el tablero, ni `Esc` ni `v` hacen nada.
-    apretar(&mut d, [KeyCode::Esc, KeyCode::Char('v')]);
+    // En el tablero, `Esc` no hace nada.
+    apretar(&mut d, [KeyCode::Esc]);
     assert_eq!(pantalla(&mut d, 150, 40), tablero);
 }
 
