@@ -151,7 +151,7 @@ fn hay_aspas(d: &mut Dashboard) -> bool {
     let pantalla = dibujar(d, 150, 40);
     let aspa = ratatui::style::Color::from_u32(0x269ea1);
     let arriba = pantalla.area.positions().filter(|p| p.x > 100 && p.y < 16);
-    arriba.filter(|p| pantalla[*p].fg == aspa).count() > 20
+    arriba.filter(|p| pantalla[*p].fg == aspa).count() > 10
 }
 
 #[test]
@@ -341,6 +341,16 @@ fn lo_que_no_es_porcentaje_va_de_cero_a_su_max() {
 }
 
 #[test]
+fn si_el_max_se_lee_como_cero_la_escala_no_lo_agranda() {
+    let mut casi_quieto = disco("Disco A", 30.0);
+    casi_quieto.sensores[2].lectura = Some(0.04);
+    let mut d = abrir([vec![casi_quieto]]);
+    apretar(&mut d, [Char('1'), Char('1')]);
+    let (barras, _) = barras(&filas_del_grafico(&mut d), "1");
+    assert_eq!(barras.last(), Some(&1));
+}
+
+#[test]
 fn si_la_cifra_es_la_carga_el_grafico_muestra_la_temperatura() {
     // La temperatura estuvo y ahora falta: la cifra pasa a la Carga.
     let mut sin_ahora = cinco();
@@ -425,7 +435,7 @@ fn la_placa_lista_los_demas_ventiladores_y_las_temperaturas() {
         let (_, resto) = fila.expect(nombre).split_once(nombre).unwrap();
         resto.trim().to_string()
     };
-    assert_eq!(fila("System Fan #1"), "—");
+    assert_eq!(fila("System Fan #1"), "— sin Lectura");
     assert_eq!(fila("System Fan #2"), "870 RPM");
     assert_eq!(fila("System Fan #3"), "detenido");
     // El de la cifra no se repite.
@@ -466,7 +476,7 @@ fn si_no_entran_todos_dice_cuantos_faltan() {
     let mut d = en_grande([componentes], '3');
     for (titulo, total, unidad) in [("Ventiladores", 43, "RPM"), ("Temperaturas", 42, "°C")] {
         let dentro = dentro_de(&mut d, titulo);
-        let datos = |f: &&str| f.contains(unidad) || f.contains("detenido") || f.ends_with('—');
+        let datos = |f: &&str| f.contains(unidad) || f.contains("detenido") || f.contains('—');
         let visibles = dentro.lines().filter(datos).count();
         let faltan = format!("y {} más", total - visibles);
         assert!(dentro.contains(&faltan), "{faltan}: {dentro}");
@@ -518,13 +528,28 @@ fn si_no_entran_un_bloque_vale_mas_y_lo_dice() {
 }
 
 #[test]
+fn el_ultimo_bloque_no_muestra_memoria_que_no_hay() {
+    // 257 GB en bloques de 2: el último es medio bloque.
+    let mut d = con_memoria(0.0, 257.0);
+    let dentro = dentro_de(&mut d, "Memoria ocupada y libre");
+    assert!(dentro.contains("Cada bloque es 2 GB de 257"), "{dentro}");
+    let bloques: Vec<_> = dentro.split([' ', '\n']).collect();
+    let bloques: Vec<_> = bloques.iter().filter(|b| b.contains('░')).collect();
+    assert_eq!(bloques.len(), 129);
+    assert_eq!(bloques.last(), Some(&&"░░"));
+}
+
+#[test]
 fn en_120x34_los_instrumentos_se_leen_enteros() {
     let mut d = abrir([cinco(), cinco()]);
     apretar(&mut d, [Enter]);
     for (numero, textos) in [
         ('1', &["RPM  = igual", "Mín 1000", "últimos 1 s"][..]),
         ('2', &["Control 52 %"]),
-        ('3', &["System Fan #2   870 RPM =", "48.5 °C"]),
+        (
+            '3',
+            &["System Fan #1 — sin Lectura", "870 RPM =", "48.5 °C"],
+        ),
         ('4', &["Ocupados GB", "Libres GB", "1 GB de 32"]),
         ('5', &["últimos 1 s", "142.5"]),
     ] {

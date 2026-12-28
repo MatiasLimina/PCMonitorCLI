@@ -30,9 +30,9 @@ pub fn dibujar(
     let maximo = acumulado.min_max(&sensor.id).map_or(0.0, |e| e.max);
     let (tope, rotulo_del_tope) = match sensor.tipo.unidad() {
         "%" => (100.0, "100".into()),
-        _ if maximo > 0.0 => (maximo, sensor.tipo.numero(maximo)),
-        // Todavía no pasó de cero.
-        _ => (1.0, "1".into()),
+        // Si no llega a verse más que un cero, no se lo agranda.
+        _ if maximo < 0.1 => (1.0, "1".into()),
+        _ => (maximo, sensor.tipo.numero(maximo)),
     };
     let columnas = area.width.saturating_sub(ancho(&rotulo_del_tope) + 1);
     let columnas = columnas.min(RECIENTES as u16);

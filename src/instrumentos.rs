@@ -16,6 +16,8 @@ use crate::ventilador::{self, EN_REPOSO};
 pub const ALTO_MINIMO: u16 = 15;
 /// Lo que mide el más grande de los ventiladores dibujados.
 const DIAMETRO_MAXIMO: u16 = 22;
+/// Más chico no parece un ventilador.
+const DIAMETRO_MINIMO: u16 = 8;
 /// Los datos del ventilador, al lado de las aspas: cuatro cifras y los extremos.
 const DATOS_DEL_VENTILADOR: u16 = 19;
 const BLOQUES_POR_FILA: u16 = 8;
@@ -71,7 +73,7 @@ pub fn elegir<'a>(principales: &Principales<'a>, en_la_cifra: Dato<'a>) -> Vec<I
     let candidatos = propios.iter().chain(resto);
     let instrumentos = candidatos.filter_map(|papel| {
         if clase == ClaseDeComponente::PlacaMadre && propios.contains(papel) {
-            return varios(principales, en_la_cifra, *papel);
+            return de_la_placa(principales, en_la_cifra, *papel);
         }
         let dato = principales.dato_o_visto(*papel);
         let dato = if dato.es_el_mismo(en_la_cifra) {
@@ -79,13 +81,13 @@ pub fn elegir<'a>(principales: &Principales<'a>, en_la_cifra: Dato<'a>) -> Vec<I
         } else {
             dato
         };
-        uno(principales, dato)
+        de_un_dato(principales, dato)
     });
     instrumentos.take(propios.len()).collect()
 }
 
 /// El de un dato, o `None` si esta PC no lo tiene.
-fn uno<'a>(principales: &Principales<'a>, dato: Dato<'a>) -> Option<Instrumento<'a>> {
+fn de_un_dato<'a>(principales: &Principales<'a>, dato: Dato<'a>) -> Option<Instrumento<'a>> {
     if !principales.existe(dato) {
         return None;
     }
@@ -128,7 +130,7 @@ fn uno<'a>(principales: &Principales<'a>, dato: Dato<'a>) -> Option<Instrumento<
 }
 
 /// El que reúne todos los Sensores de la placa con ese papel, menos el de la cifra.
-fn varios<'a>(
+fn de_la_placa<'a>(
     principales: &Principales<'a>,
     en_la_cifra: Dato<'a>,
     papel: Papel,
@@ -310,10 +312,16 @@ fn un_ventilador(
 
 /// Las aspas del primero que tiene Lectura y, al lado, todos.
 fn ventiladores(buffer: &mut Buffer, area: Rect, principales: &Principales, datos: &[Dato]) {
-    let nombres = datos.iter().map(|dato| ancho(dato.nombre()));
-    // El nombre, cuatro cifras, "RPM" y el cambio.
-    let al_lado = nombres.max().unwrap_or(0) + 11;
-    let diametro = diametro(area, al_lado.min(area.width - 12));
+    // El nombre y, al lado, cuatro cifras, "RPM" y el cambio, o por qué falta.
+    let anchos = datos.iter().map(|dato| {
+        let motivo = match dato.vivo() {
+            Some(_) => 0,
+            None => ancho(principales.motivo(dato.papel)) + 3,
+        };
+        ancho(dato.nombre()) + motivo.max(11)
+    });
+    let al_lado = anchos.max().unwrap_or(0);
+    let diametro = diametro(area, al_lado.min(area.width - DIAMETRO_MINIMO - 2));
     let al_lado = aspas(buffer, area, diametro);
     filas(buffer, al_lado, principales, datos);
 }
@@ -343,18 +351,20 @@ fn filas(buffer: &mut Buffer, area: Rect, principales: &Principales, datos: &[Da
             height: 1,
             ..area
         };
-        // Al lado de las aspas no hay lugar para el motivo.
         let estado = match dato.vivo() {
             _ if dato.papel != Papel::Ventilador => None,
-            None => Some(SIN_VALOR),
-            Some((sensor, lectura)) => ventilador::detenido(sensor, lectura).then_some("detenido"),
+            None => Some(format!("{SIN_VALOR} {}", principales.motivo(dato.papel))),
+            Some((sensor, lectura)) => {
+                ventilador::detenido(sensor, lectura).then(|| "detenido".into())
+            }
         };
         if let Some(estado) = estado {
-            let lugar = area.width.saturating_sub(ancho(estado) + 1);
-            let nombre = acortar(dato.nombre(), lugar);
+            // Un nombre muy largo deja lugar para el estado.
+            let columna = columna.min(area.width.saturating_sub(8));
+            let nombre = acortar(dato.nombre(), columna.saturating_sub(1));
             pon(buffer, area.x, y, &nombre, Style::new().fg(TINTA_APOYO));
-            let x = area.x + columna.min(lugar + 1);
-            pon(buffer, x, y, estado, ciego);
+            let estado = acortar(&estado, area.width - columna);
+            pon(buffer, area.x + columna, y, &estado, ciego);
         } else {
             let color = dato.sensor.map_or(CIEGO, |s| familia(s.tipo).vivo);
             principales.fila(buffer, renglon, *dato, dato.nombre(), columna, color);
@@ -377,7 +387,7 @@ fn memoria(
 ) {
     let aire = u16::from(area.height >= 14);
     let y = area.y + aire;
-    cuanta_memoria(buffer, Rect { y, ..area }, principales, usada, libre);
+    cifras_de_memoria(buffer, Rect { y, ..area }, principales, usada, libre);
 
     // Debajo de las cifras, y con un renglón al pie para la escala.
     let arriba = y + Talla::CHICA.alto() + 1 + aire;
@@ -403,11 +413,15 @@ fn memoria(
     for bloque in 0..bloques {
         let x = area.x + bloque % BLOQUES_POR_FILA * (ancho_de_bloque + 1);
         let y = arriba + bloque / BLOQUES_POR_FILA * (alto_de_bloque + separacion);
-        let parte = (usada.1 / cada_uno as f64 - f64::from(bloque)).clamp(0.0, 1.0);
-        let lleno = redondear(parte * f64::from(ancho_de_bloque));
+        // Cuántas de sus columnas cubren esos GB. El último puede no estar entero.
+        let cubren = |gigas: f64| {
+            let parte = (gigas / cada_uno as f64 - f64::from(bloque)).clamp(0.0, 1.0);
+            redondear(parte * f64::from(ancho_de_bloque))
+        };
+        let lleno = cubren(usada.1);
+        let libre = usize::from(cubren(total as f64).saturating_sub(lleno));
         for y in y..y + alto_de_bloque {
             let x = pon(buffer, x, y, &"▓".repeat(lleno.into()), ocupado);
-            let libre = usize::from(ancho_de_bloque - lleno);
             pon(buffer, x, y, &"░".repeat(libre), vacio);
         }
     }
@@ -418,7 +432,7 @@ fn memoria(
 }
 
 /// Lo ocupado y lo libre, en cifras. Si no entran las dos, lo libre va en texto.
-fn cuanta_memoria(
+fn cifras_de_memoria(
     buffer: &mut Buffer,
     area: Rect,
     principales: &Principales,
