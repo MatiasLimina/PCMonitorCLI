@@ -14,7 +14,7 @@ use crate::lienzo::pon;
 use crate::tarjetas::Tarjeta;
 
 /// Los datos principales de una clase, en orden. El primero va en la cifra.
-fn principales(clase: ClaseDeComponente) -> &'static [Papel] {
+fn papeles(clase: ClaseDeComponente) -> &'static [Papel] {
     match clase {
         ClaseDeComponente::Gpu => &[
             Papel::Temperatura,
@@ -96,13 +96,15 @@ pub struct Principales<'a> {
 
 impl<'a> Principales<'a> {
     pub fn datos(&self) -> Vec<Dato<'a>> {
-        let papeles = principales(self.tarjeta.clase).iter();
+        let papeles = papeles(self.tarjeta.clase).iter();
         papeles.map(|papel| self.dato(*papel)).collect()
     }
 
     fn dato(&self, papel: Papel) -> Dato<'a> {
         let todos = &self.instantanea.componentes;
-        let sensor = if papel == Papel::VentiladorDeCpu {
+        let sensor = if !self.tarjeta.presente {
+            None
+        } else if papel == Papel::VentiladorDeCpu {
             // Lo mide la placa, también si lo muestra el CPU.
             let mut placas = todos
                 .iter()

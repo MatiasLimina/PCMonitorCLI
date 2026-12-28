@@ -310,6 +310,66 @@ fn el_motivo_de_una_lectura_ausente_depende_del_componente() {
 }
 
 #[test]
+fn solo_la_carga_reemplaza_a_la_lectura_principal_y_lo_dice() {
+    let mut componentes = pc_con_de_todo();
+    for componente in &mut componentes {
+        let sensores = &mut componente.sensores;
+        sensores.retain(|s| s.papel != Some(Papel::Temperatura));
+    }
+    let mut d = recorrer(vec![Instantanea {
+        componentes,
+        limitaciones: vec![Limitacion::sin_admin()],
+    }]);
+
+    let [_, lecturas] = chicas(&mut d, 150);
+
+    // Al disco le queda la velocidad de lectura, que no dice si se calienta.
+    let (carga, falta) = ("Carga 20.0 %", "— sin permisos");
+    assert_eq!(
+        textos(&lecturas),
+        [
+            carga,
+            "Carga 0.0 %",
+            carga,
+            "1000 RPM",
+            "54.0 %",
+            falta,
+            falta
+        ]
+    );
+}
+
+#[test]
+fn el_motivo_entra_aunque_los_numeros_tengan_dos_cifras() {
+    let mut componentes = con_muchos(12);
+    componentes[0].subcomponentes.clear();
+    let mut d = recorrer(vec![Instantanea {
+        componentes,
+        limitaciones: vec![Limitacion::driver_no_instalado()],
+    }]);
+
+    let [_, lecturas] = chicas(&mut d, 120);
+
+    assert!(lecturas.contains("— falta PawnIO"), "{lecturas}");
+}
+
+#[test]
+fn sin_el_cpu_no_queda_su_ventilador_como_si_estuviera() {
+    let mut sin_cpu = pc(NORMAL, NORMAL);
+    sin_cpu.remove(1);
+    let mut d = abrir([pc(NORMAL, NORMAL), sin_cpu]);
+
+    let filas = pantalla(&mut d, 150, 40);
+
+    assert!(
+        filas[2..20]
+            .iter()
+            .all(|fila| !fila.contains("Super I/O)    1000"))
+    );
+    assert_eq!(textos(&filas[36])[2], "— no está", "{filas:#?}");
+}
+
+#[test]
 fn la_enfocada_se_nota_con_y_sin_color() {
     let (apoyo, grafito) = (Color::from_u32(0x5ebdc0), Color::from_u32(0x080c0e));
     let mut d = abrir([pc_con_de_todo()]);

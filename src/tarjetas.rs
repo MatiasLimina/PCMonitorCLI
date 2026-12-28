@@ -8,7 +8,7 @@ use crate::acumulado::Acumulado;
 use crate::colores::{CHAPA, GRAFITO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Id, Instantanea, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, acortar, ancho, pon, pon_a_la_derecha};
-use crate::principales::Principales;
+use crate::principales::{Principales, sin_sensor};
 
 /// Las clases que llevan tarjeta, en el orden en que se numeran. "Otro" no lleva.
 const ORDEN: [ClaseDeComponente; 5] = [
@@ -22,10 +22,11 @@ const ORDEN: [ClaseDeComponente; 5] = [
 const GRANDES: usize = 5;
 const SEPARACION_GRANDE: u16 = 2;
 const SEPARACION_CHICA: u16 = 1;
-/// Con menos no se distingue un modelo de otro.
-const ANCHO_MINIMO: u16 = 20;
+/// Con menos no se distingue un modelo de otro ni entra "— sin permisos". Se le suman
+/// las cifras del número.
+const ANCHO_MINIMO: u16 = 19;
 /// A cada lado, para decir cuántas no entraron.
-const ANCHO_DE_AVISO: u16 = 5;
+const ANCHO_DE_AVISO: u16 = 4;
 
 /// Qué Componentes reúne una tarjeta.
 #[derive(PartialEq)]
@@ -49,7 +50,7 @@ pub struct Tarjeta {
     pub clase: ClaseDeComponente,
     pub nombre: String,
     /// Si está en la última Instantánea.
-    presente: bool,
+    pub presente: bool,
 }
 
 impl Tarjeta {
@@ -112,6 +113,11 @@ impl Tarjetas {
         if self.son_grandes() { 5 } else { 4 }
     }
 
+    /// Los del número más largo.
+    fn digitos(&self) -> u16 {
+        ancho(&self.cantidad().to_string())
+    }
+
     fn son_grandes(&self) -> bool {
         self.cantidad() <= GRANDES
     }
@@ -143,7 +149,7 @@ impl Tarjetas {
             let posicion = reparto.desde + i;
             let cara = Cara {
                 numero: posicion + 1,
-                digitos: ancho(&total.to_string()),
+                digitos: self.digitos(),
                 enfocada: enfocada == Some(posicion),
                 en_el_tablero: en_el_tablero(posicion),
                 principales: Principales {
@@ -182,12 +188,13 @@ impl Tarjetas {
         }
         reparto.separacion = SEPARACION_CHICA;
         reparto.ancho = ancho_repartido(util, total, SEPARACION_CHICA).min(grande);
-        if reparto.ancho >= ANCHO_MINIMO {
+        let minimo = ANCHO_MINIMO + self.digitos();
+        if reparto.ancho >= minimo {
             return reparto;
         }
         // Va por tandas, así las tarjetas no se corren con cada cambio de foco.
         let util = util - 2 * ANCHO_DE_AVISO;
-        let caben = usize::from((util + SEPARACION_CHICA) / (ANCHO_MINIMO + SEPARACION_CHICA));
+        let caben = usize::from((util + SEPARACION_CHICA) / (minimo + SEPARACION_CHICA));
         reparto.caben = caben;
         reparto.x += ANCHO_DE_AVISO;
         reparto.ancho = ancho_repartido(util, caben, SEPARACION_CHICA);
@@ -231,7 +238,6 @@ fn chapa(buffer: &mut Buffer, lugar: Rect) {
 /// Lo que se escribe en una tarjeta.
 struct Cara<'a> {
     numero: usize,
-    /// Los del número más largo.
     digitos: u16,
     enfocada: bool,
     en_el_tablero: bool,
@@ -243,7 +249,7 @@ impl Cara<'_> {
         let apoyo = Style::new().fg(TINTA_APOYO);
         let tarjeta = self.principales.tarjeta;
         let (x, y, fin) = (lugar.x + 6, lugar.y + 1, lugar.right() - 2);
-        self.placa(buffer, lugar.x + 2, y);
+        self.numero(buffer, lugar.x + 2, y);
         // Sin lugar para los dos, el modelo dice más que la clase.
         let clase = if lugar.width >= 25 {
             tarjeta.clase.nombre()
@@ -254,7 +260,7 @@ impl Cara<'_> {
         self.nombre(buffer, x, y, fin - ancho(clase) - 1 - x);
 
         let sigue = self.lectura(buffer, x, y + 1, fin - x);
-        if let Some((sensor, lectura)) = self.dato_vivo() {
+        if let Some((sensor, lectura, _)) = self.dato_vivo() {
             // Alineada con las de las otras tarjetas, salvo que la Lectura sea larga.
             let regla = sigue.max(x + 8) + 2;
             let regla = Rect::new(regla, y + 1, fin.saturating_sub(regla), 1);
@@ -277,13 +283,13 @@ impl Cara<'_> {
     fn chica(&self, buffer: &mut Buffer, lugar: Rect) {
         let (x, y) = (lugar.x + 4 + self.digitos, lugar.y + 1);
         let columnas = lugar.right() - 1 - x;
-        self.placa(buffer, lugar.x + 1, y);
+        self.numero(buffer, lugar.x + 1, y);
         self.nombre(buffer, x, y, columnas);
         self.lectura(buffer, x, y + 1, columnas);
     }
 
     /// El número. El de la enfocada lleva `►` y los colores invertidos.
-    fn placa(&self, buffer: &mut Buffer, x: u16, y: u16) {
+    fn numero(&self, buffer: &mut Buffer, x: u16, y: u16) {
         let (marca, estilo) = if self.enfocada {
             ("►", Style::new().fg(GRAFITO).bg(TINTA_APOYO))
         } else {
@@ -301,19 +307,37 @@ impl Cara<'_> {
 
     /// La Lectura principal o por qué no la hay. Devuelve la columna que sigue.
     fn lectura(&self, buffer: &mut Buffer, x: u16, y: u16, columnas: u16) -> u16 {
-        let Some((sensor, lectura)) = self.dato_vivo() else {
+        let Some((sensor, lectura, reemplaza)) = self.dato_vivo() else {
             let motivo = self.motivo();
             let texto = acortar(&format!("{SIN_VALOR} {motivo}"), columnas);
             return pon(buffer, x, y, &texto, Style::new().fg(TINTA_APOYO));
         };
-        let cambio = self.principales.cambio(sensor).map_or(" ", |(c, _)| c);
-        let texto = format!("{} {cambio}", sensor.tipo.formatear(lectura));
+        let mut texto = sensor.tipo.formatear(lectura);
+        if reemplaza {
+            texto = format!("{} {texto}", sin_sensor(Papel::Uso));
+        }
+        if let Some((cambio, _)) = self.principales.cambio(sensor)
+            && ancho(&texto) + 2 <= columnas
+        {
+            texto = format!("{texto} {cambio}");
+        }
         let estilo = Style::new().fg(familia(sensor.tipo).vivo).bold();
         pon(buffer, x, y, &acortar(&texto, columnas), estilo)
     }
 
-    fn dato_vivo(&self) -> Option<(&Sensor, f64)> {
-        self.principales.datos().into_iter().find_map(|d| d.vivo())
+    /// El dato principal o, si no tiene Lectura, la Carga. Los demás no dicen lo mismo:
+    /// la velocidad de un disco no reemplaza a su temperatura. Lo último es si es un
+    /// reemplazo.
+    fn dato_vivo(&self) -> Option<(&Sensor, f64, bool)> {
+        let datos = self.principales.datos();
+        let primero = datos.first()?;
+        let carga = datos.iter().find(|dato| dato.papel == Papel::Uso);
+        let (dato, reemplaza) = match primero.vivo() {
+            Some(_) => (primero, false),
+            None => (carga?, true),
+        };
+        let (sensor, lectura) = dato.vivo()?;
+        Some((sensor, lectura, reemplaza))
     }
 
     fn motivo(&self) -> &'static str {
