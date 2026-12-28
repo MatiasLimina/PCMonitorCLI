@@ -8,9 +8,9 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 use crate::acumulado::Acumulado;
-use crate::colores::{CIEGO, familia};
+use crate::colores::{CIEGO, TINTA_APOYO, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Instantanea, Limitacion, Papel, Sensor};
-use crate::lienzo::{Talla, ancho, pon, pon_a_la_derecha};
+use crate::lienzo::{SIN_VALOR, Talla, acortar, ancho, pon, pon_a_la_derecha};
 use crate::tarjetas::Tarjeta;
 
 /// Cuántas Lecturas anteriores se ven en una regla.
@@ -61,6 +61,17 @@ impl<'a> Dato<'a> {
     pub fn vivo(self) -> Option<(&'a Sensor, f64)> {
         let sensor = self.sensor?;
         Some((sensor, sensor.lectura?))
+    }
+
+    /// El del Sensor, tal como lo da la Fuente.
+    pub fn nombre(&self) -> &str {
+        self.sensor.map_or(sin_sensor(self.papel), |s| &s.nombre)
+    }
+
+    /// Si los dos son el mismo Sensor.
+    pub fn es_el_mismo(self, otro: Self) -> bool {
+        let id = |dato: Self| dato.sensor.map(|sensor| &sensor.id);
+        id(self).is_some() && id(self) == id(otro)
     }
 
     /// `clase` es la del Componente que lo muestra.
@@ -121,7 +132,7 @@ impl<'a> Principales<'a> {
         if dato.vivo().is_some() {
             return Some(dato);
         }
-        let Some(visto) = &self.tarjeta.principal else {
+        let Some(visto) = self.tarjeta.visto(dato.papel) else {
             let siguiente = self.datos().into_iter().find(|otro| otro.vivo().is_some());
             return siguiente.or(Some(dato));
         };
@@ -129,21 +140,44 @@ impl<'a> Principales<'a> {
         Some(Dato { sensor, ..dato })
     }
 
-    fn dato(&self, papel: Papel) -> Dato<'a> {
-        let todos = &self.instantanea.componentes;
-        let sensor = if !self.tarjeta.presente {
-            None
-        } else if papel == Papel::VentiladorDeCpu {
-            // Lo mide la placa, también si lo muestra el CPU.
-            let mut placas = todos
-                .iter()
-                .filter(|c| c.clase == ClaseDeComponente::PlacaMadre);
-            placas.find_map(|placa| con_papel(placa, papel))
-        } else {
-            let mut propios = self.tarjeta.componentes(todos);
-            propios.find_map(|c| con_papel(c, papel))
-        };
+    pub fn dato(&self, papel: Papel) -> Dato<'a> {
+        let sensor = self.datos_con(papel).first().and_then(|dato| dato.sensor);
         Dato { papel, sensor }
+    }
+
+    /// Si alguno de sus ventiladores principales tiene Lectura.
+    pub fn tiene_ventilador(&self) -> bool {
+        let es_ventilador = |papel| matches!(papel, Papel::Ventilador | Papel::VentiladorDeCpu);
+        let datos = self.datos().into_iter();
+        let mut vivos = datos.filter(|dato| dato.vivo().is_some());
+        vivos.any(|dato| es_ventilador(dato.papel))
+    }
+
+    /// Lo mismo que `dato`. Si el Sensor ahora no está, el último que se vio, sin Lectura.
+    pub fn dato_o_visto(&self, papel: Papel) -> Dato<'a> {
+        let sensor = self.dato(papel).sensor.or(self.tarjeta.visto(papel));
+        Dato { papel, sensor }
+    }
+
+    /// Todos los Sensores con ese papel. En la placa puede haber varios.
+    pub fn datos_con(&self, papel: Papel) -> Vec<Dato<'a>> {
+        if !self.tarjeta.presente {
+            return vec![];
+        }
+        let todos = &self.instantanea.componentes;
+        let sensores = self.tarjeta.con_papel(todos, papel).into_iter();
+        sensores
+            .map(|sensor| Dato {
+                papel,
+                sensor: Some(sensor),
+            })
+            .collect()
+    }
+
+    /// Si esta PC tiene ese dato, aunque ahora falte, o una Limitación explica que no se
+    /// lo vea.
+    pub fn existe(&self, dato: Dato) -> bool {
+        dato.sensor.is_some() || (self.tarjeta.presente && self.causa(dato.papel).is_some())
     }
 
     /// Por qué un dato no tiene Lectura.
@@ -151,6 +185,11 @@ impl<'a> Principales<'a> {
         if !self.tarjeta.presente {
             return "no está";
         }
+        self.causa(papel).unwrap_or("sin Lectura")
+    }
+
+    /// Lo que impide leerlo, según las Limitaciones vigentes.
+    fn causa(&self, papel: Papel) -> Option<&'static str> {
         let limitaciones = &self.instantanea.limitaciones;
         let vigente = |codigo: &str| limitaciones.iter().any(|l| l.codigo == codigo);
         // Sin permisos, el driver tampoco anda.
@@ -164,7 +203,7 @@ impl<'a> Principales<'a> {
             ],
         };
         let causa = causas.iter().find(|(codigo, _)| vigente(codigo));
-        causa.map_or("sin Lectura", |(_, texto)| texto)
+        causa.map(|(_, texto)| *texto)
     }
 
     /// Hacia dónde cambió la Lectura y cuánto, con la precisión que se muestra. `None`
@@ -241,6 +280,71 @@ impl<'a> Principales<'a> {
         let (min, max) = extremos.map_or((lectura, lectura), |e| (e.min, e.max));
         let anchos = [min, max, lectura].map(|v| talla.ancho_de(&sensor.tipo.numero(v)));
         anchos.into_iter().max().unwrap_or(0)
+    }
+
+    /// Una fila de un panel: nombre, Lectura, cambio y, si entra, la regla. `columna` es
+    /// dónde empieza la Lectura.
+    pub fn fila(
+        &self,
+        buffer: &mut Buffer,
+        area: Rect,
+        dato: Dato,
+        rotulo: &str,
+        columna: u16,
+        color: Color,
+    ) {
+        let (y, fin) = (area.y, area.right());
+        let apoyo = Style::new().fg(TINTA_APOYO);
+        let ciego = Style::new().fg(CIEGO);
+        // Rótulo, Lectura, unidad, cambio y una regla de al menos ocho columnas.
+        let entera = area.width >= columna + 23;
+        let Some((sensor, lectura)) = dato.vivo() else {
+            let motivo = self.motivo(dato.papel);
+            if entera {
+                pon(buffer, area.x, y, rotulo, apoyo);
+                pon_a_la_derecha(buffer, area.x + columna + 7, y, SIN_VALOR, ciego.bold());
+                let lugar = area.width - columna - 8;
+                pon(
+                    buffer,
+                    area.x + columna + 8,
+                    y,
+                    &acortar(motivo, lugar),
+                    ciego,
+                );
+            } else {
+                // La raya y el motivo mandan sobre el nombre.
+                let texto = acortar(&format!("{SIN_VALOR} {motivo}"), area.width);
+                let lugar = area.width.saturating_sub(ancho(&texto) + 1);
+                pon(buffer, area.x, y, &acortar(rotulo, lugar), apoyo);
+                pon_a_la_derecha(buffer, fin, y, &texto, ciego);
+            }
+            return;
+        };
+
+        let valor = Style::new().fg(color).bold();
+        let numero = sensor.tipo.numero(lectura);
+        let unidad = sensor.tipo.unidad();
+        let cambio = self.cambio(sensor).map_or(" ", |(marca, _)| marca);
+        if entera {
+            let x = area.x + columna;
+            pon(buffer, area.x, y, rotulo, apoyo);
+            pon_a_la_derecha(buffer, x + 7, y, &numero, valor);
+            pon(buffer, x + 8, y, unidad, ciego);
+            pon(buffer, x + 13, y, cambio, apoyo.bold());
+            let regla = Rect {
+                x: x + 15,
+                width: area.width - columna - 15,
+                ..area
+            };
+            self.regla(buffer, regla, sensor, Some(lectura), color);
+        } else {
+            let ocupa = ancho(&numero) + ancho(unidad) + 3;
+            let lugar = area.width.saturating_sub(ocupa + 1);
+            pon(buffer, area.x, y, &acortar(rotulo, lugar), apoyo);
+            let x = pon(buffer, fin.saturating_sub(ocupa), y, &numero, valor);
+            pon(buffer, x + 1, y, unidad, ciego);
+            pon_a_la_derecha(buffer, fin, y, cambio, apoyo.bold());
+        }
     }
 
     /// La regla con el Mín y el Máx escritos a los costados.
@@ -321,13 +425,13 @@ pub fn sin_sensor(papel: Papel) -> &'static str {
     }
 }
 
-/// El primer Sensor con ese papel, del Componente o de un subcomponente.
-pub fn con_papel(componente: &Componente, papel: Papel) -> Option<&Sensor> {
-    let propio = componente.sensores.iter().find(|s| s.papel == Some(papel));
-    propio.or_else(|| {
-        let mut subcomponentes = componente.subcomponentes.iter();
-        subcomponentes.find_map(|c| con_papel(c, papel))
-    })
+/// Los Sensores con ese papel, del Componente y de sus subcomponentes.
+pub fn con_papel(componente: &Componente, papel: Papel) -> Vec<&Sensor> {
+    let propios = componente.sensores.iter();
+    let mut sensores: Vec<_> = propios.filter(|s| s.papel == Some(papel)).collect();
+    let subcomponentes = componente.subcomponentes.iter();
+    sensores.extend(subcomponentes.flat_map(|c| con_papel(c, papel)));
+    sensores
 }
 
 /// Lo que la Fuente necesita para leer un dato.

@@ -64,6 +64,10 @@ _Avoid_: Widget, ventana
 La vista donde un solo Componente ocupa la pantalla, con la Lectura principal en una cifra gigante y su Historial.
 _Avoid_: Zoom, detalle, pantalla completa
 
+**Instrumento**:
+El dibujo que acompaña a la cifra En grande con otro dato principal del Componente: el ventilador, el gráfico de uso, los bloques de memoria. Cuáles son depende de la clase.
+_Avoid_: Indicador, gauge, medidor
+
 **Acomodo**:
 Qué Paneles hay en el Tablero, en qué orden y con qué ancho. El inicial es el que se ve al abrir la app por primera vez.
 _Avoid_: Disposición, layout, distribución

@@ -158,6 +158,18 @@ fn normal(pedido: usize) -> Vec<Componente> {
                 Some(Papel::Ventilador),
             ),
             (
+                Ventilador,
+                "Ventilador #2",
+                Estatico(0.0),
+                Some(Papel::Ventilador),
+            ),
+            (
+                Ventilador,
+                "Ventilador #3",
+                SinLectura,
+                Some(Papel::Ventilador),
+            ),
+            (
                 ControlDeVentilador,
                 "Ventilador CPU",
                 Vivo(46.0, 5.0),

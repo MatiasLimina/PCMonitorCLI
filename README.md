@@ -75,6 +75,17 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 
 En grande se ven una sola cifra, gigante, y la línea de sus últimas 60 Lecturas, entre el Mín y el Máx. Donde faltó la Lectura, la línea se corta. Ahí, `Tab`, `←` `→` y los números pasan a otro Componente sin volver al tablero. El historial no se guarda: se pierde al cerrar la app.
 
+Desde 120x34, al lado de la cifra están los otros datos principales:
+
+| Componente | Qué muestra |
+|---|---|
+| GPU y CPU | Su ventilador, con las RPM, y el gráfico de uso, de 0 a 100 %. Si la cifra ya es el uso, el gráfico muestra la temperatura |
+| Placa | Los demás ventiladores y las temperaturas |
+| RAM | Los GB ocupados y libres, en bloques de 1 GB. Si no entran, cada bloque vale más y lo dice |
+| Disco | La lectura y la escritura, de 0 a su Máx |
+
+El ventilador del CPU lo mide la placa; si su nombre no se reconoce, no se muestra y otro dato toma su lugar. En 0 RPM dice "detenido". Un dato que no se puede leer se ve como "—", con la causa: "falta PawnIO", por ejemplo.
+
 Los paneles se acomodan desde 120x34. El acomodo se pierde al cerrar la app.
 
 ## Desarrollo

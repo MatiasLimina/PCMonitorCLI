@@ -121,6 +121,13 @@ pub fn numeros(tarjetas: usize) -> String {
     }
 }
 
+/// El de un instrumento, grabado en la viga.
+pub fn titulo_simple(buffer: &mut Buffer, lugar: Rect, texto: &str) {
+    let texto = format!(" {} ", acortar(texto, lugar.width.saturating_sub(6)));
+    let estilo = Style::new().fg(TINTA_FRIA).bg(CHAPA).bold();
+    pon(buffer, lugar.x + 2, lugar.y, &texto, estilo);
+}
+
 /// Va grabado en la viga. El del foco lleva `►` y los colores invertidos.
 pub fn titulo(buffer: &mut Buffer, lugar: Rect, numero: usize, tarjeta: &Tarjeta, enfocado: bool) {
     let nombre = acortar(
