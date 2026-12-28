@@ -76,6 +76,11 @@ impl<N: Clone + PartialEq> Lista<N> {
         }
     }
 
+    /// Cuántas filas entran, para quien las dibuja por su cuenta.
+    pub fn medir(&mut self, alto: u16) {
+        self.alto = alto.into();
+    }
+
     /// `tabla` tiene un encabezado de un renglón y las mismas filas que `filas`.
     pub fn dibujar(&mut self, frame: &mut Frame, area: Rect, filas: &[N], tabla: Table) {
         let alto = usize::from(area.height.saturating_sub(ALTO_ENCABEZADO));

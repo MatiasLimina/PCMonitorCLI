@@ -3,6 +3,7 @@ mod acumulado;
 mod arbol;
 mod colores;
 pub mod dashboard;
+mod desplegable;
 pub mod elevacion;
 mod filas;
 pub mod fuente;

@@ -370,14 +370,10 @@ impl Tablero {
                 enfocado: i == foco,
                 principales: contexto.principales(panel.tarjeta),
             };
-            let numero = panel.tarjeta + 1;
-            titulo(
-                buffer,
-                *lugar,
-                numero,
-                interior.principales.tarjeta,
-                interior.enfocado,
-            );
+            let tarjeta = interior.principales.tarjeta;
+            let texto = format!("{} {}", panel.tarjeta + 1, tarjeta.nombre);
+            let clase = tarjeta.clase.nombre();
+            titulo(buffer, *lugar, &texto, &[clase], interior.enfocado);
             interior.dibujar(buffer, *lugar, rotor);
         }
         if let Some(libre) = libre {

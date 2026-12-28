@@ -9,7 +9,7 @@ use ratatui::style::{Color, Style};
 
 use crate::acumulado::Acumulado;
 use crate::colores::{CIEGO, TINTA_APOYO, familia};
-use crate::fuente::{ClaseDeComponente, Componente, Instantanea, Limitacion, Papel, Sensor};
+use crate::fuente::{ClaseDeComponente, Componente, Id, Instantanea, Limitacion, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, Talla, acortar, ancho, pon, pon_a_la_derecha};
 use crate::tarjetas::{Tarjeta, Tarjetas};
 
@@ -68,10 +68,10 @@ impl<'a> Dato<'a> {
         self.sensor.map_or(sin_sensor(self.papel), |s| &s.nombre)
     }
 
-    /// Si los dos son el mismo Sensor.
-    pub fn es_el_mismo(self, otro: Self) -> bool {
-        let id = |dato: Self| dato.sensor.map(|sensor| &sensor.id);
-        id(self).is_some() && id(self) == id(otro)
+    /// Si es ese Sensor.
+    pub fn es(self, otro: Option<&Sensor>) -> bool {
+        let id = |sensor: &'a Sensor| &sensor.id;
+        self.sensor.is_some() && self.sensor.map(id) == otro.map(|otro| &otro.id)
     }
 
     /// `clase` es la del Componente que lo muestra.
@@ -157,6 +157,24 @@ impl<'a> Principales<'a> {
         };
         let sensor = dato.sensor.or(Some(visto));
         Some(Dato { sensor, ..dato })
+    }
+
+    /// Todos los de la Instantánea, cada uno con el nombre de su Componente. La placa
+    /// incluye los del Super I/O, y la RAM, los de los módulos y la memoria virtual.
+    pub fn sensores(&self) -> Vec<(&'a str, &'a Sensor)> {
+        let componentes = self.tarjeta.componentes(&self.instantanea.componentes);
+        componentes.flat_map(con_su_componente).collect()
+    }
+
+    /// El que tiene esa identidad, si ahora está. Puede ser de otro Componente, como el
+    /// ventilador del CPU.
+    pub fn sensor(&self, id: &Id) -> Option<&'a Sensor> {
+        if !self.tarjeta.presente {
+            return None;
+        }
+        let todos = self.instantanea.componentes.iter();
+        let mut sensores = todos.flat_map(con_su_componente).map(|(_, s)| s);
+        sensores.find(|sensor| sensor.id == *id)
     }
 
     pub fn dato(&self, papel: Papel) -> Dato<'a> {
@@ -442,6 +460,15 @@ pub fn sin_sensor(papel: Papel) -> &'static str {
         Papel::LecturaDeDisco => "Lectura",
         Papel::EscrituraDeDisco => "Escritura",
     }
+}
+
+/// Los Sensores del Componente y de sus subcomponentes, con el nombre de quien los tiene.
+fn con_su_componente(componente: &Componente) -> Vec<(&str, &Sensor)> {
+    let propios = componente.sensores.iter();
+    let mut sensores: Vec<_> = propios.map(|s| (componente.nombre.trim(), s)).collect();
+    let subcomponentes = componente.subcomponentes.iter();
+    sensores.extend(subcomponentes.flat_map(con_su_componente));
+    sensores
 }
 
 /// Los Sensores con ese papel, del Componente y de sus subcomponentes.

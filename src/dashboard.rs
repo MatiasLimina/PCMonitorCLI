@@ -143,6 +143,11 @@ impl Dashboard {
             self.medida_desde = self.leida_a_las.clone();
         }
         self.instantanea = nueva;
+        self.grande.actualizar(Contexto {
+            tarjetas: &self.tarjetas,
+            instantanea: &self.instantanea,
+            acumulado: &self.acumulado,
+        });
         self.pedido_en_curso = None;
         self.proximo_pedido = Some(pedido + REFRESCO);
         Ok(())
@@ -201,7 +206,8 @@ impl Dashboard {
                 self.medida_desde = (self.hora)();
             }
             KeyCode::Char('/') => self.vista = Vista::Explorador,
-            KeyCode::Esc => {
+            // Con la lista abierta, vuelve un paso: la cierra.
+            KeyCode::Esc if self.vista != Vista::EnGrande || !self.grande.eligiendo() => {
                 if self.vista == Vista::EnGrande {
                     self.tablero.enfocar(self.grande.tarjeta);
                 }
@@ -215,11 +221,18 @@ impl Dashboard {
             otra => match self.vista {
                 Vista::Tablero => {
                     if let Some(tarjeta) = self.tablero.tecla(tecla, &self.tarjetas) {
-                        self.grande = Grande { tarjeta };
+                        self.grande = Grande::new(tarjeta);
                         self.vista = Vista::EnGrande;
                     }
                 }
-                Vista::EnGrande => self.grande.tecla(otra, &self.tarjetas),
+                Vista::EnGrande => {
+                    let contexto = Contexto {
+                        tarjetas: &self.tarjetas,
+                        instantanea: &self.instantanea,
+                        acumulado: &self.acumulado,
+                    };
+                    self.grande.tecla(otra, contexto);
+                }
                 Vista::Explorador => self.explorar(otra),
             },
         }

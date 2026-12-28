@@ -29,6 +29,8 @@ pub struct Instrumento<'a> {
     /// Por qué falta la Lectura, si falta.
     motivo: &'static str,
     dibujo: Dibujo<'a>,
+    /// Los Sensores que muestra.
+    pub sensores: Vec<&'a Sensor>,
 }
 
 enum Dibujo<'a> {
@@ -63,7 +65,10 @@ fn por_defecto(clase: ClaseDeComponente) -> &'static [Papel] {
 
 /// Los de un Componente. Si esta PC no tiene un dato, su lugar lo toma el siguiente con
 /// papel. El que ya está en la cifra cede el suyo al principal, para no repetirlo.
-pub fn elegir<'a>(principales: &Principales<'a>, en_la_cifra: Dato<'a>) -> Vec<Instrumento<'a>> {
+pub fn elegir<'a>(
+    principales: &Principales<'a>,
+    en_la_cifra: Option<&Sensor>,
+) -> Vec<Instrumento<'a>> {
     let clase = principales.tarjeta.clase;
     let propios = por_defecto(clase);
     let Some((principal, otros)) = papeles(clase).split_first() else {
@@ -76,7 +81,7 @@ pub fn elegir<'a>(principales: &Principales<'a>, en_la_cifra: Dato<'a>) -> Vec<I
             return de_la_placa(principales, en_la_cifra, *papel);
         }
         let dato = principales.dato_o_visto(*papel);
-        let dato = if dato.es_el_mismo(en_la_cifra) {
+        let dato = if dato.es(en_la_cifra) {
             principales.dato_o_visto(*principal)
         } else {
             dato
@@ -86,12 +91,39 @@ pub fn elegir<'a>(principales: &Principales<'a>, en_la_cifra: Dato<'a>) -> Vec<I
     instrumentos.take(propios.len()).collect()
 }
 
+/// Los que se ven al entrar a un Componente, si ahora están. No dependen de lo elegido
+/// para la cifra ni de que falte una Lectura, así no cambian de orden.
+pub fn sensores_por_defecto<'a>(principales: &Principales<'a>) -> Vec<&'a Sensor> {
+    let principal = principales.datos().first().and_then(|dato| dato.sensor);
+    let instrumentos = elegir(principales, principal).into_iter();
+    let en_los_instrumentos = instrumentos.flat_map(|i| i.sensores).filter(|sensor| {
+        // Acompaña al ventilador: no es un dato aparte.
+        !matches!(
+            sensor.papel,
+            Some(Papel::ControlDeVentilador | Papel::ControlDeVentiladorDeCpu)
+        )
+    });
+    // En una PC sin el principal, el que está en su lugar.
+    let en_la_cifra = principales.en_grande().and_then(|dato| dato.sensor);
+    let todos = principal.into_iter().chain(en_los_instrumentos);
+    let mut sensores: Vec<&Sensor> = vec![];
+    for sensor in todos.chain(en_la_cifra) {
+        if let Some(sensor) = principales.sensor(&sensor.id)
+            && sensores.iter().all(|otro| otro.id != sensor.id)
+        {
+            sensores.push(sensor);
+        }
+    }
+    sensores
+}
+
 /// El de un dato, o `None` si esta PC no lo tiene.
 fn de_un_dato<'a>(principales: &Principales<'a>, dato: Dato<'a>) -> Option<Instrumento<'a>> {
     if !principales.existe(dato) {
         return None;
     }
     let corto = dato.rotulo(principales.tarjeta.clase);
+    let mut sensores = Vec::from_iter(dato.sensor);
     let (titulo, dibujo) = match (dato.papel, dato.vivo()) {
         (papel @ (Papel::Ventilador | Papel::VentiladorDeCpu), vivo) => {
             let (titulo, control) = if papel == Papel::VentiladorDeCpu {
@@ -100,15 +132,21 @@ fn de_un_dato<'a>(principales: &Principales<'a>, dato: Dato<'a>) -> Option<Instr
             } else {
                 (corto.clone(), Papel::ControlDeVentilador)
             };
-            let dibujo = vivo.map(|(sensor, lectura)| Dibujo::Ventilador {
-                sensor,
-                lectura,
-                control: principales.dato(control).sensor,
+            let dibujo = vivo.map(|(sensor, lectura)| {
+                let control = principales.dato(control).sensor;
+                sensores.extend(control);
+                Dibujo::Ventilador {
+                    sensor,
+                    lectura,
+                    control,
+                }
             });
             (titulo, dibujo)
         }
         (Papel::MemoriaUsada, vivo) if principales.tarjeta.clase == ClaseDeComponente::Ram => {
-            let libre = principales.dato(Papel::MemoriaDisponible).vivo();
+            let libre = principales.dato(Papel::MemoriaDisponible);
+            sensores.extend(libre.sensor);
+            let libre = libre.vivo();
             let dibujo = vivo
                 .zip(libre)
                 .map(|(usada, libre)| Dibujo::Memoria { usada, libre });
@@ -126,22 +164,27 @@ fn de_un_dato<'a>(principales: &Principales<'a>, dato: Dato<'a>) -> Option<Instr
         titulo_corto: corto,
         motivo: principales.motivo(dato.papel),
         dibujo: dibujo.unwrap_or(Dibujo::Hueco),
+        sensores,
     })
 }
 
-/// El que reúne todos los Sensores de la placa con ese papel, menos el de la cifra.
+/// El que reúne todos los Sensores de la placa con ese papel. Si uno está en la cifra y es
+/// un ventilador, su lugar lo toma el del CPU.
 fn de_la_placa<'a>(
     principales: &Principales<'a>,
-    en_la_cifra: Dato<'a>,
+    en_la_cifra: Option<&Sensor>,
     papel: Papel,
 ) -> Option<Instrumento<'a>> {
     let datos = principales.datos_con(papel);
-    let datos: Vec<_> = datos
+    let cambia = papel == Papel::Ventilador && datos.iter().any(|dato| dato.es(en_la_cifra));
+    let del_cpu = principales.dato(Papel::VentiladorDeCpu);
+    let datos: Vec<_> = Some(del_cpu)
+        .filter(|dato| cambia && dato.sensor.is_some())
         .into_iter()
-        .filter(|dato| !dato.es_el_mismo(en_la_cifra))
+        .chain(datos.into_iter().filter(|dato| !dato.es(en_la_cifra)))
         .collect();
     let visto = principales.dato_o_visto(papel);
-    let falta = principales.existe(visto) && !visto.es_el_mismo(en_la_cifra);
+    let falta = principales.existe(visto) && !visto.es(en_la_cifra);
     if datos.is_empty() && !falta {
         return None;
     }
@@ -151,7 +194,9 @@ fn de_la_placa<'a>(
         ("Temperaturas", Dibujo::Filas as fn(_) -> _)
     };
     let hay = datos.iter().any(|dato| dato.vivo().is_some());
+    let sensores = datos.iter().filter_map(|dato| dato.sensor).collect();
     Some(Instrumento {
+        sensores,
         titulo: titulo.into(),
         titulo_corto: titulo.into(),
         motivo: principales.motivo(papel),
@@ -388,7 +433,7 @@ fn filas(buffer: &mut Buffer, area: Rect, principales: &Principales, datos: &[Da
             ..area
         };
         let estado = match dato.vivo() {
-            _ if dato.papel != Papel::Ventilador => None,
+            _ if !matches!(dato.papel, Papel::Ventilador | Papel::VentiladorDeCpu) => None,
             None => Some(format!("{SIN_VALOR} {}", principales.motivo(dato.papel))),
             Some((sensor, lectura)) => {
                 ventilador::detenido(sensor, lectura).then(|| "detenido".into())
