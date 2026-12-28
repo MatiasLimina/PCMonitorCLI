@@ -96,6 +96,11 @@ fn las_grandes_dan_el_lugar_de_la_clase_al_nombre_si_son_angostas() {
     let filas = pantalla(&mut d, 120, 34);
     assert!(filas[29].contains("Ryzen 7 5700X"), "{}", filas[29]);
     assert!(!filas[29].contains("CPU"), "{}", filas[29]);
+
+    // Un nombre que ocupa justo todo el lugar.
+    let mut d = abrir([vec![disco("Marca GTX 1660 SUPER", 30.0)]]);
+    let filas = pantalla(&mut d, 120, 34);
+    assert!(filas[29].contains("GTX 1660 SUPER"), "{}", filas[29]);
 }
 
 #[test]

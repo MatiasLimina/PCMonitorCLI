@@ -251,13 +251,13 @@ impl Cara<'_> {
         let (x, y, fin) = (lugar.x + 6, lugar.y + 1, lugar.right() - 2);
         self.numero(buffer, lugar.x + 2, y);
         // Sin lugar para los dos, el modelo dice más que la clase.
-        let clase = if lugar.width >= 25 {
-            tarjeta.clase.nombre()
-        } else {
-            ""
-        };
-        pon_a_la_derecha(buffer, fin, y, clase, apoyo);
-        self.nombre(buffer, x, y, fin - ancho(clase) - 1 - x);
+        let mut fin_del_nombre = fin;
+        if lugar.width >= 25 {
+            let clase = tarjeta.clase.nombre();
+            pon_a_la_derecha(buffer, fin, y, clase, apoyo);
+            fin_del_nombre -= ancho(clase) + 1;
+        }
+        self.nombre(buffer, x, y, fin_del_nombre - x);
 
         let sigue = self.lectura(buffer, x, y + 1, fin - x);
         if let Some((sensor, lectura, _)) = self.dato_vivo() {
