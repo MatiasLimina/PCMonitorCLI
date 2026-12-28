@@ -539,5 +539,8 @@ fn en_120_columnas_el_ventilador_del_cpu_se_lee_entero() {
     let mut d = en_grande([cinco()], '2');
     apretar(&mut d, [Char('s')]);
     let filas = pantalla(&mut d, 120, 34).join("\n");
-    assert!(filas.contains("Ventilador (Super I/O)  1000 RPM"), "{filas}");
+    assert!(
+        filas.contains("Ventilador (Super I/O)  1000 RPM"),
+        "{filas}"
+    );
 }
