@@ -12,7 +12,7 @@ use crate::fuente::Sensor;
 use crate::lienzo::{Talla, aclarar_borde, acortar, ancho, cifras, pon, vigas};
 use crate::marco::{self, ALTO_COMPLETO, ANCHO_COMPLETO, Ayuda, Marco, titulo};
 use crate::menu::Menu;
-use crate::principales::{Dato, Datos, Principales, con_articulo, primero_vivo};
+use crate::principales::{Contexto, Dato, Principales, con_articulo, primero_vivo};
 use crate::tarjetas::{Tarjetas, nombre_corto};
 use crate::ventilador::Rotor;
 
@@ -300,8 +300,14 @@ impl Tablero {
         self.avisar("Último cambio deshecho");
     }
 
-    pub fn dibujar(&mut self, frame: &mut Frame, area: Rect, datos: Datos, rotor: &mut Rotor) {
-        let tarjetas = datos.tarjetas;
+    pub fn dibujar(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        contexto: Contexto,
+        rotor: &mut Rotor,
+    ) {
+        let tarjetas = contexto.tarjetas;
         let marco = Marco::new(frame.area(), area, tarjetas);
         self.completo = marco.completo;
         if !self.completo {
@@ -324,19 +330,23 @@ impl Tablero {
                         &["fuera del tablero", "fuera"]
                     }
                 },
-                datos.instantanea,
-                datos.acumulado,
+                contexto.instantanea,
+                contexto.acumulado,
             );
         }
-        self.dibujar_paneles(buffer, zona, datos, rotor);
+        self.dibujar_paneles(buffer, zona, contexto, rotor);
         if let Some(menu) = &self.menu {
             menu.dibujar(buffer, zona, tarjetas, |t| self.acomodo.tiene(t));
-            // Puede taparlo.
-            rotor.olvidar();
         }
     }
 
-    fn dibujar_paneles(&self, buffer: &mut Buffer, zona: Rect, datos: Datos, rotor: &mut Rotor) {
+    fn dibujar_paneles(
+        &self,
+        buffer: &mut Buffer,
+        zona: Rect,
+        contexto: Contexto,
+        rotor: &mut Rotor,
+    ) {
         let entran = self.entra(&self.acomodo);
         if !marco::se_distingue(zona) || !entran {
             let aviso = if self.completo && !entran {
@@ -358,7 +368,7 @@ impl Tablero {
         for (i, (panel, lugar)) in self.acomodo.paneles().iter().zip(&lugares).enumerate() {
             let interior = Interior {
                 enfocado: i == foco,
-                principales: datos.principales(panel.tarjeta),
+                principales: contexto.principales(panel.tarjeta),
             };
             let numero = panel.tarjeta + 1;
             titulo(
@@ -371,7 +381,7 @@ impl Tablero {
             interior.dibujar(buffer, *lugar, rotor);
         }
         if let Some(libre) = libre {
-            self.espacio_libre(buffer, libre, datos.tarjetas.cantidad());
+            self.espacio_libre(buffer, libre, contexto.tarjetas.cantidad());
         }
     }
 

@@ -102,13 +102,13 @@ impl<'a> Dato<'a> {
 
 /// Lo que una vista necesita para mostrar cualquier Componente con tarjeta.
 #[derive(Clone, Copy)]
-pub struct Datos<'a> {
+pub struct Contexto<'a> {
     pub tarjetas: &'a Tarjetas,
     pub instantanea: &'a Instantanea,
     pub acumulado: &'a Acumulado,
 }
 
-impl<'a> Datos<'a> {
+impl<'a> Contexto<'a> {
     /// `tarjeta` es su posición.
     pub fn principales(&self, tarjeta: usize) -> Principales<'a> {
         Principales {

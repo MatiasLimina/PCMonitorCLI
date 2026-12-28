@@ -63,6 +63,7 @@ impl Rotor {
         diametro: u16,
         (sensor, lectura): (&Sensor, f64),
     ) {
+        // Ya hay uno en esta pantalla: los demás quedan quietos.
         if self.rpm.is_some() {
             dibujar(buffer, x, y, diametro, EN_REPOSO);
             return;
@@ -87,7 +88,7 @@ impl Rotor {
         if self.frenado {
             "Ventilador quieto. v lo suelta"
         } else {
-            "El ventilador vuelve a girar"
+            "Ventilador suelto: gira según sus RPM"
         }
     }
 

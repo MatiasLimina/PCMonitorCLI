@@ -14,7 +14,7 @@ use crate::lienzo::{
     SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
 };
 use crate::marco::{self, Ayuda, Marco, titulo, titulo_simple};
-use crate::principales::{Dato, Datos, Principales, con_articulo, papeles, sin_sensor};
+use crate::principales::{Contexto, Dato, Principales, con_articulo, papeles, sin_sensor};
 use crate::tarjetas::Tarjetas;
 use crate::ventilador::Rotor;
 
@@ -45,11 +45,11 @@ impl Grande {
         &self,
         frame: &mut Frame,
         area: Rect,
-        datos: Datos,
+        contexto: Contexto,
         en_el_tablero: impl Fn(usize) -> bool,
         rotor: &mut Rotor,
     ) {
-        let tarjetas = datos.tarjetas;
+        let tarjetas = contexto.tarjetas;
         let marco = Marco::new(frame.area(), area, tarjetas);
         let buffer = frame.buffer_mut();
         if let Some(pie) = marco.pie {
@@ -68,8 +68,8 @@ impl Grande {
                 pie,
                 enfocada,
                 estado,
-                datos.instantanea,
-                datos.acumulado,
+                contexto.instantanea,
+                contexto.acumulado,
             );
         }
         let zona = marco.zona;
@@ -79,7 +79,7 @@ impl Grande {
             marco.barra(buffer, ayudas(tarjetas.cantidad(), false));
             return;
         }
-        let principales = datos.principales(self.tarjeta);
+        let principales = contexto.principales(self.tarjeta);
         let en_la_cifra = principales.en_grande();
         let hay_lugar = marco.completo && zona.height >= instrumentos::ALTO_MINIMO;
         let instrumentos = match en_la_cifra {

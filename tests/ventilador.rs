@@ -115,6 +115,8 @@ fn redibuja_mas_seguido_solo_si_hay_un_ventilador_girando_a_la_vista() {
     let en_grande = [Enter, Char('1')];
     assert_eq!(espera(girando(), &[], 150, 40), ms(100));
     assert_eq!(espera(girando(), &en_grande, 150, 40), ms(100));
+    // El menú no lo tapa.
+    assert_eq!(espera(girando(), &[Char('n')], 150, 40), ms(100));
     assert_eq!(espera(girando(), &[Enter, Char('3')], 150, 40), ms(1000));
 
     let sin_giro = [
@@ -126,7 +128,6 @@ fn redibuja_mas_seguido_solo_si_hay_un_ventilador_girando_a_la_vista() {
             40,
         ),
         ("en el explorador", girando(), &[Char('/')], 150, 40),
-        ("con el menú abierto", girando(), &[Char('n')], 150, 40),
         ("en el panel no entra", girando(), &[Tab], 120, 34),
         ("en grande no entra", girando(), &en_grande, 80, 24),
         ("detenido", completa(Some(0.0)), &en_grande, 150, 40),
@@ -198,7 +199,7 @@ fn v_frena_el_ventilador_y_lo_suelta() {
         assert_eq!(d.espera(inicio + ms(700)), ms(300));
 
         apretar(&mut d, [Char('v')]);
-        assert!(cabecera(&mut d).ends_with("El ventilador vuelve a girar"));
+        assert!(cabecera(&mut d).ends_with("Ventilador suelto: gira según sus RPM"));
         // Sigue desde donde estaba.
         let sueltos = cuadros(&mut d, inicio + ms(700), 2);
         assert!(sueltos[0] != sueltos[2]);

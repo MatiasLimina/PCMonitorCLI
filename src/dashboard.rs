@@ -16,7 +16,7 @@ use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limit
 use crate::grande::Grande;
 use crate::lienzo::{ancho, pon, pon_a_la_derecha};
 use crate::panel_dividido::PanelDividido;
-use crate::principales::Datos;
+use crate::principales::Contexto;
 use crate::tablero::Tablero;
 use crate::tarjetas::Tarjetas;
 use crate::ventilador::Rotor;
@@ -263,20 +263,21 @@ impl Dashboard {
             return;
         }
         let componentes = &self.instantanea.componentes;
-        let datos = Datos {
+        let contexto = Contexto {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
         };
         match (self.vista, self.exploracion) {
             (Vista::Tablero, _) => {
-                self.tablero.dibujar(frame, cuerpo, datos, &mut self.rotor);
+                self.tablero
+                    .dibujar(frame, cuerpo, contexto, &mut self.rotor);
             }
             (Vista::EnGrande, _) => {
                 self.grande.dibujar(
                     frame,
                     cuerpo,
-                    datos,
+                    contexto,
                     |tarjeta| self.tablero.tiene(tarjeta),
                     &mut self.rotor,
                 );
