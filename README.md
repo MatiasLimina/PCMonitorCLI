@@ -61,10 +61,18 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 |---|---|
 | `1` a `9` | Traen al tablero el Componente con ese número, o lo eligen si ya está |
 | `Tab`, flechas | Eligen un panel |
+| `<` `>`, `Alt+←` `Alt+→` | Mueven el panel elegido |
+| `+` `-` | Cambian su ancho: un tercio, la mitad, dos tercios o todo |
+| `n` | Abre el menú para sumar un Componente, tenga o no tecla de número |
+| `d` | Quita el panel elegido |
+| `u` | Deshace el último cambio |
+| `R` | Vuelve al acomodo inicial |
 | `/` | Muestra todos los Sensores en un árbol; ahí, `v` lo cambia por dos paneles |
 | `Esc` | Vuelve al tablero |
 | `r` | Reinicia Mín y Máx |
 | `q`, `Ctrl+C` | Cierran la app |
+
+Los paneles se acomodan desde 120x34. El acomodo se pierde al cerrar la app.
 
 ## Desarrollo
 

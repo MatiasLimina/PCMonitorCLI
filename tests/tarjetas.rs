@@ -4,8 +4,8 @@
 mod comun;
 
 use comun::{
-    NORMAL, abrir, apretar, componente, cpu, dibujar, disco, gpu, pantalla, pc, ram, recorrer,
-    sensor,
+    NORMAL, abrir, apretar, componente, con_muchos, cpu, dibujar, disco, gpu, paneles, pantalla,
+    pc, ram, recorrer, sensor,
 };
 use pcmonitor::dashboard::Dashboard;
 use pcmonitor::fuente::{Componente, Id, Instantanea, Limitacion, Papel, TipoDeSensor};
@@ -23,22 +23,6 @@ fn chicas(d: &mut Dashboard, ancho: u16) -> [String; 2] {
 fn textos(fila: &str) -> Vec<&str> {
     let textos = fila.split("  ").map(str::trim);
     textos.filter(|texto| !texto.is_empty()).collect()
-}
-
-/// Los títulos de los paneles, en orden, con `►` en el enfocado.
-fn paneles(d: &mut Dashboard) -> Vec<String> {
-    let filas = pantalla(d, 150, 40);
-    let vigas = filas[1..34].iter().filter(|fila| fila.contains('━'));
-    let pedazos = vigas.flat_map(|fila| fila.split(['━', '┏', '┳', '┓', '┣', '┻', '┫', '┃', '╋']));
-    pedazos
-        .map(str::trim)
-        .filter(|texto| {
-            texto
-                .trim_start_matches('►')
-                .starts_with(|c: char| c.is_ascii_digit())
-        })
-        .map(String::from)
-        .collect()
 }
 
 fn otra_gpu() -> Componente {
@@ -59,13 +43,6 @@ fn pc_con_de_todo() -> Vec<Componente> {
     componentes.extend(pc(NORMAL, NORMAL));
     componentes.push(otra_gpu());
     componentes.push(disco("Disco B", 45.0));
-    componentes
-}
-
-/// Los números que faltan hasta `total` son discos: "Disco 4", "Disco 5"...
-fn con_muchos(total: usize) -> Vec<Componente> {
-    let mut componentes = pc(NORMAL, NORMAL);
-    componentes.extend((4..=total).map(|n| disco(&format!("Disco {n}"), n as f64)));
     componentes
 }
 

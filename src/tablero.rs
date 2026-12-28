@@ -1,30 +1,27 @@
 //! Vista Tablero: un panel por Componente, solo con sus datos principales.
 
+use std::time::{Duration, Instant};
+
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::KeyCode;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
+use crate::acomodo::{Acomodo, COLUMNAS, Direccion};
 use crate::acumulado::Acumulado;
 use crate::colores::{
     CHAPA, CIEGO, FOSFORO_VIVO, GRAFITO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia,
 };
-use crate::fuente::{ClaseDeComponente, Instantanea, Papel, Sensor};
+use crate::fuente::{Instantanea, Papel, Sensor};
 use crate::lienzo::{
     SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
 };
+use crate::menu::Menu;
 use crate::principales::{Dato, Principales, sin_sensor};
-use crate::tarjetas::{Tarjeta, Tarjetas};
+use crate::tarjetas::{Tarjeta, Tarjetas, nombre_corto};
 
-/// El tablero se reparte en estas columnas.
-const COLUMNAS: u16 = 12;
-/// Lo que hay al abrir, si la PC lo tiene: la clase y cuántas columnas ocupa.
-const ACOMODO_INICIAL: [(ClaseDeComponente, u16); 2] =
-    [(ClaseDeComponente::Gpu, 4), (ClaseDeComponente::Cpu, 6)];
-/// Las que ocupa un panel que se trae con su número.
-const AL_TRAER: u16 = 4;
-/// Desde este tamaño entra la disposición completa.
+/// Desde este tamaño entra la disposición completa, que es la que se acomoda.
 const ANCHO_COMPLETO: u16 = 120;
 const ALTO_COMPLETO: u16 = 34;
 /// Con menos que esto no se distingue ningún panel.
@@ -32,32 +29,70 @@ const TABLERO_MINIMO: (u16, u16) = (36, 5);
 /// Con más de una fila de paneles, lo que necesita cada una: hasta cinco datos y los
 /// bordes.
 const ALTO_DE_FILA: u16 = 7;
+/// Cuántos cambios se pueden deshacer.
+const DESHACER_HASTA: usize = 50;
+/// Lo que dura un aviso si no se toca ninguna tecla.
+const DURACION_DEL_AVISO: Duration = Duration::from_millis(3500);
+/// Lo que ocupa como mucho el nombre de un Componente en un aviso.
+const NOMBRE_EN_AVISO: u16 = 24;
 
-/// Un Componente en el tablero. Sigue en su lugar aunque el Componente no esté.
-struct Panel {
-    /// La posición de su tarjeta.
-    tarjeta: usize,
-    columnas: u16,
+/// Lo que cambia los paneles, que necesita la disposición completa.
+enum Cambio {
+    Mover { adelante: bool },
+    Ensanchar { mas: bool },
+    AbrirMenu,
+    Quitar,
+    Deshacer,
+    VolverAlInicial,
+}
+
+impl Cambio {
+    fn de(tecla: KeyEvent) -> Option<Self> {
+        let alt = tecla.modifiers.contains(KeyModifiers::ALT);
+        Some(match tecla.code {
+            KeyCode::Char('<') => Self::Mover { adelante: false },
+            KeyCode::Char('>') => Self::Mover { adelante: true },
+            KeyCode::Left if alt => Self::Mover { adelante: false },
+            KeyCode::Right if alt => Self::Mover { adelante: true },
+            // En algunos teclados, el `+` va con Mayúsculas sobre el `=`.
+            KeyCode::Char('+' | '=') => Self::Ensanchar { mas: true },
+            KeyCode::Char('-' | '_') => Self::Ensanchar { mas: false },
+            KeyCode::Char('n') => Self::AbrirMenu,
+            KeyCode::Char('d') => Self::Quitar,
+            KeyCode::Char('u') => Self::Deshacer,
+            KeyCode::Char('R') => Self::VolverAlInicial,
+            _ => return None,
+        })
+    }
+}
+
+/// Qué pasó con la última tecla.
+struct Aviso {
+    texto: String,
+    /// `None` hasta que el reloj avanza por primera vez.
+    desde: Option<Instant>,
 }
 
 pub struct Tablero {
-    paneles: Vec<Panel>,
-    /// Posición en `paneles`.
-    foco: usize,
-    /// Lo que falta del acomodo inicial porque su Componente todavía no apareció.
-    por_ubicar: Vec<(ClaseDeComponente, u16)>,
-    /// Cuántas filas de paneles entran en la ventana, según el último dibujo.
+    acomodo: Acomodo,
+    /// Cómo estaba antes de cada cambio, del más viejo al más nuevo.
+    anteriores: Vec<Acomodo>,
+    /// Abierto, se queda con todas las teclas del tablero.
+    menu: Option<Menu>,
+    /// Si la ventana del último dibujo tenía lugar para la disposición completa.
+    completo: bool,
+    /// Cuántas filas de paneles entraban en ella.
     filas_que_entran: u16,
-    /// Por qué la última tecla no hizo nada.
-    aviso: Option<&'static str>,
+    aviso: Option<Aviso>,
 }
 
 impl Default for Tablero {
     fn default() -> Self {
         Self {
-            paneles: Vec::new(),
-            foco: 0,
-            por_ubicar: ACOMODO_INICIAL.into(),
+            acomodo: Acomodo::default(),
+            anteriores: Vec::new(),
+            menu: None,
+            completo: true,
             filas_que_entran: u16::MAX,
             aviso: None,
         }
@@ -67,69 +102,218 @@ impl Default for Tablero {
 impl Tablero {
     /// Ubica lo que faltaba del acomodo inicial, si ya tiene tarjeta.
     pub fn actualizar(&mut self, tarjetas: &Tarjetas) {
-        let estaba_vacio = self.paneles.is_empty();
-        for (clase, columnas) in std::mem::take(&mut self.por_ubicar) {
-            match tarjetas.primera_de(clase) {
-                None => self.por_ubicar.push((clase, columnas)),
-                Some(tarjeta) if self.entra(columnas) => {
-                    self.paneles.push(Panel { tarjeta, columnas });
-                }
-                // El usuario ya ocupó ese lugar con otros.
-                Some(_) => {}
+        self.acomodo.completar(tarjetas, self.filas_que_entran);
+    }
+
+    /// Para mostrar en la cabecera hasta la próxima tecla o hasta que venza.
+    pub fn aviso(&self) -> Option<&str> {
+        self.aviso.as_ref().map(|aviso| aviso.texto.as_str())
+    }
+
+    /// Saca el aviso si ya estuvo a la vista lo suficiente.
+    pub fn vencer_aviso(&mut self, ahora: Instant) {
+        if let Some(aviso) = &mut self.aviso {
+            let desde = *aviso.desde.get_or_insert(ahora);
+            if ahora.saturating_duration_since(desde) >= DURACION_DEL_AVISO {
+                self.aviso = None;
             }
-        }
-        if estaba_vacio {
-            let cpu = |p: &Panel| tarjetas.tarjeta(p.tarjeta).clase == ClaseDeComponente::Cpu;
-            self.foco = self.paneles.iter().position(cpu).unwrap_or(0);
         }
     }
 
-    /// Para mostrar en la cabecera hasta la próxima tecla.
-    pub fn aviso(&self) -> Option<&'static str> {
-        self.aviso
+    pub fn menu_abierto(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    fn avisar(&mut self, texto: impl Into<String>) {
+        self.aviso = Some(Aviso {
+            texto: texto.into(),
+            desde: None,
+        });
+    }
+
+    /// Si hay alto para todos sus paneles.
+    fn entra(&self, acomodo: &Acomodo) -> bool {
+        acomodo.filas() <= self.filas_que_entran
+    }
+
+    /// Pasa a `nuevo`, y se puede deshacer.
+    fn aplicar(&mut self, nuevo: Acomodo) {
+        let anterior = std::mem::replace(&mut self.acomodo, nuevo);
+        self.anteriores.push(anterior);
+        if self.anteriores.len() > DESHACER_HASTA {
+            self.anteriores.remove(0);
+        }
     }
 
     /// Lleva el foco al panel de esa tarjeta. Si no está, lo suma al final.
-    fn traer(&mut self, tarjeta: usize) {
-        if let Some(panel) = self.paneles.iter().position(|p| p.tarjeta == tarjeta) {
-            self.foco = panel;
-        } else if self.entra(AL_TRAER) {
-            self.foco = self.paneles.len();
-            self.paneles.push(Panel {
-                tarjeta,
-                columnas: AL_TRAER,
-            });
+    fn traer(&mut self, tarjeta: usize, tarjetas: &Tarjetas) {
+        if self.acomodo.enfocar(tarjeta) {
+            return;
+        }
+        let nuevo = self.acomodo.con(tarjeta);
+        if self.entra(&nuevo) {
+            self.aplicar(nuevo);
+            let nombre = nombre(tarjetas, tarjeta);
+            self.avisar(format!("{nombre} entró al tablero{}", self.y_deshace()));
         } else {
-            self.aviso = Some("No entra otro panel: agrandá la ventana");
+            self.avisar("No entra otro panel: agrandá la ventana");
         }
     }
 
-    /// Si queda lugar para un panel más, de ese ancho.
-    fn entra(&self, columnas: u16) -> bool {
-        let anchos = self.paneles.iter().map(|p| p.columnas);
-        let lugares = repartir(anchos.chain([columnas]));
-        cantidad_de_filas(&lugares) <= self.filas_que_entran
+    /// Cómo volver atrás, si la ventana lo permite.
+    fn y_deshace(&self) -> &'static str {
+        if self.completo { ". u deshace" } else { "" }
     }
 
-    pub fn tecla(&mut self, tecla: KeyCode, tarjetas: &Tarjetas) {
+    pub fn tecla(&mut self, tecla: KeyEvent, tarjetas: &Tarjetas) {
         self.aviso = None;
-        if let KeyCode::Char(numero @ '1'..='9') = tecla {
-            let posicion = numero as usize - '1' as usize;
-            if posicion < tarjetas.cantidad() {
-                self.traer(posicion);
+        if self.menu.is_some() {
+            self.tecla_del_menu(tecla.code, tarjetas);
+            return;
+        }
+        if let Some(cambio) = Cambio::de(tecla) {
+            if self.completo {
+                self.cambiar(cambio, tarjetas);
+            } else {
+                self.avisar(format!(
+                    "Para acomodar paneles, la ventana necesita {ANCHO_COMPLETO}x{ALTO_COMPLETO}"
+                ));
             }
             return;
         }
-        let Some(ultimo) = self.paneles.len().checked_sub(1) else {
+        match tecla.code {
+            KeyCode::Char(numero @ '1'..='9') => {
+                if let Some(tarjeta) = con_numero(numero, tarjetas) {
+                    self.traer(tarjeta, tarjetas);
+                }
+            }
+            KeyCode::Tab => self.acomodo.rotar_foco(true),
+            KeyCode::BackTab => self.acomodo.rotar_foco(false),
+            KeyCode::Left => self.acomodo.mover_foco(Direccion::Izquierda),
+            KeyCode::Right => self.acomodo.mover_foco(Direccion::Derecha),
+            KeyCode::Up => self.acomodo.mover_foco(Direccion::Arriba),
+            KeyCode::Down => self.acomodo.mover_foco(Direccion::Abajo),
+            _ => {}
+        }
+    }
+
+    fn tecla_del_menu(&mut self, tecla: KeyCode, tarjetas: &Tarjetas) {
+        let Some(menu) = &mut self.menu else {
             return;
         };
-        self.foco = match tecla {
-            KeyCode::Tab if self.foco == ultimo => 0,
-            KeyCode::BackTab if self.foco == 0 => ultimo,
-            KeyCode::Tab | KeyCode::Right | KeyCode::Down => (self.foco + 1).min(ultimo),
-            KeyCode::BackTab | KeyCode::Left | KeyCode::Up => self.foco.saturating_sub(1),
-            _ => self.foco,
+        let elegida = match tecla {
+            KeyCode::Up | KeyCode::Down => {
+                menu.mover(tecla == KeyCode::Down, tarjetas.cantidad());
+                return;
+            }
+            KeyCode::Esc | KeyCode::Char('n') => {
+                self.menu = None;
+                return;
+            }
+            KeyCode::Enter => Some(menu.elegida),
+            KeyCode::Char(numero @ '1'..='9') => con_numero(numero, tarjetas),
+            _ => None,
         };
+        if let Some(tarjeta) = elegida {
+            self.menu = None;
+            self.traer(tarjeta, tarjetas);
+        }
+    }
+
+    fn cambiar(&mut self, cambio: Cambio, tarjetas: &Tarjetas) {
+        match cambio {
+            Cambio::AbrirMenu => {
+                let cantidad = tarjetas.cantidad();
+                let afuera = (0..cantidad).find(|t| !self.acomodo.tiene(*t));
+                if cantidad > 0 {
+                    let elegida = afuera.unwrap_or(0);
+                    self.menu = Some(Menu { elegida });
+                }
+            }
+            Cambio::Deshacer => self.deshacer(tarjetas),
+            Cambio::VolverAlInicial => self.volver_al_inicial(tarjetas),
+            Cambio::Mover { adelante } => self.mover(adelante, tarjetas),
+            Cambio::Ensanchar { mas } => self.ensanchar(mas, tarjetas),
+            Cambio::Quitar => self.quitar(tarjetas),
+        }
+    }
+
+    fn mover(&mut self, adelante: bool, tarjetas: &Tarjetas) {
+        let Some(panel) = self.acomodo.enfocado() else {
+            return;
+        };
+        let nombre = nombre(tarjetas, panel.tarjeta);
+        match self.acomodo.con_el_enfocado_movido(adelante) {
+            None => {
+                let punta = if adelante { "último" } else { "primero" };
+                self.avisar(format!("{nombre} ya está {punta}"));
+            }
+            // Un panel ancho puede partir en dos la fila a la que llega.
+            Some(nuevo) if !self.entra(&nuevo) => {
+                self.avisar("No hay alto para moverlo ahí: agrandá la ventana");
+            }
+            Some(nuevo) => {
+                let (lugar, total) = (nuevo.foco() + 1, nuevo.paneles().len());
+                self.aplicar(nuevo);
+                self.avisar(format!("{nombre}: lugar {lugar} de {total}. u deshace"));
+            }
+        }
+    }
+
+    fn ensanchar(&mut self, mas: bool, tarjetas: &Tarjetas) {
+        let Some(panel) = self.acomodo.enfocado() else {
+            return;
+        };
+        match self.acomodo.con_otro_ancho(mas) {
+            None if mas => self.avisar("Ya ocupa todo el ancho"),
+            None => self.avisar("Un tercio es el ancho mínimo"),
+            // Angostar nunca suma filas: sirve para salir de un tablero que no entra.
+            Some(nuevo) if mas && !self.entra(&nuevo) => {
+                self.avisar("No hay alto para ensancharlo: agrandá la ventana");
+            }
+            Some(nuevo) => {
+                let ancho = nuevo.enfocado().map_or(0, |panel| panel.columnas);
+                self.aplicar(nuevo);
+                let nombre = nombre(tarjetas, panel.tarjeta);
+                let ancho = decir_ancho(ancho);
+                self.avisar(format!("{nombre} ocupa {ancho}. u deshace"));
+            }
+        }
+    }
+
+    fn quitar(&mut self, tarjetas: &Tarjetas) {
+        if let Some(panel) = self.acomodo.enfocado() {
+            self.aplicar(self.acomodo.sin_el_enfocado());
+            let nombre = nombre(tarjetas, panel.tarjeta);
+            self.avisar(format!("{nombre} salió del tablero. u deshace"));
+        }
+    }
+
+    fn volver_al_inicial(&mut self, tarjetas: &Tarjetas) {
+        let mut inicial = Acomodo::default();
+        inicial.completar(tarjetas, self.filas_que_entran);
+        if inicial.paneles() == self.acomodo.paneles() {
+            self.avisar("El tablero ya está en el acomodo inicial");
+        } else {
+            self.aplicar(inicial);
+            self.avisar("Acomodo inicial. u deshace");
+        }
+    }
+
+    fn deshacer(&mut self, tarjetas: &Tarjetas) {
+        let Some(mut anterior) = self.anteriores.last().cloned() else {
+            self.avisar("No queda nada por deshacer");
+            return;
+        };
+        // Puede haber aparecido un Componente que entonces faltaba.
+        anterior.completar(tarjetas, self.filas_que_entran);
+        if !self.entra(&anterior) {
+            self.avisar("No hay alto para deshacerlo: agrandá la ventana");
+            return;
+        }
+        self.anteriores.pop();
+        self.acomodo = anterior;
+        self.avisar("Último cambio deshecho");
     }
 
     pub fn dibujar(
@@ -141,18 +325,23 @@ impl Tablero {
         acumulado: &Acumulado,
     ) {
         let ventana = frame.area();
-        let completo = ventana.width >= ANCHO_COMPLETO && ventana.height >= ALTO_COMPLETO;
+        self.completo = ventana.width >= ANCHO_COMPLETO && ventana.height >= ALTO_COMPLETO;
+        if !self.completo {
+            self.menu = None;
+        }
         let buffer = frame.buffer_mut();
         if area.height > 1 {
             self.teclas(buffer, area, tarjetas.cantidad());
         }
-        let alto_de_tarjetas = if completo { tarjetas.alto() } else { 0 };
+        let alto_de_tarjetas = if self.completo { tarjetas.alto() } else { 0 };
         let zona = Rect {
             height: area.height.saturating_sub(1 + alto_de_tarjetas),
             ..area
         };
+        // Las filas vecinas comparten el borde.
+        self.filas_que_entran = (zona.height.saturating_sub(1) / (ALTO_DE_FILA - 1)).max(1);
         // Con muchas Limitaciones puede no quedar lugar ni para las tarjetas.
-        if completo && area.height > alto_de_tarjetas {
+        if self.completo && area.height > alto_de_tarjetas {
             let pie = Rect {
                 y: zona.bottom(),
                 height: alto_de_tarjetas,
@@ -161,31 +350,47 @@ impl Tablero {
             tarjetas.dibujar(
                 buffer,
                 pie,
-                self.paneles.get(self.foco).map(|p| p.tarjeta),
-                |tarjeta| self.paneles.iter().any(|p| p.tarjeta == tarjeta),
+                self.acomodo.enfocado().map(|p| p.tarjeta),
+                |tarjeta| self.acomodo.tiene(tarjeta),
                 instantanea,
                 acumulado,
             );
         }
-        // Las filas vecinas comparten el borde.
-        self.filas_que_entran = (zona.height.saturating_sub(1) / (ALTO_DE_FILA - 1)).max(1);
-        let reparto = repartir(self.paneles.iter().map(|p| p.columnas));
-        let entran = cantidad_de_filas(&reparto) <= self.filas_que_entran;
+        self.dibujar_paneles(buffer, zona, tarjetas, instantanea, acumulado);
+        if let Some(menu) = &self.menu {
+            menu.dibujar(buffer, zona, tarjetas, |t| self.acomodo.tiene(t));
+        }
+    }
+
+    fn dibujar_paneles(
+        &self,
+        buffer: &mut Buffer,
+        zona: Rect,
+        tarjetas: &Tarjetas,
+        instantanea: &Instantanea,
+        acumulado: &Acumulado,
+    ) {
+        let entran = self.entra(&self.acomodo);
         if zona.width < TABLERO_MINIMO.0 || zona.height < TABLERO_MINIMO.1 || !entran {
-            let aviso = "Falta lugar: agrandá la ventana";
-            pon(buffer, area.x, area.y, aviso, Style::new().fg(TINTA_FRIA));
+            let aviso = if self.completo && !entran {
+                "Falta lugar: agrandá la ventana, o quitá un panel con d"
+            } else {
+                "Falta lugar: agrandá la ventana"
+            };
+            pon(buffer, zona.x, zona.y, aviso, Style::new().fg(TINTA_FRIA));
             return;
         }
 
-        let (lugares, libre) = self.ubicar(zona, completo, &reparto);
+        let (lugares, libre) = self.ubicar(zona);
         let bordes: Vec<_> = std::iter::once(zona).chain(lugares.clone()).collect();
         vigas(buffer, &bordes);
-        if let Some(lugar) = lugares.get(self.foco) {
+        let foco = self.acomodo.foco();
+        if let Some(lugar) = lugares.get(foco) {
             aclarar_borde(buffer, *lugar, TINTA_APOYO);
         }
-        for (i, (panel, lugar)) in self.paneles.iter().zip(&lugares).enumerate() {
+        for (i, (panel, lugar)) in self.acomodo.paneles().iter().zip(&lugares).enumerate() {
             let interior = Interior {
-                enfocado: i == self.foco,
+                enfocado: i == foco,
                 principales: Principales {
                     tarjeta: tarjetas.tarjeta(panel.tarjeta),
                     instantanea,
@@ -209,20 +414,15 @@ impl Tablero {
 
     /// El rectángulo de cada panel y el hueco más grande que queda. Los vecinos comparten
     /// el borde.
-    fn ubicar(
-        &self,
-        zona: Rect,
-        completo: bool,
-        reparto: &[(u16, u16)],
-    ) -> (Vec<Rect>, Option<Rect>) {
-        let filas = cantidad_de_filas(reparto);
+    fn ubicar(&self, zona: Rect) -> (Vec<Rect>, Option<Rect>) {
+        let filas = self.acomodo.filas();
         let columna = |n: u16| zona.x + redondear(n * (zona.width - 1), COLUMNAS);
         // Dónde empieza cada fila. Una sola no estira sus paneles hasta abajo.
         let fila = |n: u16| {
             zona.y
                 + match filas {
                     0 => 0,
-                    1 if completo => n * redondear((zona.height - 1) * 3, 5),
+                    1 if self.completo => n * redondear((zona.height - 1) * 3, 5),
                     _ => redondear(n * (zona.height - 1), filas),
                 }
         };
@@ -230,8 +430,8 @@ impl Tablero {
             let (x, y) = (columna(desde), fila(f));
             Rect::new(x, y, columna(hasta) - x + 1, fila(f + 1) - y + 1)
         };
-        let paneles = self.paneles.iter().zip(reparto);
-        let lugares = paneles.map(|(p, &(f, desde))| tramo(f, desde, desde + p.columnas));
+        let reparto = self.acomodo.lugares();
+        let lugares = reparto.iter().map(|l| tramo(l.fila, l.desde, l.hasta));
 
         let mut huecos = vec![Rect {
             y: fila(filas),
@@ -239,8 +439,8 @@ impl Tablero {
             ..zona
         }];
         for f in 0..filas {
-            let de_la_fila = self.paneles.iter().zip(reparto).filter(|(_, l)| l.0 == f);
-            let ocupadas = de_la_fila.map(|(p, _)| p.columnas).sum();
+            let de_la_fila = reparto.iter().filter(|lugar| lugar.fila == f);
+            let ocupadas = de_la_fila.map(|lugar| lugar.hasta).max().unwrap_or(0);
             if ocupadas < COLUMNAS {
                 huecos.push(tramo(f, ocupadas, COLUMNAS));
             }
@@ -254,75 +454,136 @@ impl Tablero {
         if hueco.height < 5 {
             return;
         }
-        let titulo = if self.paneles.is_empty() {
+        let vacio = self.acomodo.paneles().is_empty();
+        let titulo = if vacio {
             "El tablero está vacío"
         } else {
             "Espacio libre"
         };
-        // Desde la décima no tienen tecla.
-        let afuera = (0..tarjetas.min(9)).filter(|t| self.paneles.iter().all(|p| p.tarjeta != *t));
-        let mut teclas: Vec<_> = afuera.map(|t| (t + 1).to_string()).collect();
-        let ultima = teclas.pop();
-        let ayuda = ultima.map(|ultima| match teclas.join(", ") {
-            otras if otras.is_empty() => format!("{ultima} trae un Componente"),
-            otras => format!("{otras} o {ultima} trae un Componente"),
-        });
+        let entra = |texto: &String| ancho(texto) + 2 <= hueco.width;
+        let ayuda = self.como_llenarlo(tarjetas).into_iter().find(entra);
+        let inicial = (vacio && self.completo && tarjetas > 0)
+            .then(|| "R vuelve al acomodo inicial".to_string());
         let renglones = [
-            (titulo.to_string(), TINTA_APOYO),
-            (ayuda.unwrap_or_default(), CIEGO),
+            (Some(titulo.to_string()), TINTA_APOYO),
+            (ayuda, CIEGO),
+            (inicial, CIEGO),
         ];
         let y = hueco.y + hueco.height / 2 - 1;
         for ((texto, color), y) in renglones.iter().zip(y..) {
-            if ancho(texto) + 2 <= hueco.width {
+            if let Some(texto) = texto.as_ref().filter(|texto| entra(texto)) {
                 let x = hueco.x + (hueco.width - ancho(texto)) / 2;
                 pon(buffer, x, y, texto, Style::new().fg(*color));
             }
         }
     }
 
+    /// De lo más completo a lo más corto.
+    fn como_llenarlo(&self, tarjetas: usize) -> Vec<String> {
+        let afuera: Vec<_> = (0..tarjetas).filter(|t| !self.acomodo.tiene(*t)).collect();
+        let mut ayudas = Vec::new();
+        // Desde la décima no tienen tecla.
+        let con_tecla = afuera.iter().filter(|t| **t < 9);
+        let mut teclas: Vec<_> = con_tecla.map(|t| (t + 1).to_string()).collect();
+        if let Some(ultima) = teclas.pop() {
+            let otras = teclas.join(", ");
+            let teclas = if otras.is_empty() {
+                ultima
+            } else {
+                format!("{otras} o {ultima}")
+            };
+            ayudas.push(format!("{teclas} trae un Componente"));
+        }
+        if self.completo && !afuera.is_empty() {
+            ayudas.push("n suma un Componente".into());
+            ayudas.push("n suma otro".into());
+        } else if self.completo && tarjetas > 0 {
+            ayudas.push("+ ensancha el panel elegido".into());
+        }
+        ayudas
+    }
+
     fn teclas(&self, buffer: &mut Buffer, area: Rect, tarjetas: usize) {
-        let y = area.bottom() - 1;
-        let mut x = area.x + 1;
-        let panel = (self.paneles.len() > 1).then_some(("Tab", "panel"));
-        let resto = [("/", "Sensores"), ("r", "Mín/Máx"), ("q", "salir")];
         let numeros = match tarjetas {
             0 => None,
-            1 => Some("1".into()),
+            1 => Some("1".to_string()),
             _ => Some(format!("1-{}", tarjetas.min(9))),
         };
-        let traer = numeros.as_deref().map(|numeros| (numeros, "traer"));
-        for (tecla, accion) in traer.into_iter().chain(panel).chain(resto) {
-            if x + ancho(tecla) + ancho(accion) + 3 > area.right() {
+        let numeros = numeros.as_deref();
+        let paneles = self.acomodo.paneles().len();
+        let (hay, varios) = (paneles > 0, paneles > 1);
+        // Si no entran todas, salen primero las del número más alto.
+        let mut teclas: Vec<(&str, &str, u8)> = if self.menu.is_some() {
+            let directo = numeros.map(|numeros| (numeros, "sumar directo", 1));
+            let resto = [("Enter", "sumar", 0), ("Esc", "cerrar", 0)];
+            let elegir = ("↑↓", "elegir", 0);
+            std::iter::once(elegir)
+                .chain(directo)
+                .chain(resto)
+                .collect()
+        } else {
+            let acomodar = self.completo;
+            let todas = [
+                (true, numeros.unwrap_or(""), "traer", 0),
+                (varios, "Tab", "panel", 0),
+                (acomodar && varios, "< >", "mover", 0),
+                (acomodar && hay, "+ -", "ancho", 0),
+                (acomodar, "n", "sumar", 0),
+                (acomodar && hay, "d", "quitar", 0),
+                (acomodar, "u", "deshacer", 3),
+                (acomodar, "R", "inicial", 4),
+                (true, "/", "Sensores", 0),
+                (true, "r", "Mín/Máx", 2),
+                (true, "q", "salir", 1),
+            ];
+            let visibles = todas.into_iter().filter(|t| t.0 && !t.1.is_empty());
+            visibles
+                .map(|(_, tecla, hace, sale)| (tecla, hace, sale))
+                .collect()
+        };
+        let ocupa = |(tecla, hace, _): &(&str, &str, u8)| ancho(tecla) + ancho(hace) + 5;
+        while teclas.iter().map(ocupa).sum::<u16>() > area.width
+            && let Some(sale) = teclas.iter().map(|t| t.2).max().filter(|sale| *sale > 0)
+        {
+            teclas.retain(|t| t.2 != sale);
+        }
+
+        let y = area.bottom() - 1;
+        let mut x = area.x + 1;
+        for (tecla, hace, _) in teclas {
+            if x + ancho(tecla) + ancho(hace) + 3 > area.right() {
                 return;
             }
             let placa = Style::new().fg(TINTA_MANDO).bg(CHAPA).bold();
             x = pon(buffer, x, y, &format!(" {tecla} "), placa);
-            x = pon(buffer, x + 1, y, accion, Style::new().fg(TINTA_APOYO)) + 2;
+            x = pon(buffer, x + 1, y, hace, Style::new().fg(TINTA_APOYO)) + 2;
         }
+    }
+}
+
+/// La posición de la tarjeta con ese número, si hay una.
+fn con_numero(numero: char, tarjetas: &Tarjetas) -> Option<usize> {
+    let posicion = numero as usize - '1' as usize;
+    (posicion < tarjetas.cantidad()).then_some(posicion)
+}
+
+/// El nombre de un Componente para un aviso.
+fn nombre(tarjetas: &Tarjetas, tarjeta: usize) -> String {
+    nombre_corto(&tarjetas.tarjeta(tarjeta).nombre, NOMBRE_EN_AVISO)
+}
+
+fn decir_ancho(columnas: u16) -> &'static str {
+    match columnas {
+        4 => "un tercio",
+        6 => "la mitad",
+        8 => "dos tercios",
+        _ => "todo el ancho",
     }
 }
 
 /// `a / b` al entero más cercano.
 fn redondear(a: u16, b: u16) -> u16 {
     (a + b / 2) / b
-}
-
-/// En qué fila y desde qué columna va cada panel. El que no entra pasa a la de abajo.
-fn repartir(anchos: impl Iterator<Item = u16>) -> Vec<(u16, u16)> {
-    let (mut fila, mut desde) = (0, 0);
-    let lugares = anchos.map(|columnas| {
-        if desde + columnas > COLUMNAS {
-            (fila, desde) = (fila + 1, 0);
-        }
-        let lugar = (fila, desde);
-        desde += columnas;
-        lugar
-    });
-    lugares.collect()
-}
-
-fn cantidad_de_filas(reparto: &[(u16, u16)]) -> u16 {
-    reparto.last().map_or(0, |(fila, _)| fila + 1)
 }
 
 /// Va grabado en la viga. El del foco lleva `►` y los colores invertidos.
@@ -365,7 +626,20 @@ impl Interior<'_> {
         let mut vivos = datos.iter().enumerate();
         let primero = vivos.find_map(|(i, dato)| Some((i, dato.vivo()?)));
         let Some((en_la_cifra, (sensor, lectura))) = primero else {
-            self.filas(buffer, area, &datos, None);
+            let ausente = !self.principales.tarjeta.presente;
+            // Sin alto para el aviso, igual lo dice cada fila.
+            if ausente && area.height > datos.len() as u16 + 1 {
+                let aviso = acortar("Este Componente no está", area.width);
+                pon(buffer, area.x, area.y, &aviso, Style::new().fg(TINTA_MANDO));
+                let abajo = Rect {
+                    y: area.y + 2,
+                    height: area.height - 2,
+                    ..area
+                };
+                self.filas(buffer, abajo, &datos, None);
+            } else {
+                self.filas(buffer, area, &datos, None);
+            }
             return;
         };
         let falta = (en_la_cifra > 0).then(|| datos[0]);

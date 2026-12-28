@@ -98,6 +98,7 @@ impl Dashboard {
     /// Pide una Instantánea si ya le toca, o se fija si llegó la que pidió. No
     /// espera a la Fuente, así el teclado anda siempre.
     pub fn avanzar(&mut self, ahora: Instant) -> Result<(), ErrorFatal> {
+        self.tablero.vencer_aviso(ahora);
         if self.pedido_en_curso.is_none() && !self.espera(ahora).is_zero() {
             return Ok(());
         }
@@ -143,6 +144,9 @@ impl Dashboard {
             KeyCode::Char('c' | 'C') if tecla.modifiers.contains(KeyModifiers::CONTROL) => {
                 return Orden::Salir;
             }
+            _ if self.vista == Vista::Tablero && self.tablero.menu_abierto() => {
+                self.tablero.tecla(tecla, &self.tarjetas);
+            }
             KeyCode::Char('r') => {
                 self.acumulado.reiniciar();
                 self.medida_desde = (self.hora)();
@@ -150,7 +154,7 @@ impl Dashboard {
             KeyCode::Char('/') => self.vista = Vista::Explorador,
             KeyCode::Esc => self.vista = Vista::Tablero,
             otra => match self.vista {
-                Vista::Tablero => self.tablero.tecla(otra, &self.tarjetas),
+                Vista::Tablero => self.tablero.tecla(tecla, &self.tarjetas),
                 Vista::Explorador => self.explorar(otra),
             },
         }

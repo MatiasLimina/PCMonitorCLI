@@ -119,6 +119,9 @@ impl<'a> Principales<'a> {
 
     /// Por qué un dato no tiene Lectura.
     pub fn motivo(&self, papel: Papel) -> &'static str {
+        if !self.tarjeta.presente {
+            return "no está";
+        }
         let limitaciones = &self.instantanea.limitaciones;
         let vigente = |codigo: &str| limitaciones.iter().any(|l| l.codigo == codigo);
         // Sin permisos, el driver tampoco anda.
