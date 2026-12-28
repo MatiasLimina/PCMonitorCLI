@@ -55,10 +55,11 @@ Bajá la app solo de este repo. Si no confiás en el script, abrilo antes de cor
 
 ## Uso
 
-La app abre en el tablero, con la GPU y el CPU. El amarillo marca la cifra del panel elegido y las Limitaciones; los demás colores dicen qué mide cada Sensor. Ninguno indica peligro.
+La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada por cada GPU, CPU, placa y disco, y una para toda la RAM. El número no cambia hasta cerrar la app. Las tarjetas se ven desde 120x34. El amarillo marca la cifra del panel elegido y las Limitaciones; los demás colores dicen qué mide cada Sensor. Ninguno indica peligro.
 
 | Tecla | Qué hace |
 |---|---|
+| `1` a `9` | Traen al tablero el Componente con ese número, o lo eligen si ya está |
 | `Tab`, flechas | Eligen un panel |
 | `/` | Muestra todos los Sensores en un árbol; ahí, `v` lo cambia por dos paneles |
 | `Esc` | Vuelve al tablero |

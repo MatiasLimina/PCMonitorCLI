@@ -9,9 +9,11 @@ pub mod fuente_lhm;
 mod lienzo;
 mod lista;
 mod panel_dividido;
+mod principales;
 mod principales_lhm;
 pub mod sistema;
 mod tablero;
+mod tarjetas;
 
 // Los datos falsos existen solo al desarrollar: con `--release` no se compilan.
 #[cfg(debug_assertions)]
