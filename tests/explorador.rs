@@ -743,6 +743,8 @@ fn el_sensor_abierto_desde_el_explorador_sigue_en_la_cifra_si_cambia_el_de_por_d
     apretar(&mut d, [Down, Enter]);
     assert!(texto(&mut d).contains("Carga  Total"));
     assert!(!texto(&mut d).contains("por defecto"));
+    // La pidió el usuario: no está ahí de reemplazo.
+    assert!(!texto(&mut d).contains("mientras tanto"));
 
     d.avanzar(inicio + Duration::from_secs(1)).unwrap();
     let despues = texto(&mut d);
@@ -793,10 +795,17 @@ fn p_no_fija_el_dato_principal_de_un_componente_que_no_esta() {
 #[test]
 fn volver_al_tablero_por_el_explorador_enfoca_lo_ultimo_que_se_agrando() {
     let mut d = abrir([todo()]);
-    // Abre con el foco en el CPU: lo agranda, pasa a la GPU y sale por el explorador.
-    apretar(&mut d, [Enter, Char('1'), Char('/'), Esc]);
-    let enfocado = paneles(&mut d).into_iter().find(|p| p.starts_with('►'));
-    assert!(enfocado.is_some_and(|panel| panel.starts_with("►1 ")));
+    let mut enfocado = |teclas: &[_]| {
+        apretar(&mut d, teclas.iter().copied());
+        let mut paneles = paneles(&mut d).into_iter();
+        paneles.find(|p| p.starts_with('►')).unwrap()
+    };
+    // Agranda el CPU, pasa a la GPU y sale con la barra.
+    let foco = enfocado(&[Char('2'), Enter, Char('1'), Char('/'), Esc]);
+    assert!(foco.starts_with("►1 "), "{foco}");
+    // Abre un Sensor de la GPU desde el explorador y sale con Esc.
+    let foco = enfocado(&[Char('2'), Char('/'), Down, Enter, Esc, Esc]);
+    assert!(foco.starts_with("►1 "), "{foco}");
 }
 
 #[test]

@@ -569,3 +569,18 @@ fn elegir_lo_que_ya_estaba_en_la_cifra_no_la_cambia() {
     avanzar(&mut d, 2);
     assert_eq!(rotulo(&mut d), "Temperatura  Núcleo");
 }
+
+#[test]
+fn la_carga_elegida_no_se_anuncia_como_reemplazo_si_falta_la_temperatura() {
+    let mut sin_temperatura = cinco();
+    sin_temperatura[2].sensores[0].lectura = None;
+    let mut d = con_lo_que_viene(vec![cinco(), sin_temperatura]);
+    apretar(&mut d, [Enter, Char('1'), Char('s')]);
+    while elegido(&mut d) != "Carga Núcleo" {
+        apretar(&mut d, [Down]);
+    }
+    apretar(&mut d, [Enter]);
+    avanzar(&mut d, 1);
+    assert_eq!(rotulo(&mut d), "Carga  Núcleo");
+    assert!(!texto(&mut d).contains("mientras tanto"));
+}

@@ -217,8 +217,7 @@ impl Dashboard {
             // Con la lista abierta, la cierra.
             KeyCode::Esc if self.vista == Vista::EnGrande && !self.grande.eligiendo() => {
                 self.vista = self.vista_anterior;
-                if let (Vista::Tablero, Some(tarjeta)) = (self.vista, self.grande.sujeto.posicion())
-                {
+                if let Some(tarjeta) = self.grande.sujeto.posicion() {
                     self.tablero.enfocar(tarjeta);
                 }
             }

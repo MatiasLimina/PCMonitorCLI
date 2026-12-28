@@ -73,6 +73,8 @@ struct EnLaCifra<'a> {
     sensor: Option<&'a Sensor>,
     papel: Option<Papel>,
     origen: Option<&'a str>,
+    /// Si la pidió el usuario. Si no, puede estar de reemplazo del dato principal.
+    pedida: bool,
     /// Si la puso el usuario y hay otra a la que volver.
     elegida: bool,
 }
@@ -356,6 +358,7 @@ fn en_la_cifra<'a>(eleccion: Option<&'a Eleccion>, principales: &Principales<'a>
             sensor: Some(principales.sensor(&sensor.id).unwrap_or(sensor)),
             papel: sensor.papel,
             origen: origen.as_deref(),
+            pedida: true,
             elegida: !por_defecto && !papeles(principales.tarjeta.clase).is_empty(),
         };
     }
@@ -363,6 +366,7 @@ fn en_la_cifra<'a>(eleccion: Option<&'a Eleccion>, principales: &Principales<'a>
         sensor: dato.and_then(|dato| dato.sensor),
         papel: dato.map(|dato| dato.papel),
         origen: None,
+        pedida: false,
         elegida: false,
     }
 }
@@ -455,7 +459,7 @@ fn dibujar_cifra(
     let principal = papeles(principales.tarjeta.clase).first();
     if let (Some(falta), Some(esta)) = (principal, en_la_cifra.papel)
         && *falta != esta
-        && !en_la_cifra.elegida
+        && !en_la_cifra.pedida
     {
         let aviso = aviso_de_reemplazo(principales, *falta, esta, area.width);
         pon(buffer, area.x, y, &aviso, Style::new().fg(TINTA_FRIA));
