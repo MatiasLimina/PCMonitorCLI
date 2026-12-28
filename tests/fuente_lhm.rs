@@ -510,7 +510,6 @@ fn cada_sensor_principal_de_la_pc_de_referencia_lleva_su_papel() {
     ] {
         esperados.extend([
             (disco, "Temperature", Temperatura),
-            (disco, "Total Activity", Uso),
             (disco, "Read Rate", LecturaDeDisco),
             (disco, "Write Rate", EscrituraDeDisco),
         ]);

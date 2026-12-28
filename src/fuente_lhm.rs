@@ -164,7 +164,7 @@ impl FuenteDeSensores for FuenteLhm {
 fn leer(linea: &[u8]) -> Result<Vec<Componente>, String> {
     match serde_json::from_slice(linea) {
         Ok(Respuesta::Componentes(componentes)) => {
-            Ok(Traduccion::default().instantanea(componentes))
+            Ok(Traduccion::default().primer_nivel(componentes))
         }
         Ok(Respuesta::Error(motivo)) => Err(format!("no pudo leerlos: {motivo}")),
         Err(error) => Err(format!("respondió algo que no se entiende: {error}")),
@@ -336,7 +336,7 @@ struct Traduccion {
 
 impl Traduccion {
     /// Los Componentes de primer nivel, con su clase y sus Sensores principales.
-    fn instantanea(&mut self, lhm: Vec<ComponenteLhm>) -> Vec<Componente> {
+    fn primer_nivel(&mut self, lhm: Vec<ComponenteLhm>) -> Vec<Componente> {
         let identificadores: Vec<_> = lhm.iter().map(|c| c.identificador.clone()).collect();
         let mut componentes = self.componentes(lhm);
         for (componente, identificador) in componentes.iter_mut().zip(&identificadores) {

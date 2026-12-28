@@ -54,4 +54,4 @@ _Avoid_: Dashboard, inicio, resumen
 
 **Panel**:
 El recuadro de un Componente en el Tablero.
-_Avoid_: Tarjeta, widget, ventana
+_Avoid_: Widget, ventana

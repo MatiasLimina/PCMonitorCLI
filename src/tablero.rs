@@ -146,13 +146,13 @@ impl Tablero {
         for (i, (panel, lugar)) in self.paneles.iter().zip(&lugares).enumerate() {
             let enfocado = i == self.foco;
             panel.titulo(buffer, *lugar, i + 1, enfocado);
-            let datos = Datos {
+            let interior = Interior {
                 panel,
                 enfocado,
                 instantanea,
                 acumulado,
             };
-            datos.dibujar(buffer, *lugar);
+            interior.dibujar(buffer, *lugar);
         }
         self.espacio_libre(buffer, zona, &lugares);
     }
@@ -282,15 +282,15 @@ fn sin_sensor(papel: Papel) -> &'static str {
     }
 }
 
-/// Lo que hace falta para dibujar un panel por dentro.
-struct Datos<'a> {
+/// Un panel por dentro, con lo que hace falta para dibujarlo.
+struct Interior<'a> {
     panel: &'a Panel,
     enfocado: bool,
     instantanea: &'a Instantanea,
     acumulado: &'a Acumulado,
 }
 
-impl<'a> Datos<'a> {
+impl<'a> Interior<'a> {
     /// El diseño depende del tamaño, nunca del foco: al enfocar cambia solo la luz.
     fn dibujar(&self, buffer: &mut Buffer, lugar: Rect) {
         let margen = if lugar.width >= 46 { 2 } else { 1 };
@@ -302,15 +302,14 @@ impl<'a> Datos<'a> {
         };
         let papeles = principales(self.panel.clase).iter();
         let mut datos: Vec<_> = papeles.map(|papel| self.dato(*papel)).collect();
-        let Some(en_la_cifra) = datos.iter().position(|dato| dato.vivo().is_some()) else {
+        let mut vivos = datos.iter().enumerate();
+        let primero = vivos.find_map(|(i, dato)| Some((i, dato.vivo()?)));
+        let Some((en_la_cifra, (sensor, lectura))) = primero else {
             self.filas(buffer, area, &datos, None);
             return;
         };
         let falta = (en_la_cifra > 0).then(|| datos[0]);
         let cifra = datos.remove(en_la_cifra);
-        let Some((sensor, lectura)) = cifra.vivo() else {
-            return;
-        };
 
         let aire = u16::from(area.height >= 14);
         let reservado = |talla: Talla| self.ancho_reservado(sensor, lectura, talla) + 8;

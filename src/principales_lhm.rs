@@ -76,13 +76,13 @@ const DE_RAM: &[Regla] = &[
     ),
 ];
 
+/// Sin `Uso`: "Total Activity" llega a marcar 100 % con el disco quieto.
 const DE_DISCO: &[Regla] = &[
     (
         Papel::Temperatura,
         TipoDeSensor::Temperatura,
         &["Composite Temperature", "Temperature"],
     ),
-    (Papel::Uso, TipoDeSensor::Carga, &["Total Activity"]),
     (
         Papel::LecturaDeDisco,
         TipoDeSensor::Throughput,
