@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use crate::fuente::{Componente, Id};
+use crate::fuente::{Componente, Id, Sensor};
 
 #[derive(Debug, Clone, Copy)]
 pub struct MinMax {
@@ -24,13 +24,6 @@ impl MinMax {
         self.min = self.min.min(lectura);
         self.max = self.max.max(lectura);
     }
-}
-
-/// Cómo cambió una Lectura respecto a la Instantánea anterior.
-#[derive(Debug, Clone, Copy)]
-pub enum Cambio {
-    Subio,
-    Bajo,
 }
 
 /// Cuántas Lecturas se guardan de cada Sensor, incluidas las ausentes.
@@ -100,16 +93,19 @@ impl Acumulado {
         }
     }
 
-    /// `None` si no cambió o si le falta alguna de las dos Lecturas.
-    pub fn cambio(&self, sensor: &Id) -> Option<Cambio> {
-        let mut recientes = self.recientes(sensor);
-        let actual = recientes.next()??;
-        let anterior = recientes.next()??;
-        match actual.partial_cmp(&anterior)? {
-            Ordering::Greater => Some(Cambio::Subio),
-            Ordering::Less => Some(Cambio::Bajo),
-            Ordering::Equal => None,
-        }
+    /// Hacia dónde cambió la Lectura y cuánto, con la precisión que se muestra. `None`
+    /// si no hay con qué comparar.
+    pub fn cambio(&self, sensor: &Sensor) -> Option<(&'static str, String)> {
+        let visible = |lectura| sensor.tipo.numero(lectura).parse::<f64>().ok();
+        let mut recientes = self.recientes(&sensor.id);
+        let actual = visible(recientes.next()??)?;
+        let anterior = visible(recientes.next()??)?;
+        let cuanto = sensor.tipo.numero((actual - anterior).abs());
+        Some(match actual.partial_cmp(&anterior)? {
+            Ordering::Greater => ("↑", cuanto),
+            Ordering::Less => ("↓", cuanto),
+            Ordering::Equal => ("=", "igual".into()),
+        })
     }
 
     fn agregar(&mut self, componentes: &[Componente]) {

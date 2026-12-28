@@ -1,4 +1,4 @@
-//! Lo que comparten las vistas del tablero y en grande: dónde va cada cosa, las teclas de
+//! Lo que comparten las tres vistas: dónde va cada cosa, las teclas de
 //! abajo y el título de un panel.
 
 use ratatui::buffer::Buffer;

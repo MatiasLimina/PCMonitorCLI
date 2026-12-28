@@ -61,8 +61,13 @@ fn lista(d: &mut Dashboard) -> Vec<String> {
         .iter()
         .take_while(|fila| !fila.starts_with('┗'));
     let derecha = derecha.map(|fila| fila.chars().skip(columna + 1).collect::<String>());
-    let sin_marco = |fila: String| fila.trim_matches(['┃', '█', '━', '┓', ' ']).to_string();
-    let filas = derecha.map(sin_marco);
+    // Tampoco la marca de los que están en su panel, ni la nota que la explica.
+    let sin_marcas = |fila: String| {
+        let fila = fila.replace("■ en su panel", "").replace('■', " ");
+        let fila = fila.trim_matches(['┃', '█', '━', '┓', ' ']);
+        fila.replace("►   ", "► ").replace("►  ", "► ")
+    };
+    let filas = derecha.map(sin_marcas);
     filas.filter(|fila| !fila.is_empty()).collect()
 }
 

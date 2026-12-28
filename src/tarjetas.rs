@@ -8,7 +8,7 @@ use crate::acumulado::Acumulado;
 use crate::colores::{CHAPA, GRAFITO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Id, Instantanea, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, acortar, ancho, pon, pon_a_la_derecha};
-use crate::principales::{Principales, con_papel, papeles, sin_sensor};
+use crate::principales::{self, Principales, con_papel, papeles, sin_sensor};
 
 /// Las clases que llevan tarjeta, en el orden en que se numeran. "Otro" no lleva.
 const ORDEN: [ClaseDeComponente; 5] = [
@@ -56,12 +56,24 @@ pub struct Tarjeta {
 }
 
 impl Tarjeta {
+    /// Como estaba en la Instantánea de la que sale `componente`. Falta `actualizar`.
+    pub fn new(componente: &Componente) -> Self {
+        Self {
+            alcance: Alcance::de(componente),
+            clase: componente.clase,
+            nombre: componente.nombre.trim().into(),
+            presente: true,
+            vistos: vec![],
+        }
+    }
+
     /// Los Componentes que reúne, de los de primer nivel de una Instantánea.
     pub fn componentes<'a>(&self, todos: &'a [Componente]) -> impl Iterator<Item = &'a Componente> {
         todos.iter().filter(|c| Alcance::de(c) == self.alcance)
     }
 
-    fn actualizar(&mut self, todos: &[Componente]) {
+    /// Hay una Instantánea nueva.
+    pub fn actualizar(&mut self, todos: &[Componente]) {
         let propios: Vec<_> = self.componentes(todos).collect();
         self.presente = !propios.is_empty();
         // La RAM se llama como la memoria física, que es la que tiene el uso.
@@ -118,15 +130,9 @@ impl Tarjetas {
     pub fn actualizar(&mut self, componentes: &[Componente]) {
         for clase in ORDEN {
             for componente in componentes.iter().filter(|c| c.clase == clase) {
-                let alcance = Alcance::de(componente);
-                if self.0.iter().all(|t| t.alcance != alcance) {
-                    self.0.push(Tarjeta {
-                        alcance,
-                        clase,
-                        nombre: String::new(),
-                        presente: true,
-                        vistos: vec![],
-                    });
+                let nueva = Tarjeta::new(componente);
+                if self.0.iter().all(|t| t.alcance != nueva.alcance) {
+                    self.0.push(nueva);
                 }
             }
         }
@@ -173,7 +179,7 @@ impl Tarjetas {
         buffer: &mut Buffer,
         area: Rect,
         enfocada: Option<usize>,
-        estado: impl Fn(usize) -> &'static [&'static str],
+        estado: impl Fn(usize) -> Vec<String>,
         instantanea: &Instantanea,
         acumulado: &Acumulado,
     ) {
@@ -285,7 +291,7 @@ struct Cara<'a> {
     numero: usize,
     digitos: u16,
     enfocada: bool,
-    estados: &'static [&'static str],
+    estados: Vec<String>,
     principales: Principales<'a>,
 }
 
@@ -311,13 +317,13 @@ impl Cara<'_> {
             let regla = Rect::new(regla, y + 1, fin.saturating_sub(regla), 1);
             if regla.width >= 8 {
                 let color = familia(sensor.tipo).vivo;
-                self.principales
-                    .regla(buffer, regla, sensor, Some(lectura), color);
+                let acumulado = self.principales.acumulado;
+                principales::regla(buffer, regla, acumulado, sensor, Some(lectura), color);
             }
         }
 
         let estado = self.estados.iter().find(|texto| ancho(texto) <= fin - x);
-        pon(buffer, x, y + 2, estado.unwrap_or(&""), apoyo);
+        pon(buffer, x, y + 2, estado.map_or("", |e| e), apoyo);
     }
 
     fn chica(&self, buffer: &mut Buffer, lugar: Rect) {
@@ -356,7 +362,7 @@ impl Cara<'_> {
         if reemplaza {
             texto = format!("{} {texto}", sin_sensor(Papel::Uso));
         }
-        if let Some((cambio, _)) = self.principales.cambio(sensor)
+        if let Some((cambio, _)) = self.principales.acumulado.cambio(sensor)
             && ancho(&texto) + 2 <= columnas
         {
             texto = format!("{texto} {cambio}");

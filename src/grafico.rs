@@ -118,7 +118,7 @@ fn lectura(
     };
     let numero = sensor.tipo.numero(lectura);
     let color = familia(sensor.tipo).vivo;
-    let (marca, cuanto) = principales.cambio(sensor).unwrap_or_default();
+    let (marca, cuanto) = principales.acumulado.cambio(sensor).unwrap_or_default();
     if con_cifra && talla.ancho_de(&numero) + AL_LADO <= area.width {
         let x = cifras(buffer, x, y, &numero, talla, color) + 1;
         pon(buffer, x, y + 1, sensor.tipo.unidad(), apoyo);

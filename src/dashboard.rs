@@ -8,17 +8,17 @@ use ratatui::style::Style;
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::acumulado::Acumulado;
-use crate::arbol::Arbol;
 use crate::colores::{
     CHAPA, FOSFORO_VIVO, GRAFITO, PISTA_CALOR, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO,
 };
+use crate::explorador::{De, Explorador, Pedido};
 use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
-use crate::grande::Grande;
+use crate::grande::{Grande, Sujeto};
 use crate::lienzo::{ancho, pon, pon_a_la_derecha};
-use crate::panel_dividido::PanelDividido;
-use crate::principales::Contexto;
+use crate::marco::Marco;
+use crate::principales::{Contexto, Eleccion};
 use crate::tablero::Tablero;
-use crate::tarjetas::Tarjetas;
+use crate::tarjetas::{Tarjeta, Tarjetas};
 use crate::ventilador::Rotor;
 
 /// Cada cuánto se pide una Instantánea.
@@ -40,14 +40,7 @@ pub enum Orden {
 enum Vista {
     Tablero,
     EnGrande,
-    /// Hasta que tenga su propia pantalla, son el Árbol y el Panel dividido.
     Explorador,
-}
-
-#[derive(Clone, Copy)]
-enum Exploracion {
-    Arbol,
-    PanelDividido,
 }
 
 /// Qué pasó con la última tecla.
@@ -73,13 +66,12 @@ pub struct Dashboard {
     tarjetas: Tarjetas,
     tablero: Tablero,
     grande: Grande,
+    /// Desde dónde se abrió la vista en grande: ahí vuelve `Esc`.
+    volver: Vista,
+    explorador: Explorador,
     /// En la cabecera, hasta la próxima tecla o hasta que venza.
     aviso: Option<Aviso>,
     rotor: Rotor,
-    exploracion: Exploracion,
-    /// Las dos se actualizan siempre, así cada una vuelve como estaba.
-    arbol: Arbol,
-    panel_dividido: PanelDividido,
     /// Cuándo se hizo el pedido que la Fuente todavía no respondió.
     pedido_en_curso: Option<Instant>,
     /// `None` hasta la primera respuesta.
@@ -107,12 +99,11 @@ impl Dashboard {
             vista: Vista::Tablero,
             tarjetas: Tarjetas::default(),
             tablero: Tablero::default(),
-            grande: Grande::default(),
+            grande: Grande::new(Sujeto::Tarjeta(0)),
+            volver: Vista::Tablero,
+            explorador: Explorador::default(),
             aviso: None,
             rotor: Rotor::new(con_animaciones),
-            exploracion: Exploracion::Arbol,
-            arbol: Arbol::default(),
-            panel_dividido: PanelDividido::default(),
             pedido_en_curso: None,
             proximo_pedido: None,
         }
@@ -131,10 +122,6 @@ impl Dashboard {
             return Ok(());
         };
         let nueva = respuesta?;
-        self.arbol
-            .actualizar(&self.instantanea.componentes, &nueva.componentes);
-        self.panel_dividido
-            .actualizar(&self.instantanea.componentes, &nueva.componentes);
         self.tarjetas.actualizar(&nueva.componentes);
         self.tablero.actualizar(&self.tarjetas);
         self.acumulado.actualizar(&nueva.componentes, pedido);
@@ -143,11 +130,13 @@ impl Dashboard {
             self.medida_desde = self.leida_a_las.clone();
         }
         self.instantanea = nueva;
-        self.grande.actualizar(Contexto {
+        let contexto = Contexto {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
-        });
+        };
+        self.grande.actualizar(contexto);
+        self.explorador.actualizar(&contexto);
         self.pedido_en_curso = None;
         self.proximo_pedido = Some(pedido + REFRESCO);
         Ok(())
@@ -193,11 +182,13 @@ impl Dashboard {
             return Orden::Seguir;
         }
         self.aviso = None;
+        let escribiendo = self.vista == Vista::Explorador && self.explorador.escribiendo();
         match tecla.code {
-            KeyCode::Char('q') => return Orden::Salir,
             KeyCode::Char('c' | 'C') if tecla.modifiers.contains(KeyModifiers::CONTROL) => {
                 return Orden::Salir;
             }
+            _ if escribiendo => self.explorar(tecla),
+            KeyCode::Char('q') => return Orden::Salir,
             _ if self.vista == Vista::Tablero && self.tablero.menu_abierto() => {
                 self.tablero.tecla(tecla, &self.tarjetas);
             }
@@ -205,36 +196,50 @@ impl Dashboard {
                 self.acumulado.reiniciar();
                 self.medida_desde = (self.hora)();
             }
-            KeyCode::Char('/') => self.vista = Vista::Explorador,
-            // Con la lista abierta, vuelve un paso: la cierra.
-            KeyCode::Esc if self.vista != Vista::EnGrande || !self.grande.eligiendo() => {
-                if self.vista == Vista::EnGrande {
-                    self.tablero.enfocar(self.grande.tarjeta);
-                }
-                self.vista = Vista::Tablero;
+            _ if self.vista == Vista::Explorador => self.explorar(tecla),
+            KeyCode::Char('/') => {
+                self.vista = Vista::Explorador;
+                self.explorador.abrir(&Contexto {
+                    tarjetas: &self.tarjetas,
+                    instantanea: &self.instantanea,
+                    acumulado: &self.acumulado,
+                });
             }
-            // En el explorador cambia la vista.
-            KeyCode::Char('v') if self.vista != Vista::Explorador => {
+            KeyCode::Char('v') => {
                 let aviso = self.rotor.alternar();
                 self.avisar(aviso);
             }
-            otra => match self.vista {
-                Vista::Tablero => {
-                    if let Some(tarjeta) = self.tablero.tecla(tecla, &self.tarjetas) {
-                        self.grande = Grande::new(tarjeta);
-                        self.vista = Vista::EnGrande;
+            // Con la lista abierta, la cierra.
+            KeyCode::Esc if self.vista == Vista::EnGrande && !self.grande.eligiendo() => {
+                self.vista = self.volver;
+                if let (Vista::Tablero, Some(tarjeta)) = (self.vista, self.grande.sujeto.posicion())
+                {
+                    self.tablero.enfocar(tarjeta);
+                }
+            }
+            _ if self.vista == Vista::Tablero => {
+                if let Some(tarjeta) = self.tablero.tecla(tecla, &self.tarjetas) {
+                    self.agrandar(Grande::new(Sujeto::Tarjeta(tarjeta)));
+                }
+            }
+            otra => {
+                let contexto = Contexto {
+                    tarjetas: &self.tarjetas,
+                    instantanea: &self.instantanea,
+                    acumulado: &self.acumulado,
+                };
+                if let Some(eleccion) = self.grande.tecla(otra, contexto) {
+                    match &self.grande.sujeto {
+                        Sujeto::Tarjeta(tarjeta) => {
+                            self.tablero.fijar(*tarjeta, eleccion, &contexto);
+                        }
+                        Sujeto::SinTarjeta(tarjeta) => {
+                            let aviso = sin_panel(&tarjeta.nombre);
+                            self.avisar(aviso);
+                        }
                     }
                 }
-                Vista::EnGrande => {
-                    let contexto = Contexto {
-                        tarjetas: &self.tarjetas,
-                        instantanea: &self.instantanea,
-                        acumulado: &self.acumulado,
-                    };
-                    self.grande.tecla(otra, contexto);
-                }
-                Vista::Explorador => self.explorar(otra),
-            },
+            }
         }
         if let Some(aviso) = self.tablero.tomar_aviso() {
             self.avisar(aviso);
@@ -242,19 +247,44 @@ impl Dashboard {
         Orden::Seguir
     }
 
-    fn explorar(&mut self, tecla: KeyCode) {
-        let componentes = &self.instantanea.componentes;
-        self.exploracion = match (tecla, self.exploracion) {
-            (KeyCode::Char('v'), Exploracion::Arbol) => Exploracion::PanelDividido,
-            (KeyCode::Char('v'), Exploracion::PanelDividido) => Exploracion::Arbol,
-            (_, actual) => {
-                match actual {
-                    Exploracion::Arbol => self.arbol.tecla(tecla, componentes),
-                    Exploracion::PanelDividido => self.panel_dividido.tecla(tecla, componentes),
-                }
-                actual
-            }
+    fn agrandar(&mut self, grande: Grande) {
+        self.grande = grande;
+        self.volver = self.vista;
+        self.vista = Vista::EnGrande;
+    }
+
+    fn explorar(&mut self, tecla: KeyEvent) {
+        let contexto = Contexto {
+            tarjetas: &self.tarjetas,
+            instantanea: &self.instantanea,
+            acumulado: &self.acumulado,
         };
+        let componente = |id| {
+            let mut todos = contexto.instantanea.componentes.iter();
+            todos.find(|componente| componente.id == id)
+        };
+        match self.explorador.tecla(tecla, &contexto) {
+            None => {}
+            Some(Pedido::Volver) => self.vista = Vista::Tablero,
+            Some(Pedido::Agrandar(de, sensor)) => {
+                let sujeto = match de {
+                    De::Tarjeta(tarjeta) => Some(Sujeto::Tarjeta(tarjeta)),
+                    De::SinTarjeta(id) => componente(id).map(Tarjeta::new).map(Sujeto::SinTarjeta),
+                };
+                if let Some(sujeto) = sujeto {
+                    self.agrandar(Grande::con_sensor(sujeto, sensor, contexto));
+                }
+            }
+            Some(Pedido::Fijar(De::Tarjeta(tarjeta), sensor)) => {
+                let eleccion = Eleccion::new(&contexto.principales(tarjeta), sensor);
+                self.tablero.fijar(tarjeta, eleccion, &contexto);
+            }
+            Some(Pedido::Fijar(De::SinTarjeta(id), _)) => {
+                if let Some(componente) = componente(id) {
+                    self.avisar(sin_panel(componente.nombre.trim()));
+                }
+            }
+        }
     }
 
     pub fn dibujar(&mut self, frame: &mut Frame) {
@@ -275,33 +305,31 @@ impl Dashboard {
             frame.render_widget("Leyendo los Sensores...", cuerpo);
             return;
         }
-        let componentes = &self.instantanea.componentes;
         let contexto = Contexto {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
         };
-        match (self.vista, self.exploracion) {
-            (Vista::Tablero, _) => {
+        self.tablero
+            .medir(&Marco::new(ventana, cuerpo, &self.tarjetas));
+        match self.vista {
+            Vista::Tablero => {
                 self.tablero
                     .dibujar(frame, cuerpo, contexto, &mut self.rotor);
             }
-            (Vista::EnGrande, _) => {
+            Vista::EnGrande => {
                 self.grande.dibujar(
                     frame,
                     cuerpo,
                     contexto,
-                    |tarjeta| self.tablero.tiene(tarjeta),
+                    &self.tablero,
+                    self.volver == Vista::Explorador,
                     &mut self.rotor,
                 );
             }
-            (Vista::Explorador, Exploracion::Arbol) => {
-                self.arbol
-                    .dibujar(frame, cuerpo, componentes, &self.acumulado);
-            }
-            (Vista::Explorador, Exploracion::PanelDividido) => {
-                self.panel_dividido
-                    .dibujar(frame, cuerpo, componentes, &self.acumulado);
+            Vista::Explorador => {
+                self.explorador
+                    .dibujar(frame, cuerpo, &contexto, &self.tablero);
             }
         }
     }
@@ -348,12 +376,6 @@ impl Dashboard {
 
     /// Lo que dice la cabecera a la derecha, de lo más largo a lo más corto.
     fn estado(&self) -> Vec<String> {
-        if self.vista == Vista::Explorador {
-            return vec![
-                "Esc vuelve al tablero    v cambia la vista".into(),
-                "Esc vuelve".into(),
-            ];
-        }
         if self.proximo_pedido.is_none() {
             return vec![];
         }
@@ -366,6 +388,11 @@ impl Dashboard {
             leida,
         ]
     }
+}
+
+/// Por qué no se fija un Sensor de un Componente de clase "Otro".
+fn sin_panel(componente: &str) -> String {
+    format!("{componente} no tiene panel donde fijarlo")
 }
 
 /// Los Sensores de esos Componentes y de sus subcomponentes.

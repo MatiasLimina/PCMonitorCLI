@@ -8,7 +8,7 @@ use crate::colores::{CIEGO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::fuente::{ClaseDeComponente, Papel, Sensor};
 use crate::grafico;
 use crate::lienzo::{SIN_VALOR, Talla, acortar, ancho, cifras, pon, pon_a_la_derecha};
-use crate::principales::{Dato, Principales, papeles, primero_vivo};
+use crate::principales::{self, Dato, Principales, papeles, primero_vivo};
 use crate::ventilador::{self, Rotor};
 
 /// Con menos alto no entran dos: los seis renglones del ventilador más chico, otros
@@ -339,7 +339,7 @@ fn un_ventilador(
     y += Talla::CHICA.alto() + aire;
 
     let unidad = pon(buffer, x, y, sensor.tipo.unidad(), apoyo) + 2;
-    let (marca, cuanto) = principales.cambio(sensor).unwrap_or_default();
+    let (marca, cuanto) = principales.acumulado.cambio(sensor).unwrap_or_default();
     let estado = if ventilador::detenido(sensor, lectura) {
         "detenido".into()
     } else {
@@ -365,7 +365,14 @@ fn un_ventilador(
         height: 1,
         ..al_lado
     };
-    principales.regla(buffer, regla, sensor, Some(lectura), vivo);
+    principales::regla(
+        buffer,
+        regla,
+        principales.acumulado,
+        sensor,
+        Some(lectura),
+        vivo,
+    );
     let Some(extremos) = principales.acumulado.min_max(&sensor.id) else {
         return;
     };
@@ -448,7 +455,8 @@ fn filas(buffer: &mut Buffer, area: Rect, principales: &Principales, datos: &[Da
             pon(buffer, area.x + columna, y, &estado, ciego);
         } else {
             let color = dato.sensor.map_or(CIEGO, |s| familia(s.tipo).vivo);
-            principales.fila(buffer, renglon, *dato, dato.nombre(), columna, color);
+            let fila = dato.renglon(principales, dato.nombre().into());
+            principales.fila(buffer, renglon, &fila, columna, color);
         }
         y += paso as u16;
     }
@@ -530,7 +538,8 @@ fn cifras_de_memoria(
         principales.ancho_reservado(sensor, lectura, talla) + 3
     };
     let numero = |(sensor, lectura): (&Sensor, f64)| sensor.tipo.numero(lectura);
-    let marca = |(sensor, _): (&Sensor, f64)| principales.cambio(sensor).map_or("", |c| c.0);
+    let marca =
+        |(sensor, _): (&Sensor, f64)| principales.acumulado.cambio(sensor).map_or("", |c| c.0);
     let columna = |ancho: u16| area.x + ancho;
     let mitad = area.width.div_ceil(2);
     let en_cifras = |buffer: &mut Buffer, x, rotulo, dato, color| {
