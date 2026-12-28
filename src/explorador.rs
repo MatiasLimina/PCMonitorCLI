@@ -813,9 +813,9 @@ impl Columnas {
         pon_a_la_derecha(buffer, self.lectura, y, &numero, estilo);
 
         // Una Lectura muy larga le saca lugar al nombre.
-        let fin = self.lectura - ancho(&numero).max(7) - 1;
+        let fin = self.lectura.saturating_sub(ancho(&numero).max(7) + 1);
         let fin = self.tipo.map_or(fin, |tipo| tipo - 1);
-        let nombre = acortar(&sensor.nombre, fin - self.nombre);
+        let nombre = acortar(&sensor.nombre, fin.saturating_sub(self.nombre));
         let estilo = if elegido {
             apoyo.fg(TINTA_FRIA).bold()
         } else {

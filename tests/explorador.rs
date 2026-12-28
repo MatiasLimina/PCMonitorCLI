@@ -717,3 +717,12 @@ fn con_dos_filas_la_que_tiene_fijados_ocupa_mas() {
     assert_eq!(rieles, 12, "{filas:#?}");
     assert!(panel(&mut d, "Placa madre").len() >= 5);
 }
+
+#[test]
+fn una_lectura_larguisima_no_rompe_una_ventana_angosta() {
+    let enorme = sensor("Raro", TipoDeSensor::Otro, Some(1e30));
+    let mut d = explorar([vec![componente("Ethernet", vec![enorme], vec![])]]);
+    for ancho in 1..=120 {
+        pantalla(&mut d, ancho, 24);
+    }
+}
