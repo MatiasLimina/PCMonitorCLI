@@ -56,6 +56,10 @@ _Avoid_: Dashboard, inicio, resumen
 El recuadro de un Componente en el Tablero.
 _Avoid_: Widget, ventana
 
+**Acomodo**:
+Qué Paneles hay en el Tablero, en qué orden y con qué ancho. El inicial es el que se ve al abrir la app por primera vez.
+_Avoid_: Disposición, layout, distribución
+
 **Tarjeta**:
 El recuadro chico al pie del Tablero, con el número y la Lectura principal de un Componente. Está siempre, tenga o no Panel. Toda la RAM comparte una, y la clase "Otro" no tiene.
 _Avoid_: Placa, ficha

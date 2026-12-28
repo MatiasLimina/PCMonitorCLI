@@ -214,3 +214,26 @@ pub fn disco(nombre: &str, temperatura: f64) -> Componente {
     let disco = componente(nombre, sensores, vec![]);
     de_clase(ClaseDeComponente::Disco, disco)
 }
+
+/// Los títulos de los paneles, en orden, con `►` en el enfocado.
+pub fn paneles(d: &mut Dashboard) -> Vec<String> {
+    let filas = pantalla(d, 150, 40);
+    let vigas = filas[1..34].iter().filter(|fila| fila.contains('━'));
+    let pedazos = vigas.flat_map(|fila| fila.split(['━', '┏', '┳', '┓', '┣', '┻', '┫', '┃', '╋']));
+    pedazos
+        .map(str::trim)
+        .filter(|texto| {
+            texto
+                .trim_start_matches('►')
+                .starts_with(|c: char| c.is_ascii_digit())
+        })
+        .map(String::from)
+        .collect()
+}
+
+/// Los números que faltan hasta `total` son discos: "Disco 4", "Disco 5"...
+pub fn con_muchos(total: usize) -> Vec<Componente> {
+    let mut componentes = pc(NORMAL, NORMAL);
+    componentes.extend((4..=total).map(|n| disco(&format!("Disco {n}"), n as f64)));
+    componentes
+}

@@ -1,3 +1,4 @@
+mod acomodo;
 mod acumulado;
 mod arbol;
 mod colores;
@@ -8,6 +9,7 @@ pub mod fuente;
 pub mod fuente_lhm;
 mod lienzo;
 mod lista;
+mod menu;
 mod panel_dividido;
 mod principales;
 mod principales_lhm;

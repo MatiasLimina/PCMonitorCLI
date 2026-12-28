@@ -148,7 +148,14 @@ fn al_abrir_se_ve_el_tablero_del_diseno_con_la_gpu_y_el_cpu() {
     );
     assert_eq!(
         filas[39].trim(),
-        "1-5  traer   Tab  panel   /  Sensores   r  Mín/Máx   q  salir"
+        "1-5  traer   Tab  panel   < >  mover   + -  ancho   n  sumar   d  quitar   \
+         u  deshacer   R  inicial   /  Sensores   r  Mín/Máx   q  salir"
+    );
+    // En la ventana más angosta que se acomoda, salen las menos usadas.
+    assert_eq!(
+        pantalla(&mut d, 120, 34)[33].trim(),
+        "1-5  traer   Tab  panel   < >  mover   + -  ancho   n  sumar   d  quitar   \
+         /  Sensores   r  Mín/Máx   q  salir"
     );
 }
 
@@ -360,14 +367,14 @@ fn si_la_temperatura_vuelve_recupera_la_cifra() {
 }
 
 #[test]
-fn si_un_componente_desaparece_su_panel_queda_con_rayas() {
+fn si_un_componente_desaparece_su_panel_queda_con_rayas_y_lo_dice() {
     let sin_cpu = vec![gpu(NORMAL)];
     let mut d = abrir([pc(NORMAL, NORMAL), sin_cpu]);
 
     assert_eq!(enfocado(&mut d), "2 AMD Ryzen 7 5700X");
     let filas = pantalla(&mut d, 150, 40).join("\n");
-    assert!(filas.contains("┃  Temperatura                  — sin Lectura"));
-    assert!(filas.contains("Carga                        — sin Lectura"));
+    assert!(filas.contains("┃  Temperatura                  — no está"));
+    assert!(filas.contains("Carga                        — no está"));
 }
 
 #[test]

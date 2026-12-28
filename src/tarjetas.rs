@@ -341,9 +341,6 @@ impl Cara<'_> {
     }
 
     fn motivo(&self) -> &'static str {
-        if !self.principales.tarjeta.presente {
-            return "no está";
-        }
         let datos = self.principales.datos();
         datos.first().map_or("sin Lectura", |primero| {
             self.principales.motivo(primero.papel)
@@ -353,7 +350,7 @@ impl Cara<'_> {
 
 /// Lo que entre del nombre. Los fabricantes ponen el modelo al final, así que primero
 /// salen las palabras del principio.
-fn nombre_corto(nombre: &str, columnas: u16) -> String {
+pub fn nombre_corto(nombre: &str, columnas: u16) -> String {
     let mut corto = nombre;
     while ancho(corto) > columnas
         && let Some((_, resto)) = corto.split_once(' ')
