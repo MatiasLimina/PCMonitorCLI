@@ -94,9 +94,7 @@ impl Acumulado {
 
     /// Cuánto pasó entre la Instantánea de hace `atras` pedidos y la última.
     pub fn hace(&self, atras: usize) -> Duration {
-        let mut momentos = self.momentos.iter().rev();
-        let ultimo = momentos.clone().next();
-        match (ultimo, momentos.nth(atras)) {
+        match (self.momentos.back(), self.momentos.iter().rev().nth(atras)) {
             (Some(ultimo), Some(viejo)) => ultimo.saturating_duration_since(*viejo),
             _ => Duration::ZERO,
         }

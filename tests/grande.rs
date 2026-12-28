@@ -354,10 +354,65 @@ fn sin_temperatura_del_cpu_la_cifra_pasa_a_la_carga_y_dice_por_que() {
 }
 
 #[test]
-fn un_componente_que_desaparece_lo_dice() {
-    let mut d = abrir([cinco(), pc(NORMAL, NORMAL)]);
+fn un_componente_que_desaparece_lo_dice_y_su_linea_queda_cortada() {
+    let mut d = abrir([cinco(), cinco(), pc(NORMAL, NORMAL)]);
     apretar(&mut d, [Enter, Char('5')]);
-    assert!(textos(&mut d).contains("—  Este Componente no está"));
+
+    let textos = textos(&mut d);
+    assert!(textos.contains("Temperatura  Compuesta"), "{textos}");
+    assert!(textos.contains("—  Este Componente no está"), "{textos}");
+    let formas: Vec<_> = linea(&mut d).tramos().iter().map(|t| t.0).collect();
+    assert_eq!(formas, [false, true, false]);
+}
+
+/// Los cinco Componentes, con el disco sin Lectura o sin el Sensor de temperatura.
+fn con_el_disco_sin_temperatura(existe: bool) -> Vec<Componente> {
+    let mut componentes = cinco();
+    let disco = componentes.last_mut().unwrap();
+    disco.sensores[0].lectura = None;
+    if !existe {
+        disco.sensores.remove(0);
+    }
+    componentes
+}
+
+#[test]
+fn si_el_disco_pierde_la_temperatura_no_muestra_otro_dato() {
+    for existe in [true, false] {
+        let mut d = abrir([cinco(), con_el_disco_sin_temperatura(existe)]);
+        apretar(&mut d, [Enter, Char('5')]);
+
+        let textos = textos(&mut d);
+        assert!(textos.contains("Temperatura  Compuesta"), "{textos}");
+        assert!(textos.contains("—  sin Lectura"), "{textos}");
+        assert!(textos.contains("Máx 31.0"), "{textos}");
+    }
+}
+
+#[test]
+fn si_esta_pc_no_tiene_ese_dato_la_cifra_es_el_siguiente() {
+    let mut d = abrir([con_el_disco_sin_temperatura(false)]);
+    apretar(&mut d, [Enter, Char('5')]);
+
+    let textos = textos(&mut d);
+    assert!(textos.contains("Throughput  Leído"), "{textos}");
+    assert!(
+        textos.contains("Falta la temperatura (sin Lectura)"),
+        "{textos}"
+    );
+}
+
+#[test]
+fn con_poco_alto_min_y_max_se_leen_igual() {
+    let mut vivo = con_historia([Some(30.0), Some(40.0)]);
+    let mut ausente = con_historia([Some(30.0), Some(40.0), None]);
+    for alto in 8..=14 {
+        for d in [&mut vivo, &mut ausente] {
+            let filas = pantalla(d, 80, alto).join("\n");
+            assert!(filas.contains("Mín 30.0"), "{alto}: {filas}");
+            assert!(filas.contains("Máx 40.0"), "{alto}: {filas}");
+        }
+    }
 }
 
 #[test]

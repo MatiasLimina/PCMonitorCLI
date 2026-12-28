@@ -17,7 +17,7 @@ use crate::tarjetas::Tarjeta;
 const ESTELA: usize = 7;
 
 /// Los datos principales de una clase, en orden. El primero va en la cifra.
-fn papeles(clase: ClaseDeComponente) -> &'static [Papel] {
+pub fn papeles(clase: ClaseDeComponente) -> &'static [Papel] {
     match clase {
         ClaseDeComponente::Gpu => &[
             Papel::Temperatura,
@@ -103,6 +103,32 @@ impl<'a> Principales<'a> {
         papeles.map(|papel| self.dato(*papel)).collect()
     }
 
+    /// El dato principal o, si no tiene Lectura, la Carga. Si faltan las dos, el
+    /// principal.
+    pub fn principal_o_carga(&self) -> Option<Dato<'a>> {
+        let datos = self.datos();
+        let principal = datos.first()?;
+        let cargas = datos.iter().filter(|dato| dato.papel == Papel::Uso);
+        let mut candidatos = std::iter::once(principal).chain(cargas);
+        let vivo = candidatos.find(|dato| dato.vivo().is_some());
+        vivo.or(Some(principal)).copied()
+    }
+
+    /// El dato que va en la cifra En grande. Otro ocupa el lugar del principal solo si
+    /// es la Carga o si esta PC nunca lo tuvo: que falte un rato no cambia la cifra.
+    pub fn en_grande(&self) -> Option<Dato<'a>> {
+        let dato = self.principal_o_carga()?;
+        if dato.vivo().is_some() {
+            return Some(dato);
+        }
+        let Some(visto) = &self.tarjeta.principal else {
+            let siguiente = self.datos().into_iter().find(|otro| otro.vivo().is_some());
+            return siguiente.or(Some(dato));
+        };
+        let sensor = dato.sensor.or(Some(visto));
+        Some(Dato { sensor, ..dato })
+    }
+
     fn dato(&self, papel: Papel) -> Dato<'a> {
         let todos = &self.instantanea.componentes;
         let sensor = if !self.tarjeta.presente {
@@ -162,7 +188,7 @@ impl<'a> Principales<'a> {
         buffer: &mut Buffer,
         area: Rect,
         sensor: &Sensor,
-        lectura: f64,
+        lectura: Option<f64>,
         color: Color,
     ) {
         let Some(extremos) = self.acumulado.min_max(&sensor.id) else {
@@ -203,13 +229,10 @@ impl<'a> Principales<'a> {
             };
             pon(buffer, columna(valor), area.y, bloque, estela);
         }
-        pon(
-            buffer,
-            columna(lectura),
-            area.y,
-            "█",
-            Style::new().fg(color),
-        );
+        if let Some(lectura) = lectura {
+            let bloque = Style::new().fg(color);
+            pon(buffer, columna(lectura), area.y, "█", bloque);
+        }
     }
 
     /// El ancho no cambia porque la Lectura gane o pierda un dígito dentro de lo visto.
@@ -226,7 +249,7 @@ impl<'a> Principales<'a> {
         buffer: &mut Buffer,
         area: Rect,
         sensor: &Sensor,
-        lectura: f64,
+        lectura: Option<f64>,
         color: Color,
     ) {
         let Some(extremos) = self.acumulado.min_max(&sensor.id) else {
@@ -255,8 +278,8 @@ impl<'a> Principales<'a> {
     }
 }
 
-/// El primer dato con Lectura es el que va en la cifra. Con él, su lugar entre los datos.
-pub fn en_la_cifra<'a>(datos: &[Dato<'a>]) -> Option<(usize, &'a Sensor, f64)> {
+/// El primer dato con Lectura y su lugar entre los datos.
+pub fn primero_vivo<'a>(datos: &[Dato<'a>]) -> Option<(usize, &'a Sensor, f64)> {
     datos.iter().enumerate().find_map(|(i, dato)| {
         let (sensor, lectura) = dato.vivo()?;
         Some((i, sensor, lectura))
@@ -299,7 +322,7 @@ pub fn sin_sensor(papel: Papel) -> &'static str {
 }
 
 /// El primer Sensor con ese papel, del Componente o de un subcomponente.
-fn con_papel(componente: &Componente, papel: Papel) -> Option<&Sensor> {
+pub fn con_papel(componente: &Componente, papel: Papel) -> Option<&Sensor> {
     let propio = componente.sensores.iter().find(|s| s.papel == Some(papel));
     propio.or_else(|| {
         let mut subcomponentes = componente.subcomponentes.iter();

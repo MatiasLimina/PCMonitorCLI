@@ -17,7 +17,7 @@ use crate::lienzo::{
 };
 use crate::marco::{self, ALTO_COMPLETO, ANCHO_COMPLETO, Ayuda, Marco, titulo};
 use crate::menu::Menu;
-use crate::principales::{Dato, Principales, con_articulo, en_la_cifra};
+use crate::principales::{Dato, Principales, con_articulo, primero_vivo};
 use crate::tarjetas::{Tarjetas, nombre_corto};
 
 /// Con más de una fila de paneles, lo que necesita cada una: hasta cinco datos y los
@@ -577,7 +577,7 @@ impl Interior<'_> {
             height: lugar.height.saturating_sub(2),
         };
         let mut datos = self.principales.datos();
-        let Some((en_la_cifra, sensor, lectura)) = en_la_cifra(&datos) else {
+        let Some((en_la_cifra, sensor, lectura)) = primero_vivo(&datos) else {
             let ausente = !self.principales.tarjeta.presente;
             // Sin alto para el aviso, igual lo dice cada fila.
             if ausente && area.height > datos.len() as u16 + 1 {
@@ -657,7 +657,7 @@ impl Interior<'_> {
                 ..area
             },
             sensor,
-            lectura,
+            Some(lectura),
             encendido,
         );
         // Un renglón de aire, si sobra.
@@ -755,7 +755,7 @@ impl Interior<'_> {
                 ..area
             };
             self.principales
-                .regla(buffer, regla, sensor, lectura, color);
+                .regla(buffer, regla, sensor, Some(lectura), color);
         } else {
             let ocupa = ancho(&numero) + ancho(unidad) + 3;
             let lugar = area.width.saturating_sub(ocupa + 1);

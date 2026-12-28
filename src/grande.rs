@@ -14,7 +14,7 @@ use crate::lienzo::{
     SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
 };
 use crate::marco::{self, Ayuda, Marco, titulo};
-use crate::principales::{Dato, Principales, con_articulo, en_la_cifra, sin_sensor};
+use crate::principales::{Dato, Principales, con_articulo, papeles, sin_sensor};
 use crate::tarjetas::Tarjetas;
 
 #[derive(Default)]
@@ -108,44 +108,42 @@ fn dibujar_cifra(buffer: &mut Buffer, lugar: Rect, principales: &Principales) {
         width: lugar.width - 2 - 2 * margen,
         height: lugar.height - 2 - 2 * aire,
     };
-    let datos = principales.datos();
-    let Some(principal) = datos.first() else {
+    let Some(dato) = principales.en_grande() else {
         return;
     };
-    let viva = en_la_cifra(&datos);
-    let dato = viva.map_or(principal, |(lugar, ..)| &datos[lugar]);
-    rotulo(buffer, area, *dato);
+    rotulo(buffer, area, dato);
     let mut y = area.y + 1;
-    if dato.papel != principal.papel {
-        let aviso = aviso_de_reemplazo(principales, principal.papel, dato.papel, area.width);
+    let principal = papeles(principales.tarjeta.clase).first();
+    if let Some(falta) = principal.filter(|papel| **papel != dato.papel) {
+        let aviso = aviso_de_reemplazo(principales, *falta, dato.papel, area.width);
         pon(buffer, area.x, y, &aviso, Style::new().fg(TINTA_FRIA));
         y += 1;
     }
     y += aire;
 
-    let Some((_, sensor, lectura)) = viva else {
-        let motivo = if principales.tarjeta.presente {
-            principales.motivo(principal.papel)
-        } else {
-            "Este Componente no está"
-        };
-        let texto = acortar(&format!("{SIN_VALOR}  {motivo}"), area.width);
-        pon(buffer, area.x, y, &texto, Style::new().fg(TINTA_FRIA));
-        if let Some(sensor) = principal.sensor {
-            let abajo = hasta_el_fondo(area, y + 2);
-            historial::dibujar(buffer, abajo, sensor, principales.acumulado);
+    let resto = hasta_el_fondo(area, y);
+    let alto = match dato.vivo() {
+        Some((sensor, lectura)) => cifra(buffer, resto, lugar.height, principales, sensor, lectura),
+        None => {
+            let motivo = if principales.tarjeta.presente {
+                principales.motivo(dato.papel)
+            } else {
+                "Este Componente no está"
+            };
+            let texto = acortar(&format!("{SIN_VALOR}  {motivo}"), area.width);
+            pon(buffer, area.x, y, &texto, Style::new().fg(TINTA_FRIA));
+            1
         }
+    };
+    let Some(sensor) = dato.sensor else {
         return;
     };
-
-    let resto = hasta_el_fondo(area, y);
-    let alto = cifra(buffer, resto, lugar.height, principales, sensor, lectura);
     let separacion = u16::from(lugar.height >= 20);
     let abajo = hasta_el_fondo(area, y + alto + separacion);
     // La línea ya dice el Mín y el Máx. Si no entra, quedan en la regla.
     if !historial::dibujar(buffer, abajo, sensor, principales.acumulado) && abajo.height > 0 {
         let regla = Rect { height: 1, ..abajo };
-        principales.regla_larga(buffer, regla, sensor, lectura, FOSFORO_VIVO);
+        principales.regla_larga(buffer, regla, sensor, sensor.lectura, FOSFORO_VIVO);
     }
 }
 
@@ -212,10 +210,10 @@ fn cifra(
     let numero = sensor.tipo.numero(lectura);
     let unidad = sensor.tipo.unidad();
     let cambio = principales.cambio(sensor);
-    // Al lado van la unidad y el cambio.
+    // Al lado van la unidad y el cambio; abajo, al menos la regla.
     let entra = |talla: &Talla| {
         principales.ancho_reservado(sensor, lectura, *talla) + 10 <= area.width
-            && talla.alto() <= area.height
+            && talla.alto() < area.height
     };
     // Las grandes, solo si dejan más de la mitad del alto para el historial.
     let grandes = [Talla::GIGANTE, Talla::GRANDE, Talla::MEDIANA].into_iter();

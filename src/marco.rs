@@ -100,10 +100,10 @@ impl Ayuda {
 }
 
 /// Si va, la tecla, qué hace y qué tan prescindible es.
-pub type Renglon<'a> = (bool, &'a str, &'static str, u8);
+pub type Opcion<'a> = (bool, &'a str, &'static str, u8);
 
 /// Las que van.
-pub fn ayudas(todas: &[Renglon]) -> Vec<Ayuda> {
+pub fn ayudas(todas: &[Opcion]) -> Vec<Ayuda> {
     let visibles = todas.iter().filter(|(va, ..)| *va);
     let ayudas = visibles.map(|&(_, tecla, hace, prescindible)| Ayuda {
         tecla: tecla.into(),
