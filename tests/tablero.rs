@@ -148,14 +148,14 @@ fn al_abrir_se_ve_el_tablero_del_diseno_con_la_gpu_y_el_cpu() {
     );
     assert_eq!(
         filas[39].trim(),
-        "1-5  traer   Tab  panel   < >  mover   + -  ancho   n  sumar   d  quitar   \
-         u  deshacer   R  inicial   /  Sensores   r  Mín/Máx   q  salir"
+        "1-5  traer   Tab  panel   Enter  agrandar   < >  mover   + -  ancho   n  sumar   \
+         d  quitar   u  deshacer   /  Sensores   r  Mín/Máx   q  salir"
     );
     // En la ventana más angosta que se acomoda, salen las menos usadas.
     assert_eq!(
         pantalla(&mut d, 120, 34)[33].trim(),
-        "1-5  traer   Tab  panel   < >  mover   + -  ancho   n  sumar   d  quitar   \
-         /  Sensores   r  Mín/Máx   q  salir"
+        "1-5  traer   Tab  panel   Enter  agrandar   < >  mover   + -  ancho   n  sumar   \
+         d  quitar   /  Sensores   q  salir"
     );
 }
 

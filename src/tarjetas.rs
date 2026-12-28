@@ -8,7 +8,7 @@ use crate::acumulado::Acumulado;
 use crate::colores::{CHAPA, GRAFITO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Id, Instantanea, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, acortar, ancho, pon, pon_a_la_derecha};
-use crate::principales::{Principales, sin_sensor};
+use crate::principales::{Principales, con_papel, papeles, sin_sensor};
 
 /// Las clases que llevan tarjeta, en el orden en que se numeran. "Otro" no lleva.
 const ORDEN: [ClaseDeComponente; 5] = [
@@ -51,6 +51,8 @@ pub struct Tarjeta {
     pub nombre: String,
     /// Si está en la última Instantánea.
     pub presente: bool,
+    /// Su Sensor principal, si se lo vio alguna vez, sin la Lectura.
+    pub principal: Option<Sensor>,
 }
 
 impl Tarjeta {
@@ -66,6 +68,14 @@ impl Tarjeta {
         let con_uso = |c: &&&Componente| c.sensores.iter().any(|s| s.papel == Some(Papel::Uso));
         if let Some(componente) = propios.iter().find(con_uso).or(propios.first()) {
             self.nombre = componente.nombre.trim().into();
+        }
+        let principal = papeles(self.clase).first();
+        if let Some(sensor) = principal.and_then(|p| propios.iter().find_map(|c| con_papel(c, *p)))
+        {
+            self.principal = Some(Sensor {
+                lectura: None,
+                ..sensor.clone()
+            });
         }
     }
 }
@@ -87,6 +97,7 @@ impl Tarjetas {
                         clase,
                         nombre: String::new(),
                         presente: true,
+                        principal: None,
                     });
                 }
             }
@@ -108,6 +119,12 @@ impl Tarjetas {
         self.0.iter().position(|t| t.clase == clase)
     }
 
+    /// La posición de la tarjeta con ese número, si hay una.
+    pub fn con_numero(&self, numero: char) -> Option<usize> {
+        let posicion = numero as usize - '1' as usize;
+        (posicion < self.cantidad()).then_some(posicion)
+    }
+
     /// Las filas que ocupan al pie.
     pub fn alto(&self) -> u16 {
         if self.son_grandes() { 5 } else { 4 }
@@ -122,13 +139,13 @@ impl Tarjetas {
         self.cantidad() <= GRANDES
     }
 
-    /// `en_el_tablero` dice, por posición, cuáles tienen un panel.
+    /// `estado` dice, por posición, dónde está cada una: de lo más largo a lo más corto.
     pub fn dibujar(
         &self,
         buffer: &mut Buffer,
         area: Rect,
         enfocada: Option<usize>,
-        en_el_tablero: impl Fn(usize) -> bool,
+        estado: impl Fn(usize) -> &'static [&'static str],
         instantanea: &Instantanea,
         acumulado: &Acumulado,
     ) {
@@ -151,7 +168,7 @@ impl Tarjetas {
                 numero: posicion + 1,
                 digitos: self.digitos(),
                 enfocada: enfocada == Some(posicion),
-                en_el_tablero: en_el_tablero(posicion),
+                estados: estado(posicion),
                 principales: Principales {
                     tarjeta: &self.0[posicion],
                     instantanea,
@@ -240,7 +257,7 @@ struct Cara<'a> {
     numero: usize,
     digitos: u16,
     enfocada: bool,
-    en_el_tablero: bool,
+    estados: &'static [&'static str],
     principales: Principales<'a>,
 }
 
@@ -267,16 +284,11 @@ impl Cara<'_> {
             if regla.width >= 8 {
                 let color = familia(sensor.tipo).vivo;
                 self.principales
-                    .regla(buffer, regla, sensor, lectura, color);
+                    .regla(buffer, regla, sensor, Some(lectura), color);
             }
         }
 
-        let estados: &[_] = if self.en_el_tablero {
-            &["en el tablero"]
-        } else {
-            &["fuera del tablero", "fuera"]
-        };
-        let estado = estados.iter().find(|texto| ancho(texto) <= fin - x);
+        let estado = self.estados.iter().find(|texto| ancho(texto) <= fin - x);
         pon(buffer, x, y + 2, estado.unwrap_or(&""), apoyo);
     }
 
@@ -329,15 +341,10 @@ impl Cara<'_> {
     /// la velocidad de un disco no reemplaza a su temperatura. Lo último es si es un
     /// reemplazo.
     fn dato_vivo(&self) -> Option<(&Sensor, f64, bool)> {
-        let datos = self.principales.datos();
-        let primero = datos.first()?;
-        let carga = datos.iter().find(|dato| dato.papel == Papel::Uso);
-        let (dato, reemplaza) = match primero.vivo() {
-            Some(_) => (primero, false),
-            None => (carga?, true),
-        };
+        let dato = self.principales.principal_o_carga()?;
         let (sensor, lectura) = dato.vivo()?;
-        Some((sensor, lectura, reemplaza))
+        let principal = papeles(self.principales.tarjeta.clase).first();
+        Some((sensor, lectura, principal != Some(&dato.papel)))
     }
 
     fn motivo(&self) -> &'static str {

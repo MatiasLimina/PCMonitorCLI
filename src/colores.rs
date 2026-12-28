@@ -10,10 +10,14 @@ pub const CHAPA: Color = Color::from_u32(0x28261c);
 const FILA_ACTIVA: Color = Color::from_u32(0x142326);
 pub const PISTA_CALOR: Color = Color::from_u32(0x2b1a0d);
 
-const CIAN_MARCO: Color = Color::from_u32(0x197679);
+pub const CIAN_MARCO: Color = Color::from_u32(0x197679);
 pub const CIAN_VIGA: Color = Color::from_u32(0x20878a);
 const CIAN_FOCO: Color = Color::from_u32(0x269ea1);
 const CIAN_VIVO: Color = Color::from_u32(0x1bdcdf);
+
+/// De la línea del historial, decorativas.
+const SOMBRA_CALOR: Color = Color::from_u32(0x4a270f);
+const SOMBRA_FRIO: Color = Color::from_u32(0x143f42);
 
 const AMBAR_TRAZO: Color = Color::from_u32(0x9c4d15);
 const AMBAR_RIEL: Color = Color::from_u32(0xb35d1b);
@@ -37,6 +41,8 @@ pub struct Familia {
     pub apagado: Color,
     pub riel: Color,
     pub pista: Color,
+    /// Debajo de la línea del historial.
+    pub sombra: Color,
 }
 
 const CALOR: Familia = Familia {
@@ -45,6 +51,7 @@ const CALOR: Familia = Familia {
     apagado: AMBAR_TRAZO,
     riel: AMBAR_RIEL,
     pista: PISTA_CALOR,
+    sombra: SOMBRA_CALOR,
 };
 
 const FRIO: Familia = Familia {
@@ -53,6 +60,7 @@ const FRIO: Familia = Familia {
     apagado: CIAN_MARCO,
     riel: CIAN_VIGA,
     pista: FILA_ACTIVA,
+    sombra: SOMBRA_FRIO,
 };
 
 pub fn familia(tipo: TipoDeSensor) -> &'static Familia {

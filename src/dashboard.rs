@@ -13,6 +13,7 @@ use crate::colores::{
     CHAPA, FOSFORO_VIVO, GRAFITO, PISTA_CALOR, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO,
 };
 use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
+use crate::grande::Grande;
 use crate::lienzo::{ancho, pon, pon_a_la_derecha};
 use crate::panel_dividido::PanelDividido;
 use crate::tablero::Tablero;
@@ -33,6 +34,7 @@ pub enum Orden {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Vista {
     Tablero,
+    EnGrande,
     /// Hasta que tenga su propia pantalla, son el Árbol y el Panel dividido.
     Explorador,
 }
@@ -58,6 +60,7 @@ pub struct Dashboard {
     /// Un Componente conserva la suya, y su número, hasta cerrar la app.
     tarjetas: Tarjetas,
     tablero: Tablero,
+    grande: Grande,
     exploracion: Exploracion,
     /// Las dos se actualizan siempre, así cada una vuelve como estaba.
     arbol: Arbol,
@@ -87,6 +90,7 @@ impl Dashboard {
             vista: Vista::Tablero,
             tarjetas: Tarjetas::default(),
             tablero: Tablero::default(),
+            grande: Grande::default(),
             exploracion: Exploracion::Arbol,
             arbol: Arbol::default(),
             panel_dividido: PanelDividido::default(),
@@ -113,7 +117,7 @@ impl Dashboard {
             .actualizar(&self.instantanea.componentes, &nueva.componentes);
         self.tarjetas.actualizar(&nueva.componentes);
         self.tablero.actualizar(&self.tarjetas);
-        self.acumulado.actualizar(&nueva.componentes);
+        self.acumulado.actualizar(&nueva.componentes, pedido);
         self.leida_a_las = (self.hora)();
         if self.proximo_pedido.is_none() {
             self.medida_desde = self.leida_a_las.clone();
@@ -152,9 +156,20 @@ impl Dashboard {
                 self.medida_desde = (self.hora)();
             }
             KeyCode::Char('/') => self.vista = Vista::Explorador,
-            KeyCode::Esc => self.vista = Vista::Tablero,
+            KeyCode::Esc => {
+                if self.vista == Vista::EnGrande {
+                    self.tablero.enfocar(self.grande.tarjeta);
+                }
+                self.vista = Vista::Tablero;
+            }
             otra => match self.vista {
-                Vista::Tablero => self.tablero.tecla(tecla, &self.tarjetas),
+                Vista::Tablero => {
+                    if let Some(tarjeta) = self.tablero.tecla(tecla, &self.tarjetas) {
+                        self.grande = Grande { tarjeta };
+                        self.vista = Vista::EnGrande;
+                    }
+                }
+                Vista::EnGrande => self.grande.tecla(otra, &self.tarjetas),
                 Vista::Explorador => self.explorar(otra),
             },
         }
@@ -204,6 +219,16 @@ impl Dashboard {
                     &self.acumulado,
                 );
             }
+            (Vista::EnGrande, _) => {
+                self.grande.dibujar(
+                    frame,
+                    cuerpo,
+                    &self.tarjetas,
+                    &self.instantanea,
+                    &self.acumulado,
+                    |tarjeta| self.tablero.tiene(tarjeta),
+                );
+            }
             (Vista::Explorador, Exploracion::Arbol) => {
                 self.arbol
                     .dibujar(frame, cuerpo, componentes, &self.acumulado);
@@ -229,12 +254,11 @@ impl Dashboard {
         }
         x = pon(buffer, x, y, "PCMonitor", nombre) + 2;
         for (vista, texto) in [
-            (Some(Vista::Tablero), "Tablero"),
-            // Todavía no se puede abrir.
-            (None, "En grande"),
-            (Some(Vista::Explorador), "Explorador"),
+            (Vista::Tablero, "Tablero"),
+            (Vista::EnGrande, "En grande"),
+            (Vista::Explorador, "Explorador"),
         ] {
-            x = if vista == Some(self.vista) {
+            x = if vista == self.vista {
                 let estilo = Style::new().fg(TINTA_FRIA).bg(GRAFITO).bold();
                 pon(buffer, x, y, &format!("►{texto} "), estilo)
             } else {

@@ -8,13 +8,16 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 use crate::acumulado::Acumulado;
-use crate::colores::familia;
+use crate::colores::{CIEGO, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Instantanea, Limitacion, Papel, Sensor};
-use crate::lienzo::pon;
+use crate::lienzo::{Talla, ancho, pon, pon_a_la_derecha};
 use crate::tarjetas::Tarjeta;
 
+/// Cuántas Lecturas anteriores se ven en una regla.
+const ESTELA: usize = 7;
+
 /// Los datos principales de una clase, en orden. El primero va en la cifra.
-fn papeles(clase: ClaseDeComponente) -> &'static [Papel] {
+pub fn papeles(clase: ClaseDeComponente) -> &'static [Papel] {
     match clase {
         ClaseDeComponente::Gpu => &[
             Papel::Temperatura,
@@ -100,6 +103,32 @@ impl<'a> Principales<'a> {
         papeles.map(|papel| self.dato(*papel)).collect()
     }
 
+    /// El dato principal o, si no tiene Lectura, la Carga. Si faltan las dos, el
+    /// principal.
+    pub fn principal_o_carga(&self) -> Option<Dato<'a>> {
+        let datos = self.datos();
+        let principal = datos.first()?;
+        let cargas = datos.iter().filter(|dato| dato.papel == Papel::Uso);
+        let mut candidatos = std::iter::once(principal).chain(cargas);
+        let vivo = candidatos.find(|dato| dato.vivo().is_some());
+        vivo.or(Some(principal)).copied()
+    }
+
+    /// El dato que va en la cifra En grande. Otro ocupa el lugar del principal solo si
+    /// es la Carga o si esta PC nunca lo tuvo: que falte un rato no cambia la cifra.
+    pub fn en_grande(&self) -> Option<Dato<'a>> {
+        let dato = self.principal_o_carga()?;
+        if dato.vivo().is_some() {
+            return Some(dato);
+        }
+        let Some(visto) = &self.tarjeta.principal else {
+            let siguiente = self.datos().into_iter().find(|otro| otro.vivo().is_some());
+            return siguiente.or(Some(dato));
+        };
+        let sensor = dato.sensor.or(Some(visto));
+        Some(Dato { sensor, ..dato })
+    }
+
     fn dato(&self, papel: Papel) -> Dato<'a> {
         let todos = &self.instantanea.componentes;
         let sensor = if !self.tarjeta.presente {
@@ -159,7 +188,7 @@ impl<'a> Principales<'a> {
         buffer: &mut Buffer,
         area: Rect,
         sensor: &Sensor,
-        lectura: f64,
+        lectura: Option<f64>,
         color: Color,
     ) {
         let Some(extremos) = self.acumulado.min_max(&sensor.id) else {
@@ -185,12 +214,12 @@ impl<'a> Principales<'a> {
             };
             area.x + 1 + (parte * f64::from(marcas - 1)).round() as u16
         };
-        let anteriores: Vec<_> = self.acumulado.recientes(&sensor.id).skip(1).collect();
+        let recientes = self.acumulado.recientes(&sensor.id);
+        let anteriores: Vec<_> = recientes.skip(1).take(ESTELA).collect();
         let estela = Style::new().fg(tonos.medio).bg(tonos.pista);
         // De la más vieja a la más nueva, para que la nueva quede encima.
         for (edad, valor) in anteriores.into_iter().enumerate().rev() {
-            // Después de reiniciar Mín y Máx puede haber quedado afuera.
-            let Some(valor) = valor.filter(|v| (extremos.min..=extremos.max).contains(v)) else {
+            let Some(valor) = valor else {
                 continue;
             };
             let bloque = match edad {
@@ -200,14 +229,78 @@ impl<'a> Principales<'a> {
             };
             pon(buffer, columna(valor), area.y, bloque, estela);
         }
-        pon(
-            buffer,
-            columna(lectura),
-            area.y,
-            "█",
-            Style::new().fg(color),
-        );
+        if let Some(lectura) = lectura {
+            let bloque = Style::new().fg(color);
+            pon(buffer, columna(lectura), area.y, "█", bloque);
+        }
     }
+
+    /// El ancho no cambia porque la Lectura gane o pierda un dígito dentro de lo visto.
+    pub fn ancho_reservado(&self, sensor: &Sensor, lectura: f64, talla: Talla) -> u16 {
+        let extremos = self.acumulado.min_max(&sensor.id);
+        let (min, max) = extremos.map_or((lectura, lectura), |e| (e.min, e.max));
+        let anchos = [min, max, lectura].map(|v| talla.ancho_de(&sensor.tipo.numero(v)));
+        anchos.into_iter().max().unwrap_or(0)
+    }
+
+    /// La regla con el Mín y el Máx escritos a los costados.
+    pub fn regla_larga(
+        &self,
+        buffer: &mut Buffer,
+        area: Rect,
+        sensor: &Sensor,
+        lectura: Option<f64>,
+        color: Color,
+    ) {
+        let Some(extremos) = self.acumulado.min_max(&sensor.id) else {
+            return;
+        };
+        let con_nombre = area.width >= 40;
+        let texto = |nombre: &str, valor| {
+            let numero = sensor.tipo.numero(valor);
+            if con_nombre {
+                format!("{nombre} {numero}")
+            } else {
+                numero
+            }
+        };
+        let (min, max) = (texto("Mín", extremos.min), texto("Máx", extremos.max));
+        let ciego = Style::new().fg(CIEGO);
+        let x = pon(buffer, area.x, area.y, &min, ciego) + 1;
+        pon_a_la_derecha(buffer, area.right(), area.y, &max, ciego);
+        let fin = area.right().saturating_sub(ancho(&max) + 1);
+        let regla = Rect {
+            x,
+            width: fin.saturating_sub(x),
+            ..area
+        };
+        self.regla(buffer, regla, sensor, lectura, color);
+    }
+}
+
+/// El primer dato con Lectura y su lugar entre los datos.
+pub fn primero_vivo<'a>(datos: &[Dato<'a>]) -> Option<(usize, &'a Sensor, f64)> {
+    datos.iter().enumerate().find_map(|(i, dato)| {
+        let (sensor, lectura) = dato.vivo()?;
+        Some((i, sensor, lectura))
+    })
+}
+
+/// Para nombrarlo en medio de una frase.
+pub fn con_articulo(papel: Papel) -> String {
+    let articulo = match papel {
+        Papel::Ventilador
+        | Papel::VentiladorDeCpu
+        | Papel::ControlDeVentilador
+        | Papel::ControlDeVentiladorDeCpu
+        | Papel::Consumo
+        | Papel::Reloj => "el",
+        _ => "la",
+    };
+    let nombre = sin_sensor(papel);
+    // Solo la primera letra, por "CPU".
+    let (primera, resto) = nombre.split_at(1);
+    format!("{articulo} {}{resto}", primera.to_lowercase())
 }
 
 /// Cómo se nombra un dato principal cuando no hay un Sensor que lo haga.
@@ -229,7 +322,7 @@ pub fn sin_sensor(papel: Papel) -> &'static str {
 }
 
 /// El primer Sensor con ese papel, del Componente o de un subcomponente.
-fn con_papel(componente: &Componente, papel: Papel) -> Option<&Sensor> {
+pub fn con_papel(componente: &Componente, papel: Papel) -> Option<&Sensor> {
     let propio = componente.sensores.iter().find(|s| s.papel == Some(papel));
     propio.or_else(|| {
         let mut subcomponentes = componente.subcomponentes.iter();

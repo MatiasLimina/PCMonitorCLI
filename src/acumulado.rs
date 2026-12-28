@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
 
 use crate::fuente::{Componente, Id};
 
@@ -32,11 +33,13 @@ pub enum Cambio {
     Bajo,
 }
 
-/// Cuántas Lecturas se guardan de cada Sensor: la actual y las de la estela.
-const RECIENTES: usize = 8;
+/// Cuántas Lecturas se guardan de cada Sensor, incluidas las ausentes.
+pub const RECIENTES: usize = 60;
 
 #[derive(Default)]
 pub struct Acumulado {
+    /// Cuándo se pidió cada una de las últimas Instantáneas, la última al final.
+    momentos: VecDeque<Instant>,
     /// Una por Instantánea, la última al final. `None` si el Sensor no estaba o no
     /// tenía Lectura.
     recientes: HashMap<Id, VecDeque<Option<f64>>>,
@@ -46,7 +49,11 @@ pub struct Acumulado {
 
 impl Acumulado {
     /// Incorpora una Instantánea nueva.
-    pub fn actualizar(&mut self, componentes: &[Componente]) {
+    pub fn actualizar(&mut self, componentes: &[Componente], pedida: Instant) {
+        self.momentos.push_back(pedida);
+        if self.momentos.len() > RECIENTES {
+            self.momentos.pop_front();
+        }
         for lecturas in self.recientes.values_mut() {
             lecturas.push_back(None);
             if lecturas.len() > RECIENTES {
@@ -56,9 +63,13 @@ impl Acumulado {
         self.agregar(componentes);
     }
 
-    /// Mín y Máx vuelven a empezar desde las Lecturas actuales. Los Sensores que
+    /// Mín, Máx e historial vuelven a empezar desde las Lecturas actuales. Los Sensores que
     /// ahora no tienen Lectura empiezan cuando la tengan.
     pub fn reiniciar(&mut self) {
+        self.momentos.drain(..self.momentos.len().saturating_sub(1));
+        for lecturas in self.recientes.values_mut() {
+            lecturas.drain(..lecturas.len().saturating_sub(1));
+        }
         let actuales = self.recientes.iter();
         self.extremos = actuales
             .filter_map(|(sensor, lecturas)| {
@@ -79,6 +90,14 @@ impl Acumulado {
             .get(sensor)
             .into_iter()
             .flat_map(|lecturas| lecturas.iter().rev().copied())
+    }
+
+    /// Cuánto pasó entre la Instantánea de hace `atras` pedidos y la última.
+    pub fn hace(&self, atras: usize) -> Duration {
+        match (self.momentos.back(), self.momentos.iter().rev().nth(atras)) {
+            (Some(ultimo), Some(viejo)) => ultimo.saturating_duration_since(*viejo),
+            _ => Duration::ZERO,
+        }
     }
 
     /// `None` si no cambió o si le falta alguna de las dos Lecturas.
