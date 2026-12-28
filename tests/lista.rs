@@ -519,3 +519,25 @@ fn abierta_en_ningun_tamano_se_rompe() {
         }
     }
 }
+
+#[test]
+fn el_origen_solo_se_dice_si_distingue_a_dos_sensores() {
+    let mut componentes = cinco();
+    for i in 0..2 {
+        let id = pcmonitor::fuente::Id::new(format!("copia/{i}"));
+        let copia = sensor("D3D Copy", TipoDeSensor::Carga, Some(0.0));
+        componentes[2].sensores.push(Sensor { id, ..copia });
+    }
+    let mut d = en_grande([componentes], '1');
+    apretar(&mut d, [Char('s')]);
+    let iguales = nombres(&mut d).into_iter().filter(|n| n == "D3D Copy");
+    assert_eq!(iguales.count(), 2);
+}
+
+#[test]
+fn en_120_columnas_el_ventilador_del_cpu_se_lee_entero() {
+    let mut d = en_grande([cinco()], '2');
+    apretar(&mut d, [Char('s')]);
+    let filas = pantalla(&mut d, 120, 34).join("\n");
+    assert!(filas.contains("Ventilador (Super I/O)  1000 RPM"), "{filas}");
+}

@@ -181,7 +181,12 @@ fn linea(d: &mut Dashboard) -> Linea {
     Linea {
         trazos: (5..fin).map(con_trazo).collect(),
         // A la derecha pueden estar los instrumentos.
-        tiempo: filas[abajo].split(['┃', '┣']).nth(1).unwrap().trim().to_string(),
+        tiempo: filas[abajo]
+            .split(['┃', '┣'])
+            .nth(1)
+            .unwrap()
+            .trim()
+            .to_string(),
     }
 }
 

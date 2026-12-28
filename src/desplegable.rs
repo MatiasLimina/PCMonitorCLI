@@ -17,13 +17,13 @@ use crate::principales::{Dato, Principales};
 /// Lo que ocupan, a la derecha del nombre, la unidad y el cambio con sus separaciones.
 const DESPUES_DEL_NUMERO: u16 = 9;
 /// Para la Lectura. Una más larga le saca lugar al nombre.
-const NUMERO: u16 = 7;
+const NUMERO: u16 = 5;
 
 /// Un Sensor de la lista.
 pub struct Renglon<'a> {
     pub sensor: &'a Sensor,
-    /// De qué Componente es, si en la lista hay otro igual. Pasa con la memoria física y
-    /// la virtual.
+    /// De qué Componente es, si otro tiene un Sensor igual. Pasa con la memoria física y la
+    /// virtual.
     pub origen: Option<&'a str>,
     nombre: String,
 }
@@ -37,11 +37,12 @@ struct Grupo<'a> {
 fn grupos<'a>(principales: &Principales<'a>) -> Vec<Grupo<'a>> {
     let propios = principales.sensores();
     let origen = |sensor: &Sensor| {
-        let iguales = propios
+        let mut todos = propios.iter();
+        let (propio, _) = todos.find(|(_, otro)| otro.id == sensor.id)?;
+        let mut iguales = propios
             .iter()
             .filter(|(_, otro)| otro.tipo == sensor.tipo && otro.nombre == sensor.nombre);
-        let de = |(de, otro): &(&'a str, &Sensor)| (otro.id == sensor.id).then_some(*de);
-        (iguales.count() > 1).then(|| propios.iter().find_map(de))?
+        iguales.any(|(de, _)| de != propio).then_some(*propio)
     };
     let renglon = |sensor: &'a Sensor, nombre: String| {
         let origen = origen(sensor);
