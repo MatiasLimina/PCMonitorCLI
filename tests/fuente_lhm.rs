@@ -606,6 +606,33 @@ fn si_hay_varios_nombres_posibles_un_solo_sensor_lleva_el_papel() {
     }
 }
 
+/// Así responde LHM en la PC de referencia sin permisos de administrador.
+#[test]
+fn el_cero_que_lhm_pone_cuando_no_puede_leer_el_cpu_queda_sin_lectura() {
+    let sensor = |i, nombre, tipo, valor| {
+        format!(
+            r#"{{"identificador":"/amdcpu/0/{i}","nombre":"{nombre}","tipo":"{tipo}","valor":{valor}}}"#
+        )
+    };
+    let sensores = [
+        sensor(0, "Core (Tctl/Tdie)", "Temperature", "0"),
+        sensor(1, "Package", "Power", "0"),
+        sensor(2, "Core #1", "Clock", "null"),
+        // Un CPU sin trabajo sí puede estar en 0 %.
+        sensor(3, "CPU Total", "Load", "0"),
+    ];
+    let respuesta = format!(
+        r#"{{"componentes":[{{"identificador":"/amdcpu/0","nombre":"X","sensores":[{}],"subcomponentes":[]}}]}}"#,
+        sensores.join(",")
+    );
+    let instalacion = Instalacion::con_guion(&[&respuesta]);
+
+    let componentes = pedir(&mut instalacion.fuente()).unwrap().componentes;
+
+    let lecturas = componentes[0].sensores.iter().map(|s| s.lectura);
+    assert_eq!(lecturas.collect::<Vec<_>>(), [None, None, None, Some(0.0)]);
+}
+
 fn error_de(instalacion: &Instalacion) -> String {
     let error = pedir(&mut instalacion.fuente()).unwrap_err();
     error.to_string()

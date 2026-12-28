@@ -126,15 +126,18 @@ const ZONAS: [&str; 7] = [
     "VSoC",
 ];
 
-/// Le pone la clase al Componente de primer nivel y el papel a sus Sensores.
+/// Le pone la clase al Componente de primer nivel y el papel a sus Sensores. A los
+/// principales del CPU les saca además el 0 que no es una Lectura.
 pub fn marcar(componente: &mut Componente, identificador: &str) {
     let (clase, reglas) = reconocer(identificador);
     componente.clase = clase;
     let mut sensores = Vec::new();
     juntar(componente, &mut sensores);
     aplicar(&mut sensores, reglas);
-    if clase == ClaseDeComponente::PlacaMadre {
-        marcar_el_resto_de_la_placa(&mut sensores);
+    match clase {
+        ClaseDeComponente::PlacaMadre => marcar_el_resto_de_la_placa(&mut sensores),
+        ClaseDeComponente::Cpu => descartar_ceros(&mut sensores),
+        _ => {}
     }
 }
 
@@ -172,6 +175,17 @@ fn aplicar(sensores: &mut [&mut Sensor], reglas: &[Regla]) {
         if let Some(elegido) = elegido {
             sensores[elegido].papel = Some(*papel);
         }
+    }
+}
+
+/// Sin permisos, LHM pone 0 en la temperatura y el consumo del CPU en vez de dejarlos
+/// sin valor. Un CPU encendido nunca está en 0, salvo la Carga.
+fn descartar_ceros(sensores: &mut [&mut Sensor]) {
+    let principales = sensores
+        .iter_mut()
+        .filter(|s| s.papel.is_some_and(|papel| papel != Papel::Uso));
+    for sensor in principales {
+        sensor.lectura = sensor.lectura.filter(|lectura| *lectura != 0.0);
     }
 }
 
