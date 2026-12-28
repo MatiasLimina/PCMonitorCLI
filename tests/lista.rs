@@ -544,3 +544,23 @@ fn en_120_columnas_el_ventilador_del_cpu_se_lee_entero() {
         "{filas}"
     );
 }
+
+#[test]
+fn elegir_lo_que_ya_estaba_en_la_cifra_no_la_cambia() {
+    let mut componentes = cinco();
+    // La cifra pasa a la Carga, y lo dice.
+    componentes[2].sensores[0].lectura = None;
+    let mut d = con_lo_que_viene(vec![componentes, cinco()]);
+    apretar(&mut d, [Enter, Char('1')]);
+    let antes = texto(&mut d);
+    assert!(antes.contains("Falta la temperatura"), "{antes}");
+
+    apretar(&mut d, [Char('s')]);
+    assert_eq!(elegido(&mut d), "Carga Núcleo");
+    apretar(&mut d, [Enter]);
+    assert_eq!(texto(&mut d), antes);
+
+    // Cuando vuelve la temperatura, vuelve a la cifra.
+    avanzar(&mut d, 2);
+    assert_eq!(rotulo(&mut d), "Temperatura  Núcleo");
+}

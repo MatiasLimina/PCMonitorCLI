@@ -38,11 +38,13 @@ fn grupos<'a>(principales: &Principales<'a>) -> Vec<Grupo<'a>> {
     let propios = principales.sensores();
     let origen = |sensor: &Sensor| {
         let mut todos = propios.iter();
-        let (propio, _) = todos.find(|(_, otro)| otro.id == sensor.id)?;
+        let (componente, _) = todos.find(|(_, otro)| otro.id == sensor.id)?;
         let mut iguales = propios
             .iter()
             .filter(|(_, otro)| otro.tipo == sensor.tipo && otro.nombre == sensor.nombre);
-        iguales.any(|(de, _)| de != propio).then_some(*propio)
+        iguales
+            .any(|(de, _)| de != componente)
+            .then_some(*componente)
     };
     let renglon = |sensor: &'a Sensor, nombre: String| {
         let origen = origen(sensor);
@@ -207,7 +209,7 @@ impl Desplegable {
                 width: 1,
                 ..area
             };
-            barra(buffer, borde, desde as f64 / tope as f64, filas.len());
+            desplazamiento(buffer, borde, desde as f64 / tope as f64, filas.len());
         }
     }
 }
@@ -253,7 +255,7 @@ fn fila(
 }
 
 /// Qué parte de la lista se ve, sobre el borde. `avance` va de 0 a 1.
-fn barra(buffer: &mut Buffer, borde: Rect, avance: f64, filas: usize) {
+fn desplazamiento(buffer: &mut Buffer, borde: Rect, avance: f64, filas: usize) {
     let alto = f64::from(borde.height);
     let largo = (alto * alto / filas as f64).round().max(1.0);
     let desde = borde.y + (avance * (alto - largo)).round() as u16;

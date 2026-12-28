@@ -124,13 +124,9 @@ impl Grande {
 
     fn elegir(&mut self, principales: &Principales, elegido: &Renglon) {
         let sensor = elegido.sensor;
-        // Elegir el principal es volver a lo de siempre, salvo que otro esté en su lugar.
-        let principal = principales.datos().first().copied();
-        let es_el_de_siempre = principal.is_some_and(|dato| dato.es(Some(sensor)))
-            && principales
-                .en_grande()
-                .is_some_and(|dato| dato.es(Some(sensor)));
-        if es_el_de_siempre {
+        // Elegir lo que va por defecto no es cambiar la cifra.
+        let por_defecto = principales.en_grande();
+        if por_defecto.is_some_and(|dato| dato.es(Some(sensor))) {
             self.elecciones.remove(&self.tarjeta);
             return;
         }
@@ -297,10 +293,11 @@ fn lista_cerrada(buffer: &mut Buffer, lugar: Rect, mas: usize) {
         &texto,
         Style::new().fg(TINTA_FRIA).bold(),
     );
-    let x = lugar.right() - 14;
+    let (tecla, hace) = (" s ", "elegir");
+    let x = lugar.right() - ancho(tecla) - ancho(hace) - 5;
     let placa = Style::new().fg(TINTA_MANDO).bg(CHAPA).bold();
-    let x = pon(buffer, x, y, " s ", placa) + 1;
-    pon(buffer, x, y, "elegir", Style::new().fg(TINTA_APOYO));
+    let x = pon(buffer, x, y, tecla, placa) + 1;
+    pon(buffer, x, y, hace, Style::new().fg(TINTA_APOYO));
 }
 
 /// Separa la columna de los instrumentos de la de la cifra. Comparten el borde.
