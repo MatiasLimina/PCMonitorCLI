@@ -131,8 +131,8 @@ fn el_numero_trae_el_componente_o_lo_enfoca_si_ya_esta() {
     apretar(&mut d, [Char('7'), Char('6')]);
     assert_eq!(paneles(&mut d), [gpu, cpu, "7 Disco B", "►6 Disco A"]);
 
-    // No hay tarjeta 8, y repetir el número no lo trae de nuevo.
-    apretar(&mut d, [Char('8'), Char('0'), Char('6')]);
+    // No hay tarjeta 8, y los que ya están no entran de nuevo.
+    apretar(&mut d, [Char('8'), Char('0'), Char('7'), Char('6')]);
     assert_eq!(paneles(&mut d), [gpu, cpu, "7 Disco B", "►6 Disco A"]);
     apretar(&mut d, [Tab]);
     assert_eq!(paneles(&mut d)[0], format!("►{gpu}"));

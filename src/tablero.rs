@@ -10,22 +10,16 @@ use ratatui::style::Style;
 
 use crate::acomodo::{Acomodo, COLUMNAS, Direccion};
 use crate::acumulado::Acumulado;
-use crate::colores::{
-    CHAPA, CIEGO, FOSFORO_VIVO, GRAFITO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia,
-};
-use crate::fuente::{Instantanea, Papel, Sensor};
+use crate::colores::{CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia};
+use crate::fuente::{Instantanea, Sensor};
 use crate::lienzo::{
     SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
 };
+use crate::marco::{self, ALTO_COMPLETO, ANCHO_COMPLETO, Ayuda, Marco, titulo};
 use crate::menu::Menu;
-use crate::principales::{Dato, Principales, sin_sensor};
-use crate::tarjetas::{Tarjeta, Tarjetas, nombre_corto};
+use crate::principales::{Dato, Principales, con_articulo, en_la_cifra};
+use crate::tarjetas::{Tarjetas, nombre_corto};
 
-/// Desde este tamaño entra la disposición completa, que es la que se acomoda.
-const ANCHO_COMPLETO: u16 = 120;
-const ALTO_COMPLETO: u16 = 34;
-/// Con menos que esto no se distingue ningún panel.
-const TABLERO_MINIMO: (u16, u16) = (36, 5);
 /// Con más de una fila de paneles, lo que necesita cada una: hasta cinco datos y los
 /// bordes.
 const ALTO_DE_FILA: u16 = 7;
@@ -151,6 +145,15 @@ impl Tablero {
         }
     }
 
+    pub fn tiene(&self, tarjeta: usize) -> bool {
+        self.acomodo.tiene(tarjeta)
+    }
+
+    /// Lleva el foco al panel de esa tarjeta, si está.
+    pub fn enfocar(&mut self, tarjeta: usize) {
+        self.acomodo.enfocar(tarjeta);
+    }
+
     /// Lleva el foco al panel de esa tarjeta. Si no está, lo suma al final.
     fn traer(&mut self, tarjeta: usize, tarjetas: &Tarjetas) {
         if self.acomodo.enfocar(tarjeta) {
@@ -166,12 +169,14 @@ impl Tablero {
         }
     }
 
-    pub fn tecla(&mut self, tecla: KeyEvent, tarjetas: &Tarjetas) {
+    /// Devuelve la tarjeta que hay que poner en grande, si la tecla lo pide.
+    pub fn tecla(&mut self, tecla: KeyEvent, tarjetas: &Tarjetas) -> Option<usize> {
         self.aviso = None;
         if self.menu.is_some() {
             self.tecla_del_menu(tecla.code, tarjetas);
-            return;
+            return None;
         }
+        let enfocada = self.acomodo.enfocado().map(|panel| panel.tarjeta);
         if let Some(cambio) = Cambio::de(tecla) {
             if self.completo {
                 self.cambiar(cambio, tarjetas);
@@ -180,13 +185,16 @@ impl Tablero {
                     "Para acomodar paneles, la ventana necesita {ANCHO_COMPLETO}x{ALTO_COMPLETO}"
                 ));
             }
-            return;
+            return None;
         }
         match tecla.code {
+            KeyCode::Enter => return enfocada,
             KeyCode::Char(numero @ '1'..='9') => {
-                if let Some(tarjeta) = con_numero(numero, tarjetas) {
-                    self.traer(tarjeta, tarjetas);
+                let tarjeta = tarjetas.con_numero(numero)?;
+                if enfocada == Some(tarjeta) {
+                    return enfocada;
                 }
+                self.traer(tarjeta, tarjetas);
             }
             KeyCode::Tab => self.acomodo.rotar_foco(true),
             KeyCode::BackTab => self.acomodo.rotar_foco(false),
@@ -196,6 +204,7 @@ impl Tablero {
             KeyCode::Down => self.acomodo.mover_foco(Direccion::Abajo),
             _ => {}
         }
+        None
     }
 
     fn tecla_del_menu(&mut self, tecla: KeyCode, tarjetas: &Tarjetas) {
@@ -212,7 +221,7 @@ impl Tablero {
                 return;
             }
             KeyCode::Enter => Some(menu.elegida),
-            KeyCode::Char(numero @ '1'..='9') => con_numero(numero, tarjetas),
+            KeyCode::Char(numero @ '1'..='9') => tarjetas.con_numero(numero),
             _ => None,
         };
         if let Some(tarjeta) = elegida {
@@ -325,34 +334,28 @@ impl Tablero {
         instantanea: &Instantanea,
         acumulado: &Acumulado,
     ) {
-        let ventana = frame.area();
-        self.completo = ventana.width >= ANCHO_COMPLETO && ventana.height >= ALTO_COMPLETO;
+        let marco = Marco::new(frame.area(), area, tarjetas);
+        self.completo = marco.completo;
         if !self.completo {
             self.menu = None;
         }
         let buffer = frame.buffer_mut();
-        if area.height > 1 {
-            self.teclas(buffer, area, tarjetas.cantidad());
-        }
-        let alto_de_tarjetas = if self.completo { tarjetas.alto() } else { 0 };
-        let zona = Rect {
-            height: area.height.saturating_sub(1 + alto_de_tarjetas),
-            ..area
-        };
+        marco.barra(buffer, self.ayudas(tarjetas.cantidad()));
+        let zona = marco.zona;
         // Las filas vecinas comparten el borde.
         self.filas_que_entran = (zona.height.saturating_sub(1) / (ALTO_DE_FILA - 1)).max(1);
-        // Con muchas Limitaciones puede no quedar lugar ni para las tarjetas.
-        if self.completo && area.height > alto_de_tarjetas {
-            let pie = Rect {
-                y: zona.bottom(),
-                height: alto_de_tarjetas,
-                ..area
-            };
+        if let Some(pie) = marco.pie {
             tarjetas.dibujar(
                 buffer,
                 pie,
                 self.acomodo.enfocado().map(|p| p.tarjeta),
-                |tarjeta| self.acomodo.tiene(tarjeta),
+                |tarjeta| {
+                    if self.acomodo.tiene(tarjeta) {
+                        &["en el tablero"]
+                    } else {
+                        &["fuera del tablero", "fuera"]
+                    }
+                },
                 instantanea,
                 acumulado,
             );
@@ -372,7 +375,7 @@ impl Tablero {
         acumulado: &Acumulado,
     ) {
         let entran = self.entra(&self.acomodo);
-        if zona.width < TABLERO_MINIMO.0 || zona.height < TABLERO_MINIMO.1 || !entran {
+        if !marco::se_distingue(zona) || !entran {
             let aviso = if self.completo && !entran {
                 "Falta lugar: agrandá la ventana, o quitá un panel con d"
             } else {
@@ -504,36 +507,9 @@ impl Tablero {
         ayudas
     }
 
-    fn teclas(&self, buffer: &mut Buffer, area: Rect, tarjetas: usize) {
-        let mut ayudas = self.ayudas(tarjetas);
-        // Si no entran todas, salen primero las más prescindibles.
-        while ayudas.iter().map(Ayuda::ancho).sum::<u16>() > area.width
-            && let Some(sale) = ayudas.iter().map(|a| a.prescindible).max()
-            && sale > 0
-        {
-            ayudas.retain(|ayuda| ayuda.prescindible != sale);
-        }
-
-        let y = area.bottom() - 1;
-        let mut x = area.x + 1;
-        for ayuda in ayudas {
-            // Después de la última no hace falta la separación.
-            if x + ayuda.ancho() - 2 > area.right() {
-                return;
-            }
-            let placa = Style::new().fg(TINTA_MANDO).bg(CHAPA).bold();
-            x = pon(buffer, x, y, &format!(" {} ", ayuda.tecla), placa);
-            let apoyo = Style::new().fg(TINTA_APOYO);
-            x = pon(buffer, x + 1, y, ayuda.hace, apoyo) + 2;
-        }
-    }
-
     /// Las teclas que ahora hacen algo.
     fn ayudas(&self, tarjetas: usize) -> Vec<Ayuda> {
-        let numeros = match tarjetas {
-            0 | 1 => tarjetas.to_string(),
-            _ => format!("1-{}", tarjetas.min(9)),
-        };
+        let numeros = marco::numeros(tarjetas);
         let hay_tarjetas = tarjetas > 0;
         let paneles = self.acomodo.paneles().len();
         let (acomoda, hay, varios) = (self.completo, paneles > 0, paneles > 1);
@@ -549,6 +525,7 @@ impl Tablero {
             &[
                 (hay_tarjetas, &numeros, "traer", 0),
                 (varios, "Tab", "panel", 0),
+                (hay, "Enter", "agrandar", 0),
                 (acomoda && varios, "< >", "mover", 0),
                 (acomoda && hay, "+ -", "ancho", 0),
                 (acomoda && hay_tarjetas, "n", "sumar", 0),
@@ -560,35 +537,8 @@ impl Tablero {
                 (true, "q", "salir", 1),
             ]
         };
-        let visibles = todas.iter().filter(|(va, ..)| *va);
-        let ayudas = visibles.map(|&(_, tecla, hace, prescindible)| Ayuda {
-            tecla: tecla.into(),
-            hace,
-            prescindible,
-        });
-        ayudas.collect()
+        marco::ayudas(todas)
     }
-}
-
-/// Una tecla de la barra de abajo.
-struct Ayuda {
-    tecla: String,
-    hace: &'static str,
-    /// Con 0 no se saca nunca. El número más alto sale primero.
-    prescindible: u8,
-}
-
-impl Ayuda {
-    /// Con los bordes de la placa y la separación que le sigue.
-    fn ancho(&self) -> u16 {
-        ancho(&self.tecla) + ancho(self.hace) + 5
-    }
-}
-
-/// La posición de la tarjeta con ese número, si hay una.
-fn con_numero(numero: char, tarjetas: &Tarjetas) -> Option<usize> {
-    let posicion = numero as usize - '1' as usize;
-    (posicion < tarjetas.cantidad()).then_some(posicion)
 }
 
 /// El nombre de un Componente para un aviso.
@@ -610,26 +560,6 @@ fn redondear(a: u16, b: u16) -> u16 {
     (a + b / 2) / b
 }
 
-/// Va grabado en la viga. El del foco lleva `►` y los colores invertidos.
-fn titulo(buffer: &mut Buffer, lugar: Rect, numero: usize, tarjeta: &Tarjeta, enfocado: bool) {
-    let nombre = acortar(
-        &format!("{numero} {}", tarjeta.nombre),
-        lugar.width.saturating_sub(6),
-    );
-    let (marca, estilo) = if enfocado {
-        ("►", Style::new().fg(GRAFITO).bg(TINTA_APOYO))
-    } else {
-        (" ", Style::new().fg(TINTA_FRIA).bg(CHAPA))
-    };
-    let texto = format!("{marca}{nombre} ");
-    let fin = pon(buffer, lugar.x + 2, lugar.y, &texto, estilo.bold());
-    let clase = format!(" {} ", tarjeta.clase.nombre());
-    if fin + ancho(&clase) + 3 < lugar.right() {
-        let estilo = Style::new().fg(TINTA_APOYO).bg(CHAPA);
-        pon_a_la_derecha(buffer, lugar.right() - 2, lugar.y, &clase, estilo);
-    }
-}
-
 /// Un panel por dentro, con lo que hace falta para dibujarlo.
 struct Interior<'a> {
     enfocado: bool,
@@ -647,9 +577,7 @@ impl Interior<'_> {
             height: lugar.height.saturating_sub(2),
         };
         let mut datos = self.principales.datos();
-        let mut vivos = datos.iter().enumerate();
-        let primero = vivos.find_map(|(i, dato)| Some((i, dato.vivo()?)));
-        let Some((en_la_cifra, (sensor, lectura))) = primero else {
+        let Some((en_la_cifra, sensor, lectura)) = en_la_cifra(&datos) else {
             let ausente = !self.principales.tarjeta.presente;
             // Sin alto para el aviso, igual lo dice cada fila.
             if ausente && area.height > datos.len() as u16 + 1 {
@@ -670,7 +598,7 @@ impl Interior<'_> {
         let cifra = datos.remove(en_la_cifra);
 
         let aire = u16::from(area.height >= 14);
-        let reservado = |talla: Talla| self.ancho_reservado(sensor, lectura, talla) + 8;
+        let reservado = |talla: Talla| self.principales.ancho_reservado(sensor, lectura, talla) + 8;
         let filas = datos.len() as u16;
         // Hasta la regla inclusive.
         let alto_mediano = aire + 1 + Talla::MEDIANA.alto() + aire + 1;
@@ -690,11 +618,7 @@ impl Interior<'_> {
         let clase = self.principales.tarjeta.clase;
         let mut rotulo = cifra.rotulo(clase);
         if let Some(falta) = falta {
-            let falta = match falta.papel {
-                Papel::VentiladorDeCpu => "el ventilador del CPU".into(),
-                papel => format!("la {}", sin_sensor(papel).to_lowercase()),
-            };
-            rotulo = format!("{rotulo}, falta {falta}");
+            rotulo = format!("{rotulo}, falta {}", con_articulo(falta.papel));
         }
         let tinta = if self.enfocado {
             TINTA_FRIA
@@ -703,10 +627,11 @@ impl Interior<'_> {
         };
         let rotulo = acortar(&rotulo, area.width);
         pon(buffer, area.x, y, &rotulo, Style::new().fg(tinta));
-        let color = if self.enfocado {
-            FOSFORO_VIVO
+        let tonos = familia(sensor.tipo);
+        let (color, encendido) = if self.enfocado {
+            (FOSFORO_VIVO, FOSFORO_VIVO)
         } else {
-            familia(sensor.tipo).apagado
+            (tonos.apagado, tonos.vivo)
         };
         let numero = sensor.tipo.numero(lectura);
         let x = cifras(buffer, area.x, y + 1, &numero, talla, color) + 1;
@@ -724,7 +649,7 @@ impl Interior<'_> {
         pon(buffer, x, abajo, &texto, apoyo.bold());
 
         let y = area.y + alto - 1;
-        self.regla_larga(
+        self.principales.regla_larga(
             buffer,
             Rect {
                 y,
@@ -733,6 +658,7 @@ impl Interior<'_> {
             },
             sensor,
             lectura,
+            encendido,
         );
         // Un renglón de aire, si sobra.
         let desde = alto + u16::from(alto + 1 + filas <= area.height);
@@ -742,14 +668,6 @@ impl Interior<'_> {
             ..area
         };
         self.filas(buffer, resto, &datos, None);
-    }
-
-    /// El ancho no cambia porque la Lectura gane o pierda un dígito dentro de lo visto.
-    fn ancho_reservado(&self, sensor: &Sensor, lectura: f64, talla: Talla) -> u16 {
-        let extremos = self.principales.acumulado.min_max(&sensor.id);
-        let (min, max) = extremos.map_or((lectura, lectura), |e| (e.min, e.max));
-        let anchos = [min, max, lectura].map(|v| talla.ancho_de(&sensor.tipo.numero(v)));
-        anchos.into_iter().max().unwrap_or(0)
     }
 
     /// Una fila por dato. `encendido` es el Sensor que ocupa el lugar de la cifra
@@ -846,38 +764,5 @@ impl Interior<'_> {
             pon(buffer, x + 1, y, unidad, ciego);
             pon_a_la_derecha(buffer, fin, y, cambio, apoyo.bold());
         }
-    }
-
-    /// La regla con el Mín y el Máx escritos a los costados.
-    fn regla_larga(&self, buffer: &mut Buffer, area: Rect, sensor: &Sensor, lectura: f64) {
-        let Some(extremos) = self.principales.acumulado.min_max(&sensor.id) else {
-            return;
-        };
-        let con_nombre = area.width >= 40;
-        let texto = |nombre: &str, valor| {
-            let numero = sensor.tipo.numero(valor);
-            if con_nombre {
-                format!("{nombre} {numero}")
-            } else {
-                numero
-            }
-        };
-        let (min, max) = (texto("Mín", extremos.min), texto("Máx", extremos.max));
-        let ciego = Style::new().fg(CIEGO);
-        let x = pon(buffer, area.x, area.y, &min, ciego) + 1;
-        pon_a_la_derecha(buffer, area.right(), area.y, &max, ciego);
-        let fin = area.right().saturating_sub(ancho(&max) + 1);
-        let color = if self.enfocado {
-            FOSFORO_VIVO
-        } else {
-            familia(sensor.tipo).vivo
-        };
-        let regla = Rect {
-            x,
-            width: fin.saturating_sub(x),
-            ..area
-        };
-        self.principales
-            .regla(buffer, regla, sensor, lectura, color);
     }
 }

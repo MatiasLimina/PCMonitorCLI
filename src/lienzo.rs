@@ -103,6 +103,8 @@ pub struct Talla {
     ancho: u16,
     medias: u16,
     trazo: u16,
+    /// Las columnas entre cifras.
+    aire: u16,
 }
 
 impl Talla {
@@ -110,11 +112,25 @@ impl Talla {
         ancho: 4,
         medias: 6,
         trazo: 1,
+        aire: 1,
     };
     pub const MEDIANA: Self = Self {
         ancho: 6,
         medias: 10,
         trazo: 2,
+        aire: 1,
+    };
+    pub const GRANDE: Self = Self {
+        ancho: 10,
+        medias: 16,
+        trazo: 3,
+        aire: 2,
+    };
+    pub const GIGANTE: Self = Self {
+        ancho: 14,
+        medias: 22,
+        trazo: 4,
+        aire: 2,
     };
 
     /// En filas de la terminal.
@@ -122,10 +138,12 @@ impl Talla {
         self.medias / 2
     }
 
-    /// Lo que ocupa un número, con una columna entre cifras.
+    /// Lo que ocupa un número.
     pub fn ancho_de(self, numero: &str) -> u16 {
-        let anchos = numero.chars().map(|cifra| self.ancho_de_cifra(cifra) + 1);
-        anchos.sum::<u16>().saturating_sub(1)
+        let anchos = numero
+            .chars()
+            .map(|cifra| self.ancho_de_cifra(cifra) + self.aire);
+        anchos.sum::<u16>().saturating_sub(self.aire)
     }
 
     fn ancho_de_cifra(self, cifra: char) -> u16 {
@@ -214,7 +232,26 @@ pub fn cifras(
                 pon(buffer, x + columna, y + fila, bloque, estilo);
             }
         }
-        x += ancho + 1;
+        x += ancho + talla.aire;
     }
-    x.saturating_sub(1)
+    x.saturating_sub(talla.aire)
+}
+
+/// Pinta por separado la mitad de arriba y la de abajo de una celda. `None` deja ver el
+/// fondo.
+pub fn medias_celdas(
+    buffer: &mut Buffer,
+    x: u16,
+    y: u16,
+    arriba: Option<Color>,
+    abajo: Option<Color>,
+) {
+    let (bloque, estilo) = match (arriba, abajo) {
+        (None, None) => return,
+        (Some(uno), Some(otro)) if uno == otro => ("█", Style::new().fg(uno)),
+        (Some(uno), Some(otro)) => ("▀", Style::new().fg(uno).bg(otro)),
+        (Some(color), None) => ("▀", Style::new().fg(color)),
+        (None, Some(color)) => ("▄", Style::new().fg(color)),
+    };
+    pon(buffer, x, y, bloque, estilo);
 }

@@ -8,10 +8,13 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 use crate::acumulado::Acumulado;
-use crate::colores::familia;
+use crate::colores::{CIEGO, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Instantanea, Limitacion, Papel, Sensor};
-use crate::lienzo::pon;
+use crate::lienzo::{Talla, ancho, pon, pon_a_la_derecha};
 use crate::tarjetas::Tarjeta;
+
+/// Cuántas Lecturas anteriores se ven en una regla.
+const ESTELA: usize = 7;
 
 /// Los datos principales de una clase, en orden. El primero va en la cifra.
 fn papeles(clase: ClaseDeComponente) -> &'static [Papel] {
@@ -185,12 +188,12 @@ impl<'a> Principales<'a> {
             };
             area.x + 1 + (parte * f64::from(marcas - 1)).round() as u16
         };
-        let anteriores: Vec<_> = self.acumulado.recientes(&sensor.id).skip(1).collect();
+        let recientes = self.acumulado.recientes(&sensor.id);
+        let anteriores: Vec<_> = recientes.skip(1).take(ESTELA).collect();
         let estela = Style::new().fg(tonos.medio).bg(tonos.pista);
         // De la más vieja a la más nueva, para que la nueva quede encima.
         for (edad, valor) in anteriores.into_iter().enumerate().rev() {
-            // Después de reiniciar Mín y Máx puede haber quedado afuera.
-            let Some(valor) = valor.filter(|v| (extremos.min..=extremos.max).contains(v)) else {
+            let Some(valor) = valor else {
                 continue;
             };
             let bloque = match edad {
@@ -208,6 +211,73 @@ impl<'a> Principales<'a> {
             Style::new().fg(color),
         );
     }
+
+    /// El ancho no cambia porque la Lectura gane o pierda un dígito dentro de lo visto.
+    pub fn ancho_reservado(&self, sensor: &Sensor, lectura: f64, talla: Talla) -> u16 {
+        let extremos = self.acumulado.min_max(&sensor.id);
+        let (min, max) = extremos.map_or((lectura, lectura), |e| (e.min, e.max));
+        let anchos = [min, max, lectura].map(|v| talla.ancho_de(&sensor.tipo.numero(v)));
+        anchos.into_iter().max().unwrap_or(0)
+    }
+
+    /// La regla con el Mín y el Máx escritos a los costados.
+    pub fn regla_larga(
+        &self,
+        buffer: &mut Buffer,
+        area: Rect,
+        sensor: &Sensor,
+        lectura: f64,
+        color: Color,
+    ) {
+        let Some(extremos) = self.acumulado.min_max(&sensor.id) else {
+            return;
+        };
+        let con_nombre = area.width >= 40;
+        let texto = |nombre: &str, valor| {
+            let numero = sensor.tipo.numero(valor);
+            if con_nombre {
+                format!("{nombre} {numero}")
+            } else {
+                numero
+            }
+        };
+        let (min, max) = (texto("Mín", extremos.min), texto("Máx", extremos.max));
+        let ciego = Style::new().fg(CIEGO);
+        let x = pon(buffer, area.x, area.y, &min, ciego) + 1;
+        pon_a_la_derecha(buffer, area.right(), area.y, &max, ciego);
+        let fin = area.right().saturating_sub(ancho(&max) + 1);
+        let regla = Rect {
+            x,
+            width: fin.saturating_sub(x),
+            ..area
+        };
+        self.regla(buffer, regla, sensor, lectura, color);
+    }
+}
+
+/// El primer dato con Lectura es el que va en la cifra. Con él, su lugar entre los datos.
+pub fn en_la_cifra<'a>(datos: &[Dato<'a>]) -> Option<(usize, &'a Sensor, f64)> {
+    datos.iter().enumerate().find_map(|(i, dato)| {
+        let (sensor, lectura) = dato.vivo()?;
+        Some((i, sensor, lectura))
+    })
+}
+
+/// Para nombrarlo en medio de una frase.
+pub fn con_articulo(papel: Papel) -> String {
+    let articulo = match papel {
+        Papel::Ventilador
+        | Papel::VentiladorDeCpu
+        | Papel::ControlDeVentilador
+        | Papel::ControlDeVentiladorDeCpu
+        | Papel::Consumo
+        | Papel::Reloj => "el",
+        _ => "la",
+    };
+    let nombre = sin_sensor(papel);
+    // Solo la primera letra, por "CPU".
+    let (primera, resto) = nombre.split_at(1);
+    format!("{articulo} {}{resto}", primera.to_lowercase())
 }
 
 /// Cómo se nombra un dato principal cuando no hay un Sensor que lo haga.

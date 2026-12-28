@@ -108,6 +108,12 @@ impl Tarjetas {
         self.0.iter().position(|t| t.clase == clase)
     }
 
+    /// La posición de la tarjeta con ese número, si hay una.
+    pub fn con_numero(&self, numero: char) -> Option<usize> {
+        let posicion = numero as usize - '1' as usize;
+        (posicion < self.cantidad()).then_some(posicion)
+    }
+
     /// Las filas que ocupan al pie.
     pub fn alto(&self) -> u16 {
         if self.son_grandes() { 5 } else { 4 }
@@ -122,13 +128,13 @@ impl Tarjetas {
         self.cantidad() <= GRANDES
     }
 
-    /// `en_el_tablero` dice, por posición, cuáles tienen un panel.
+    /// `estado` dice, por posición, dónde está cada una: de lo más largo a lo más corto.
     pub fn dibujar(
         &self,
         buffer: &mut Buffer,
         area: Rect,
         enfocada: Option<usize>,
-        en_el_tablero: impl Fn(usize) -> bool,
+        estado: impl Fn(usize) -> &'static [&'static str],
         instantanea: &Instantanea,
         acumulado: &Acumulado,
     ) {
@@ -151,7 +157,7 @@ impl Tarjetas {
                 numero: posicion + 1,
                 digitos: self.digitos(),
                 enfocada: enfocada == Some(posicion),
-                en_el_tablero: en_el_tablero(posicion),
+                estados: estado(posicion),
                 principales: Principales {
                     tarjeta: &self.0[posicion],
                     instantanea,
@@ -240,7 +246,7 @@ struct Cara<'a> {
     numero: usize,
     digitos: u16,
     enfocada: bool,
-    en_el_tablero: bool,
+    estados: &'static [&'static str],
     principales: Principales<'a>,
 }
 
@@ -271,12 +277,7 @@ impl Cara<'_> {
             }
         }
 
-        let estados: &[_] = if self.en_el_tablero {
-            &["en el tablero"]
-        } else {
-            &["fuera del tablero", "fuera"]
-        };
-        let estado = estados.iter().find(|texto| ancho(texto) <= fin - x);
+        let estado = self.estados.iter().find(|texto| ancho(texto) <= fin - x);
         pon(buffer, x, y + 2, estado.unwrap_or(&""), apoyo);
     }
 

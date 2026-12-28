@@ -59,8 +59,9 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 
 | Tecla | Qué hace |
 |---|---|
-| `1` a `9` | Traen al tablero el Componente con ese número, o lo eligen si ya está |
+| `1` a `9` | Traen al tablero el Componente con ese número, o lo eligen si ya está. Si ya estaba elegido, lo ponen en grande |
 | `Tab`, flechas | Eligen un panel |
+| `Enter` | Pone en grande el Componente del panel elegido |
 | `<` `>`, `Alt+←` `Alt+→` | Mueven el panel elegido |
 | `+` `-` | Cambian su ancho: un tercio, la mitad, dos tercios o todo |
 | `n` | Abre el menú para sumar un Componente, tenga o no tecla de número |
@@ -69,8 +70,10 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 | `R` | Vuelve al acomodo inicial |
 | `/` | Muestra todos los Sensores en un árbol; ahí, `v` lo cambia por dos paneles |
 | `Esc` | Vuelve al tablero |
-| `r` | Reinicia Mín y Máx |
+| `r` | Reinicia Mín, Máx y el historial |
 | `q`, `Ctrl+C` | Cierran la app |
+
+En grande se ven una sola cifra, gigante, y la línea de sus últimas 60 Lecturas, entre el Mín y el Máx. Donde faltó la Lectura, la línea se corta. Ahí, `Tab`, `←` `→` y los números pasan a otro Componente sin volver al tablero. El historial no se guarda: se pierde al cerrar la app.
 
 Los paneles se acomodan desde 120x34. El acomodo se pierde al cerrar la app.
 

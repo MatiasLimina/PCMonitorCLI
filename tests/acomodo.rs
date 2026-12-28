@@ -540,7 +540,7 @@ const ABAJO: u16 = 34;
 /// Ningún brazo queda suelto, ningún título se corta y ningún panel pierde un dato.
 fn revisar(d: &mut Dashboard, cantidad: usize, caso: &str) {
     let pantalla = dibujar(d, 150, 40);
-    let grafito = pantalla[(60, 39)].bg;
+    let grafito = pantalla[(0, 39)].bg;
     let viga = |x, y| brazos(pantalla[(x, y)].symbol());
     for (x, y) in (1..=ABAJO).flat_map(|y| (0..150).map(move |x| (x, y))) {
         let Some([sube, derecha, baja, izquierda]) = viga(x, y) else {
@@ -604,7 +604,8 @@ fn recorrer_anchos(d: &mut Dashboard, cantidad: usize) {
         }
         // Como un odómetro: ensancha el primero que pueda y achica los anteriores.
         for i in 0..cantidad {
-            apretar(d, [Char(char::from(b'4' + i as u8))]);
+            // Si ya tenía el foco lo agranda; `Esc` vuelve.
+            apretar(d, [Char(char::from(b'4' + i as u8)), KeyCode::Esc]);
             if caso / 4_usize.pow(i as u32) % 4 < 3 {
                 apretar(d, [Char('+')]);
                 break;

@@ -34,6 +34,10 @@ _Avoid_: Muestra, sample, dato
 El menor y el mayor valor de Lectura de un Sensor desde que se abrió la app o desde el último reinicio.
 _Avoid_: Pico, récord
 
+**Historial**:
+Las últimas 60 Lecturas de un Sensor, incluidas las ausentes. Vive solo en memoria y empieza de nuevo junto con el Mín y el Máx.
+_Avoid_: Estela, registro, serie
+
 **Fuente de sensores**:
 Lo que obtiene las Lecturas del sistema operativo y el hardware; es la pieza intercambiable entre estrategias de captura.
 _Avoid_: Backend, proveedor, driver
@@ -55,6 +59,10 @@ _Avoid_: Dashboard, inicio, resumen
 **Panel**:
 El recuadro de un Componente en el Tablero.
 _Avoid_: Widget, ventana
+
+**En grande**:
+La vista donde un solo Componente ocupa la pantalla, con la Lectura principal en una cifra gigante y su Historial.
+_Avoid_: Zoom, detalle, pantalla completa
 
 **Acomodo**:
 Qué Paneles hay en el Tablero, en qué orden y con qué ancho. El inicial es el que se ve al abrir la app por primera vez.

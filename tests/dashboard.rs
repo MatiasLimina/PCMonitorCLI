@@ -1366,7 +1366,8 @@ fn el_banner_y_r_andan_igual_en_el_panel_dividido() {
 
     assert_eq!(valores(&mut d), "│ CPU 45.5 °C ↑ 41.0 °C 45.5 °C");
     apretar(&mut d, [KeyCode::Char('r')]);
-    assert_eq!(valores(&mut d), "│ CPU 45.5 °C ↑ 45.5 °C 45.5 °C");
+    // Sin historial no hay con qué comparar.
+    assert_eq!(valores(&mut d), "│ CPU 45.5 °C 45.5 °C 45.5 °C");
 }
 
 #[test]
