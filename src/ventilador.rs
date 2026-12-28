@@ -1,0 +1,65 @@
+//! El dibujo de un ventilador, con aspas en medias celdas.
+
+use std::f64::consts::TAU;
+
+use ratatui::buffer::Buffer;
+use ratatui::style::Color;
+
+use crate::colores::{CHAPA, CIAN_FOCO, CIAN_MARCO, CIAN_RIEL, CIAN_VIGA, CIAN_VIVO};
+use crate::fuente::Sensor;
+use crate::lienzo::medias_celdas;
+
+/// El ángulo de las aspas quietas, en radianes.
+pub const EN_REPOSO: f64 = 0.35;
+/// Desde este diámetro lleva marco y cinco aspas.
+const GRANDE: u16 = 16;
+
+/// Si a 0 RPM, con la precisión que se muestra.
+pub fn detenido(sensor: &Sensor, lectura: f64) -> bool {
+    sensor.tipo.numero(lectura) == "0"
+}
+
+/// Ocupa `diametro` columnas por la mitad de filas. El diámetro tiene que ser par.
+pub fn dibujar(buffer: &mut Buffer, x: u16, y: u16, diametro: u16, angulo: f64) {
+    for fila in 0..diametro / 2 {
+        for columna in 0..diametro {
+            let [arriba, abajo] =
+                [0, 1].map(|media| color(columna, fila * 2 + media, diametro, angulo));
+            medias_celdas(buffer, x + columna, y + fila, arriba, abajo);
+        }
+    }
+}
+
+/// El de una media celda, o `None` si se ve el fondo.
+fn color(columna: u16, media: u16, diametro: u16, angulo: f64) -> Option<Color> {
+    let grande = diametro >= GRANDE;
+    let radio = f64::from(diametro) / 2.0 - 0.5;
+    let (dx, dy) = (f64::from(columna) - radio, f64::from(media) - radio);
+    let distancia = dx.hypot(dy);
+    if distancia > radio + 0.4 {
+        let en_la_punta = |lugar| lugar < 2 || lugar + 2 >= diametro;
+        let tornillo = en_la_punta(columna) && en_la_punta(media);
+        return grande.then_some(if tornillo { CIAN_MARCO } else { CHAPA });
+    }
+    if distancia > radio - 0.7 {
+        return Some(if grande { CIAN_VIGA } else { CIAN_RIEL });
+    }
+    if grande && distancia > radio - 1.6 {
+        return None;
+    }
+    if distancia < if grande { 1.8 } else { 0.9 } {
+        return Some(CIAN_VIVO);
+    }
+    if grande && distancia < 3.0 {
+        return Some(CIAN_RIEL);
+    }
+    // Curvadas: cuanto más lejos del centro, más giradas.
+    let aspas = if grande { 5.0 } else { 4.0 };
+    let vueltas = (dy.atan2(dx) - angulo - distancia * 0.13) / TAU;
+    let parte = (vueltas * aspas).rem_euclid(1.0);
+    match parte {
+        _ if parte < if grande { 0.3 } else { 0.45 } => Some(CIAN_FOCO),
+        _ if grande && parte < 0.52 => Some(CIAN_MARCO),
+        _ => None,
+    }
+}

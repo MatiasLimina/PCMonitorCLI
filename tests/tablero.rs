@@ -84,17 +84,16 @@ fn cpu_sin_driver() -> Vec<Componente> {
 }
 
 // Leída de `docs/design/tablero-nave/desktop-1280.png`. Cambian la estela, que depende
-// de las Lecturas anteriores, y lo que todavía no existe: el ventilador dibujado, las
-// teclas de otros tickets.
+// de las Lecturas anteriores, y las teclas de otros tickets.
 const CAPTURA: &str = "
 ┏━ 1 NVIDIA GeForce GTX 1650 ━━━━━━━━━━━━━━━ GPU ━┳━►2 AMD Ryzen 7 5700X ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ CPU ━┳━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃                                                 ┃                                                                         ┃                        ┃
-┃  Temperatura Núcleo                             ┃  Temperatura Tctl/Tdie                                                  ┃                        ┃
-┃  ▄████▄ ▄████▄    ██  ██                        ┃  ▄████▄ ▄████▄    ▄████▄                                                ┃                        ┃
-┃  ██         ██    ██  ██                        ┃  ██     ██  ██        ██                                                ┃                        ┃
-┃  ██████ ██████    ██████                        ┃  ██████ ██████    ██████                                                ┃                        ┃
-┃  ██  ██ ██            ██ °C                     ┃      ██ ██  ██    ██     °C                                             ┃                        ┃
-┃  ▀████▀ ▀████▀ ██     ██ ↑ 0.6                  ┃  ▀████▀ ▀████▀ ██ ▀████▀ ↓ 0.6                                          ┃                        ┃
+┃  Temperatura Núcleo                             ┃  Temperatura Tctl/Tdie                                      ▄▄▀▀▀▀▄▄    ┃                        ┃
+┃  ▄████▄ ▄████▄    ██  ██                        ┃  ▄████▄ ▄████▄    ▄████▄                                   █▀▀██   ▀█   ┃                        ┃
+┃  ██         ██    ██  ██                        ┃  ██     ██  ██        ██                                  █   ▀▀▄█████  ┃                        ┃
+┃  ██████ ██████    ██████                        ┃  ██████ ██████    ██████                                  █████▀▀▄   █  ┃                        ┃
+┃  ██  ██ ██            ██ °C                     ┃      ██ ██  ██    ██     °C                                █▀   ██▄▄█   ┃                        ┃
+┃  ▀████▀ ▀████▀ ██     ██ ↑ 0.6                  ┃  ▀████▀ ▀████▀ ██ ▀████▀ ↓ 0.6                              ▀▀▄▄▀▀▀▀    ┃                        ┃
 ┃                                                 ┃                                                                         ┃                        ┃
 ┃  Mín 38.0 ├···················█·····┤ Máx 68.5  ┃  Mín 39.4 ├·····························█···················┤ Máx 71.0  ┃                        ┃
 ┃                                                 ┃                                                                         ┃                        ┃
@@ -198,16 +197,28 @@ fn tab_y_las_flechas_cambian_el_foco() {
 fn al_cambiar_el_foco_ninguna_fila_se_mueve() {
     for (ancho, alto) in [(150, 40), (120, 34), (100, 30), (80, 24)] {
         let mut d = como_en_el_diseno();
-        let sin_marca = |d: &mut Dashboard| {
+        let celdas = |d: &mut Dashboard| -> Vec<String> {
             let filas = pantalla(d, ancho, alto);
             assert!(filas[1].contains('►'), "sin color no se nota el foco");
-            filas[1..].join("\n").replace('►', " ")
+            let celdas = dibujar(d, ancho, alto).content;
+            let de_los_paneles = celdas.iter().skip(ancho.into());
+            de_los_paneles
+                .map(|celda| celda.symbol().replace('►', " "))
+                .collect()
         };
 
-        let antes = sin_marca(&mut d);
+        let antes = celdas(&mut d);
         apretar(&mut d, [KeyCode::Tab]);
 
-        assert_eq!(sin_marca(&mut d), antes, "{ancho}x{alto}");
+        // Lo único que aparece o se va es el ventilador chico, en un lugar vacío.
+        for (i, (antes, ahora)) in antes.iter().zip(celdas(&mut d)).enumerate() {
+            let es_del_ventilador = |celda: &str| [" ", "█", "▀", "▄"].contains(&celda);
+            let vacia = antes == " " || ahora == " ";
+            assert!(
+                *antes == ahora || (vacia && es_del_ventilador(antes) && es_del_ventilador(&ahora)),
+                "{ancho}x{alto}, celda {i}: {antes:?} y {ahora:?}"
+            );
+        }
     }
 }
 
@@ -277,6 +288,38 @@ fn hay_una_sola_cifra_encendida_y_es_la_del_foco() {
     let (encendida, apagada) = (token("fosforo-vivo"), token("ambar-trazo"));
     assert_eq!(cifras(), [apagada, encendida]);
     assert_eq!(cifras(), [encendida, apagada]);
+}
+
+/// Los paneles en los que se ve el ventilador chico: los de la GPU y el CPU.
+fn con_ventilador(d: &mut Dashboard, ancho: u16, alto: u16) -> [bool; 2] {
+    let pantalla = dibujar(d, ancho, alto);
+    let borde = (1..ancho)
+        .find(|x| pantalla[(*x, 1)].symbol() == "┳")
+        .unwrap();
+    let aro = token("cian-riel");
+    let hay = |desde: u16, hasta: u16| {
+        let mut celdas = pantalla.area.positions().filter(|p| p.y < alto - 6);
+        celdas.any(|p| (desde..hasta).contains(&p.x) && pantalla[p].fg == aro)
+    };
+    [hay(0, borde), hay(borde, ancho)]
+}
+
+#[test]
+fn el_panel_enfocado_muestra_su_ventilador_si_hay_lugar() {
+    let mut d = como_en_el_diseno();
+    assert_eq!(con_ventilador(&mut d, 150, 40), [false, true]);
+    apretar(&mut d, [KeyCode::Tab]);
+    assert_eq!(con_ventilador(&mut d, 150, 40), [true, false]);
+    // Más angosto no entra al lado de la cifra.
+    assert_eq!(con_ventilador(&mut d, 120, 34), [false, false]);
+}
+
+#[test]
+fn sin_lectura_del_ventilador_el_panel_no_lo_dibuja() {
+    let mut componentes = pc(NORMAL, NORMAL);
+    componentes[0].subcomponentes[0].sensores[0].lectura = None;
+    let mut d = abrir([componentes]);
+    assert_eq!(con_ventilador(&mut d, 150, 40), [false, false]);
 }
 
 #[test]
@@ -363,7 +406,7 @@ fn sin_temperatura_del_cpu_la_cifra_pasa_a_la_carga_y_lo_dice() {
 fn si_la_temperatura_vuelve_recupera_la_cifra() {
     let mut d = abrir([cpu_sin_driver(), cpu(NORMAL).into()]);
 
-    assert_eq!(panel_del_cpu(&mut d)[0], "Temperatura Tctl/Tdie");
+    assert!(panel_del_cpu(&mut d)[0].starts_with("Temperatura Tctl/Tdie "));
 }
 
 #[test]
@@ -423,7 +466,7 @@ fn la_estela_y_el_cambio_salen_de_las_lecturas_anteriores() {
 
     let filas = panel_del_cpu(&mut d);
 
-    assert!(filas[5].ends_with("= igual"), "{filas:#?}");
+    assert!(filas[5].contains("= igual "), "{filas:#?}");
     let regla = &filas[6];
     let marcas: String = regla.chars().filter(|c| "░▒▓█".contains(*c)).collect();
     // De izquierda a derecha: 40 (la más vieja), 50.01 encima de 50, y 60.

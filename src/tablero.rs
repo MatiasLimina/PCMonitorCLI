@@ -12,13 +12,12 @@ use crate::acomodo::{Acomodo, COLUMNAS, Direccion};
 use crate::acumulado::Acumulado;
 use crate::colores::{CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia};
 use crate::fuente::{Instantanea, Sensor};
-use crate::lienzo::{
-    SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
-};
+use crate::lienzo::{Talla, aclarar_borde, acortar, ancho, cifras, pon, vigas};
 use crate::marco::{self, ALTO_COMPLETO, ANCHO_COMPLETO, Ayuda, Marco, titulo};
 use crate::menu::Menu;
 use crate::principales::{Dato, Principales, con_articulo, primero_vivo};
 use crate::tarjetas::{Tarjetas, nombre_corto};
+use crate::ventilador::{self, EN_REPOSO};
 
 /// Con más de una fila de paneles, lo que necesita cada una: hasta cinco datos y los
 /// bordes.
@@ -647,6 +646,18 @@ impl Interior<'_> {
             None => String::new(),
         };
         pon(buffer, x, abajo, &texto, apoyo.bold());
+        let ocupado = x + ancho(&texto).max(ancho(sensor.tipo.unidad()));
+        let ocupado = ocupado.max(area.x + ancho(&rotulo));
+        // Al lado de la cifra mediana, y sin pisar la regla.
+        let diametro = 2 * (talla.alto() + 1);
+        if self.enfocado
+            && talla.alto() == Talla::MEDIANA.alto()
+            && ocupado + 2 + diametro <= area.right()
+            && self.principales.tiene_ventilador()
+        {
+            let x = area.right() - diametro;
+            ventilador::dibujar(buffer, x, y, diametro, EN_REPOSO);
+        }
 
         let y = area.y + alto - 1;
         self.principales.regla_larga(
@@ -683,86 +694,13 @@ impl Interior<'_> {
                 ..area
             };
             let es_la_cifra = encendido.is_some_and(|s| Some(&s.id) == dato.sensor.map(|s| &s.id));
-            self.fila(
-                buffer,
-                renglon,
-                *dato,
-                rotulo,
-                columna,
-                es_la_cifra && self.enfocado,
-            );
-        }
-    }
-
-    fn fila(
-        &self,
-        buffer: &mut Buffer,
-        area: Rect,
-        dato: Dato,
-        rotulo: &str,
-        columna: u16,
-        encendida: bool,
-    ) {
-        let (y, fin) = (area.y, area.right());
-        let apoyo = Style::new().fg(TINTA_APOYO);
-        let ciego = Style::new().fg(CIEGO);
-        // Rótulo, Lectura, unidad, cambio y una regla de al menos ocho columnas.
-        let entera = area.width >= columna + 23;
-        let Some((sensor, lectura)) = dato.vivo() else {
-            let motivo = self.principales.motivo(dato.papel);
-            if entera {
-                pon(buffer, area.x, y, rotulo, apoyo);
-                pon_a_la_derecha(buffer, area.x + columna + 7, y, SIN_VALOR, ciego.bold());
-                let lugar = area.width - columna - 8;
-                pon(
-                    buffer,
-                    area.x + columna + 8,
-                    y,
-                    &acortar(motivo, lugar),
-                    ciego,
-                );
-            } else {
-                // La raya y el motivo mandan sobre el nombre.
-                let texto = acortar(&format!("{SIN_VALOR} {motivo}"), area.width);
-                let lugar = area.width.saturating_sub(ancho(&texto) + 1);
-                pon(buffer, area.x, y, &acortar(rotulo, lugar), apoyo);
-                pon_a_la_derecha(buffer, fin, y, &texto, ciego);
-            }
-            return;
-        };
-
-        let color = if encendida {
-            FOSFORO_VIVO
-        } else {
-            familia(sensor.tipo).vivo
-        };
-        let valor = Style::new().fg(color).bold();
-        let numero = sensor.tipo.numero(lectura);
-        let unidad = sensor.tipo.unidad();
-        let cambio = self
-            .principales
-            .cambio(sensor)
-            .map_or(" ", |(marca, _)| marca);
-        if entera {
-            let x = area.x + columna;
-            pon(buffer, area.x, y, rotulo, apoyo);
-            pon_a_la_derecha(buffer, x + 7, y, &numero, valor);
-            pon(buffer, x + 8, y, unidad, ciego);
-            pon(buffer, x + 13, y, cambio, apoyo.bold());
-            let regla = Rect {
-                x: x + 15,
-                width: area.width - columna - 15,
-                ..area
+            let color = match dato.sensor {
+                _ if es_la_cifra && self.enfocado => FOSFORO_VIVO,
+                Some(sensor) => familia(sensor.tipo).vivo,
+                None => CIEGO,
             };
             self.principales
-                .regla(buffer, regla, sensor, Some(lectura), color);
-        } else {
-            let ocupa = ancho(&numero) + ancho(unidad) + 3;
-            let lugar = area.width.saturating_sub(ocupa + 1);
-            pon(buffer, area.x, y, &acortar(rotulo, lugar), apoyo);
-            let x = pon(buffer, fin.saturating_sub(ocupa), y, &numero, valor);
-            pon(buffer, x + 1, y, unidad, ciego);
-            pon_a_la_derecha(buffer, fin, y, cambio, apoyo.bold());
+                .fila(buffer, renglon, *dato, rotulo, columna, color);
         }
     }
 }

@@ -10,10 +10,11 @@ use crate::acumulado::Acumulado;
 use crate::colores::{CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::fuente::{Instantanea, Papel, Sensor};
 use crate::historial;
+use crate::instrumentos;
 use crate::lienzo::{
     SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
 };
-use crate::marco::{self, Ayuda, Marco, titulo};
+use crate::marco::{self, Ayuda, Marco, titulo, titulo_simple};
 use crate::principales::{Dato, Principales, con_articulo, papeles, sin_sensor};
 use crate::tarjetas::Tarjetas;
 
@@ -72,16 +73,49 @@ impl Grande {
             return;
         }
         let tarjeta = tarjetas.tarjeta(self.tarjeta);
-        vigas(buffer, &[zona]);
-        aclarar_borde(buffer, zona, TINTA_APOYO);
-        titulo(buffer, zona, self.tarjeta + 1, tarjeta, true);
         let principales = Principales {
             tarjeta,
             instantanea,
             acumulado,
         };
-        dibujar_cifra(buffer, zona, &principales);
+        let en_la_cifra = principales.en_grande();
+        let hay_lugar = marco.completo && zona.height >= instrumentos::ALTO_MINIMO;
+        let instrumentos = match en_la_cifra {
+            Some(dato) if hay_lugar => instrumentos::elegir(&principales, dato),
+            _ => vec![],
+        };
+        let (izquierda, derecha) = partir(zona, !instrumentos.is_empty());
+        let lugares = instrumentos::lugares(derecha, instrumentos.len());
+        let bordes: Vec<_> = lugares.iter().copied().chain([izquierda]).collect();
+        vigas(buffer, &bordes);
+        aclarar_borde(buffer, izquierda, TINTA_APOYO);
+        titulo(buffer, izquierda, self.tarjeta + 1, tarjeta, true);
+        if let Some(dato) = en_la_cifra {
+            let margen = if zona.width >= 120 { 4 } else { 2 };
+            dibujar_cifra(buffer, izquierda, margen, &principales, dato);
+        }
+        for (instrumento, lugar) in instrumentos.iter().zip(lugares) {
+            let texto = instrumento.titulo(lugar.width.saturating_sub(6));
+            titulo_simple(buffer, lugar, texto);
+            instrumento.dibujar(buffer, lugar, &principales);
+        }
     }
+}
+
+/// Separa la columna de los instrumentos de la de la cifra. Comparten el borde.
+fn partir(zona: Rect, con_instrumentos: bool) -> (Rect, Rect) {
+    let tercio = (f64::from(zona.width) * 0.34).round() as u16;
+    let ancho = if con_instrumentos { tercio.max(37) } else { 1 };
+    let izquierda = Rect {
+        width: zona.width - ancho + 1,
+        ..zona
+    };
+    let derecha = Rect {
+        x: izquierda.right() - 1,
+        width: ancho,
+        ..zona
+    };
+    (izquierda, derecha)
 }
 
 fn ayudas(tarjetas: usize) -> Vec<Ayuda> {
@@ -98,8 +132,13 @@ fn ayudas(tarjetas: usize) -> Vec<Ayuda> {
 }
 
 /// La cifra gigante, con qué mide arriba y el historial abajo.
-fn dibujar_cifra(buffer: &mut Buffer, lugar: Rect, principales: &Principales) {
-    let margen = if lugar.width >= 120 { 4 } else { 2 };
+fn dibujar_cifra(
+    buffer: &mut Buffer,
+    lugar: Rect,
+    margen: u16,
+    principales: &Principales,
+    dato: Dato,
+) {
     // Con alto de sobra, un renglón de aire en cada borde.
     let aire = u16::from(lugar.height >= 22);
     let area = Rect {
@@ -107,9 +146,6 @@ fn dibujar_cifra(buffer: &mut Buffer, lugar: Rect, principales: &Principales) {
         y: lugar.y + 1 + aire,
         width: lugar.width - 2 - 2 * margen,
         height: lugar.height - 2 - 2 * aire,
-    };
-    let Some(dato) = principales.en_grande() else {
-        return;
     };
     rotulo(buffer, area, dato);
     let mut y = area.y + 1;

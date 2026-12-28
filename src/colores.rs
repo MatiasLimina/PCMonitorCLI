@@ -10,10 +10,12 @@ pub const CHAPA: Color = Color::from_u32(0x28261c);
 const FILA_ACTIVA: Color = Color::from_u32(0x142326);
 pub const PISTA_CALOR: Color = Color::from_u32(0x2b1a0d);
 
+/// El aro del ventilador chico.
+pub const CIAN_RIEL: Color = Color::from_u32(0x1d6b6e);
 pub const CIAN_MARCO: Color = Color::from_u32(0x197679);
 pub const CIAN_VIGA: Color = Color::from_u32(0x20878a);
-const CIAN_FOCO: Color = Color::from_u32(0x269ea1);
-const CIAN_VIVO: Color = Color::from_u32(0x1bdcdf);
+pub const CIAN_FOCO: Color = Color::from_u32(0x269ea1);
+pub const CIAN_VIVO: Color = Color::from_u32(0x1bdcdf);
 
 /// De la línea del historial, decorativas.
 const SOMBRA_CALOR: Color = Color::from_u32(0x4a270f);

@@ -51,8 +51,8 @@ pub struct Tarjeta {
     pub nombre: String,
     /// Si está en la última Instantánea.
     pub presente: bool,
-    /// Su Sensor principal, si se lo vio alguna vez, sin la Lectura.
-    pub principal: Option<Sensor>,
+    /// Uno por cada dato principal que se vio alguna vez, sin la Lectura.
+    vistos: Vec<Sensor>,
 }
 
 impl Tarjeta {
@@ -69,14 +69,42 @@ impl Tarjeta {
         if let Some(componente) = propios.iter().find(con_uso).or(propios.first()) {
             self.nombre = componente.nombre.trim().into();
         }
-        let principal = papeles(self.clase).first();
-        if let Some(sensor) = principal.and_then(|p| propios.iter().find_map(|c| con_papel(c, *p)))
-        {
-            self.principal = Some(Sensor {
-                lectura: None,
-                ..sensor.clone()
-            });
+        if !self.presente {
+            return;
         }
+        for papel in papeles(self.clase) {
+            if let Some(sensor) = self.con_papel(todos, *papel).first() {
+                self.vistos.retain(|visto| visto.papel != Some(*papel));
+                self.vistos.push(Sensor {
+                    lectura: None,
+                    ..(*sensor).clone()
+                });
+            }
+        }
+    }
+
+    /// El último Sensor que se vio con ese papel, sin la Lectura.
+    pub fn visto(&self, papel: Papel) -> Option<&Sensor> {
+        self.vistos.iter().find(|visto| visto.papel == Some(papel))
+    }
+
+    /// Los Sensores de una Instantánea que tienen ese papel para esta tarjeta.
+    pub fn con_papel<'a>(&self, todos: &'a [Componente], papel: Papel) -> Vec<&'a Sensor> {
+        // Al ventilador del CPU lo mide la placa, también si lo muestra el CPU.
+        let de_la_placa = matches!(
+            papel,
+            Papel::VentiladorDeCpu | Papel::ControlDeVentiladorDeCpu
+        );
+        let componentes: Vec<_> = if de_la_placa {
+            let placas = todos.iter();
+            placas
+                .filter(|c| c.clase == ClaseDeComponente::PlacaMadre)
+                .collect()
+        } else {
+            self.componentes(todos).collect()
+        };
+        let sensores = componentes.into_iter();
+        sensores.flat_map(|c| con_papel(c, papel)).collect()
     }
 }
 
@@ -97,7 +125,7 @@ impl Tarjetas {
                         clase,
                         nombre: String::new(),
                         presente: true,
-                        principal: None,
+                        vistos: vec![],
                     });
                 }
             }
