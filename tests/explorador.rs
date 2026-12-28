@@ -6,11 +6,13 @@ mod comun;
 use std::time::{Duration, Instant};
 
 use comun::{
-    NORMAL, abrir, apretar, componente, con_muchos, disco, instantanea, pantalla, pc, ram, sensor,
-    tecla,
+    NORMAL, abrir, apretar, componente, con_muchos, de_clase, disco, instantanea, paneles,
+    pantalla, pc, principal, ram, sensor, tecla,
 };
 use pcmonitor::dashboard::{Dashboard, Orden};
-use pcmonitor::fuente::{Componente, ErrorFatal, Id, Sensor, TipoDeSensor};
+use pcmonitor::fuente::{
+    ClaseDeComponente, Componente, ErrorFatal, Id, Papel, Sensor, TipoDeSensor,
+};
 use ratatui::crossterm::event::KeyCode::{
     BackTab, Backspace, Char, Down, End, Enter, Esc, Home, Left, PageDown, Right, Tab, Up,
 };
@@ -725,4 +727,92 @@ fn una_lectura_larguisima_no_rompe_una_ventana_angosta() {
     for ancho in 1..=120 {
         pantalla(&mut d, ancho, 24);
     }
+}
+
+#[test]
+fn el_sensor_abierto_desde_el_explorador_sigue_en_la_cifra_si_cambia_el_de_por_defecto() {
+    let mut sin_temperatura = todo();
+    for sensor in sin_temperatura.iter_mut().flat_map(|c| &mut c.sensores) {
+        if sensor.nombre == "Tctl/Tdie" {
+            sensor.lectura = None;
+        }
+    }
+    let (mut d, inicio) = con_lo_que_viene(vec![sin_temperatura, todo()]);
+    escribir(&mut d, "cpu carga");
+    // Sin temperatura, la Carga es también la cifra por defecto: no hay a qué volver.
+    apretar(&mut d, [Down, Enter]);
+    assert!(texto(&mut d).contains("Carga  Total"));
+    assert!(!texto(&mut d).contains("por defecto"));
+    // La pidió el usuario: no está ahí de reemplazo.
+    assert!(!texto(&mut d).contains("mientras tanto"));
+
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+    let despues = texto(&mut d);
+    assert!(despues.contains("Carga  Total"), "{despues}");
+    assert!(despues.contains("por defecto"), "{despues}");
+}
+
+#[test]
+fn si_el_sensor_abierto_desde_el_explorador_desaparece_no_lo_reemplaza_otro() {
+    let placa = |ventiladores: &[&str]| {
+        let ventiladores = ventiladores.iter().map(|nombre| {
+            let (tipo, papel) = (TipoDeSensor::Ventilador, Papel::Ventilador);
+            principal("placa", nombre, tipo, papel, 900.0)
+        });
+        let placa = componente("Placa X", ventiladores.collect(), vec![]);
+        vec![de_clase(ClaseDeComponente::PlacaMadre, placa)]
+    };
+    let antes = placa(&["System Fan #1", "System Fan #2"]);
+    let (mut d, inicio) = con_lo_que_viene(vec![antes, placa(&["System Fan #2"])]);
+    escribir(&mut d, "#1");
+    apretar(&mut d, [Down, Enter]);
+
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+    let despues = texto(&mut d);
+    assert!(despues.contains("Ventilador  System Fan #1"), "{despues}");
+    assert!(despues.contains("—  sin Lectura"), "{despues}");
+}
+
+#[test]
+fn p_no_fija_el_dato_principal_de_un_componente_que_no_esta() {
+    let sin_disco = || {
+        let mut componentes = todo();
+        componentes.retain(|c| c.nombre != "Disco A");
+        componentes
+    };
+    let (mut d, inicio) = con_lo_que_viene(vec![todo(), sin_disco(), todo()]);
+    // La quinta tarjeta: GPU, CPU, placa, RAM y el disco.
+    apretar(&mut d, [Esc, Char('5'), Char('5')]);
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+    apretar(&mut d, [Char('p')]);
+    assert!(aviso(&mut d).contains("siempre está"), "{}", aviso(&mut d));
+
+    apretar(&mut d, [Esc]);
+    let ausente = panel(&mut d, "Disco A").join("\n");
+    assert!(!ausente.contains("Compuesta"), "{ausente}");
+}
+
+#[test]
+fn volver_al_tablero_por_el_explorador_enfoca_lo_ultimo_que_se_agrando() {
+    let mut d = abrir([todo()]);
+    let mut enfocado = |teclas: &[_]| {
+        apretar(&mut d, teclas.iter().copied());
+        let mut paneles = paneles(&mut d).into_iter();
+        paneles.find(|p| p.starts_with('►')).unwrap()
+    };
+    // Agranda el CPU, pasa a la GPU y sale con la barra.
+    let foco = enfocado(&[Char('2'), Enter, Char('1'), Char('/'), Esc]);
+    assert!(foco.starts_with("►1 "), "{foco}");
+    // Abre un Sensor de la GPU desde el explorador y sale con Esc.
+    let foco = enfocado(&[Char('2'), Char('/'), Down, Enter, Esc, Esc]);
+    assert!(foco.starts_with("►1 "), "{foco}");
+}
+
+#[test]
+fn un_aviso_en_una_ventana_sin_ancho_no_cierra_la_app() {
+    let mut d = explorar([todo()]);
+    apretar(&mut d, [Down, Char('p')]);
+    pantalla(&mut d, 1, 10);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(0, 10)).unwrap();
+    terminal.draw(|frame| d.dibujar(frame)).unwrap();
 }

@@ -73,6 +73,8 @@ struct EnLaCifra<'a> {
     sensor: Option<&'a Sensor>,
     papel: Option<Papel>,
     origen: Option<&'a str>,
+    /// Si la pidió el usuario. Si no, puede estar de reemplazo del dato principal.
+    pedida: bool,
     /// Si la puso el usuario y hay otra a la que volver.
     elegida: bool,
 }
@@ -86,12 +88,14 @@ impl Grande {
         }
     }
 
-    /// Con ese Sensor en la cifra.
+    /// Con ese Sensor en la cifra, aunque sea el que va por defecto: si después cambia el
+    /// de por defecto, la cifra sigue siendo la que se pidió.
     pub fn con_sensor(sujeto: Sujeto, sensor: &Sensor, contexto: Contexto) -> Self {
         let mut grande = Self::new(sujeto);
         let clave = grande.sujeto.posicion();
         let principales = grande.sujeto.principales(contexto);
-        elegir(&mut grande.elecciones, clave, &principales, sensor);
+        let eleccion = Eleccion::new(&principales, sensor);
+        grande.elecciones.insert(clave, eleccion);
         grande
     }
 
@@ -347,19 +351,22 @@ fn elegir(
 
 /// La elegida o, si no hay, la de siempre.
 fn en_la_cifra<'a>(eleccion: Option<&'a Eleccion>, principales: &Principales<'a>) -> EnLaCifra<'a> {
+    let dato = principales.en_grande();
     if let Some(Eleccion { sensor, origen }) = eleccion {
+        let por_defecto = dato.is_some_and(|dato| dato.es(Some(sensor)));
         return EnLaCifra {
             sensor: Some(principales.sensor(&sensor.id).unwrap_or(sensor)),
             papel: sensor.papel,
             origen: origen.as_deref(),
-            elegida: !papeles(principales.tarjeta.clase).is_empty(),
+            pedida: true,
+            elegida: !por_defecto && !papeles(principales.tarjeta.clase).is_empty(),
         };
     }
-    let dato = principales.en_grande();
     EnLaCifra {
         sensor: dato.and_then(|dato| dato.sensor),
         papel: dato.map(|dato| dato.papel),
         origen: None,
+        pedida: false,
         elegida: false,
     }
 }
@@ -452,7 +459,7 @@ fn dibujar_cifra(
     let principal = papeles(principales.tarjeta.clase).first();
     if let (Some(falta), Some(esta)) = (principal, en_la_cifra.papel)
         && *falta != esta
-        && !en_la_cifra.elegida
+        && !en_la_cifra.pedida
     {
         let aviso = aviso_de_reemplazo(principales, *falta, esta, area.width);
         pon(buffer, area.x, y, &aviso, Style::new().fg(TINTA_FRIA));
