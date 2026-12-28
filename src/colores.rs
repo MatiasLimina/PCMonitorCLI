@@ -7,7 +7,7 @@ use crate::fuente::TipoDeSensor;
 
 pub const GRAFITO: Color = Color::from_u32(0x080c0e);
 pub const CHAPA: Color = Color::from_u32(0x28261c);
-const FILA_ACTIVA: Color = Color::from_u32(0x142326);
+pub const FILA_ACTIVA: Color = Color::from_u32(0x142326);
 pub const PISTA_CALOR: Color = Color::from_u32(0x2b1a0d);
 
 /// El aro del ventilador chico.

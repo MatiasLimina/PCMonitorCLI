@@ -70,7 +70,9 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 | `R` | Vuelve al acomodo inicial |
 | `/` | Muestra todos los Sensores en un árbol; ahí, `v` lo cambia por dos paneles |
 | `v` | En el tablero y en grande, frena el ventilador o lo suelta |
-| `Esc` | Vuelve al tablero |
+| `s`, `↓` | En grande, abren la lista de Sensores |
+| `0` | En grande, vuelve a los datos por defecto |
+| `Esc` | Cierra la lista de Sensores, si está abierta; si no, vuelve al tablero |
 | `r` | Reinicia Mín, Máx y el historial |
 | `q`, `Ctrl+C` | Cierran la app |
 
@@ -84,6 +86,8 @@ Desde 120x34, al lado de la cifra están los otros datos principales:
 | Placa | Los demás ventiladores y las temperaturas |
 | RAM | Los GB ocupados y libres, en bloques de 1 GB. Si no entran, cada bloque vale más y lo dice |
 | Disco | La lectura y la escritura, de 0 a su Máx |
+
+Abajo dice cuántos Sensores más tiene ese Componente. `s` abre la lista: primero los datos por defecto y después el resto, por Tipo de sensor. Se recorre con las flechas, `RePág`, `AvPág`, `Inicio` y `Fin`; `Enter` pone el Sensor elegido en la cifra y `Esc` cierra sin cambiar nada. La lista de la RAM incluye los módulos y la memoria virtual. Lo que elegiste se olvida al volver al tablero.
 
 El ventilador del CPU lo mide la placa; si su nombre no se reconoce, no se muestra y otro dato toma su lugar. En 0 RPM dice "detenido". Un dato que no se puede leer se ve como "—", con la causa: "falta PawnIO", por ejemplo.
 

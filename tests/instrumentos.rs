@@ -76,6 +76,8 @@ fn instrumentos(d: &mut Dashboard, ancho: u16, alto: u16) -> Vec<(String, Vec<St
             _ => break,
         }
     }
+    // El renglón de la lista de Sensores no lleva título.
+    hallados.retain(|(titulo, _)| !titulo.is_empty());
     hallados
 }
 
@@ -216,7 +218,8 @@ fn si_queda_uno_solo_ocupa_todo_el_alto() {
     let mut d = en_grande([sin_papel(cinco(), Papel::EscrituraDeDisco)], '5');
     let hallados = instrumentos(&mut d, 150, 40);
     assert_eq!(hallados.len(), 1);
-    assert_eq!(hallados[0].1.len(), 31);
+    // Menos los dos del renglón de la lista.
+    assert_eq!(hallados[0].1.len(), 29);
 }
 
 /// Las columnas del gráfico que tienen alguna parte pintada, y cuántas medias celdas de

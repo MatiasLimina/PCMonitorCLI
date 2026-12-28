@@ -68,6 +68,10 @@ _Avoid_: Zoom, detalle, pantalla completa
 El dibujo que acompaña a la cifra En grande con otro dato principal del Componente: el ventilador, el gráfico de uso, los bloques de memoria. Cuáles son depende de la clase.
 _Avoid_: Indicador, gauge, medidor
 
+**Datos por defecto**:
+Los datos principales que se ven En grande al entrar: el de la cifra y los de los Instrumentos. El usuario puede poner otro Sensor en la cifra y volver a ellos; la elección se olvida al salir de la vista.
+_Avoid_: Valores iniciales, preferidos
+
 **Acomodo**:
 Qué Paneles hay en el Tablero, en qué orden y con qué ancho. El inicial es el que se ve al abrir la app por primera vez.
 _Avoid_: Disposición, layout, distribución

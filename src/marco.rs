@@ -7,7 +7,7 @@ use ratatui::style::Style;
 
 use crate::colores::{CHAPA, GRAFITO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO};
 use crate::lienzo::{acortar, ancho, pon, pon_a_la_derecha};
-use crate::tarjetas::{Tarjeta, Tarjetas};
+use crate::tarjetas::Tarjetas;
 
 /// Desde este tamaño entra la disposición completa, con las tarjetas al pie.
 pub const ANCHO_COMPLETO: u16 = 120;
@@ -128,12 +128,10 @@ pub fn titulo_simple(buffer: &mut Buffer, lugar: Rect, texto: &str) {
     pon(buffer, lugar.x + 2, lugar.y, &texto, estilo);
 }
 
-/// Va grabado en la viga. El del foco lleva `►` y los colores invertidos.
-pub fn titulo(buffer: &mut Buffer, lugar: Rect, numero: usize, tarjeta: &Tarjeta, enfocado: bool) {
-    let nombre = acortar(
-        &format!("{numero} {}", tarjeta.nombre),
-        lugar.width.saturating_sub(6),
-    );
+/// Va grabado en la viga. El del foco lleva `►` y los colores invertidos. A la derecha va
+/// la primera de las `notas` que entre.
+pub fn titulo(buffer: &mut Buffer, lugar: Rect, texto: &str, notas: &[&str], enfocado: bool) {
+    let nombre = acortar(texto, lugar.width.saturating_sub(6));
     let (marca, estilo) = if enfocado {
         ("►", Style::new().fg(GRAFITO).bg(TINTA_APOYO))
     } else {
@@ -141,9 +139,9 @@ pub fn titulo(buffer: &mut Buffer, lugar: Rect, numero: usize, tarjeta: &Tarjeta
     };
     let texto = format!("{marca}{nombre} ");
     let fin = pon(buffer, lugar.x + 2, lugar.y, &texto, estilo.bold());
-    let clase = format!(" {} ", tarjeta.clase.nombre());
-    if fin + ancho(&clase) + 3 < lugar.right() {
+    let mut notas = notas.iter().map(|nota| format!(" {nota} "));
+    if let Some(nota) = notas.find(|nota| fin + ancho(nota) + 3 < lugar.right()) {
         let estilo = Style::new().fg(TINTA_APOYO).bg(CHAPA);
-        pon_a_la_derecha(buffer, lugar.right() - 2, lugar.y, &clase, estilo);
+        pon_a_la_derecha(buffer, lugar.right() - 2, lugar.y, &nota, estilo);
     }
 }
