@@ -198,6 +198,11 @@ impl Dashboard {
             }
             _ if self.vista == Vista::Explorador => self.explorar(tecla),
             KeyCode::Char('/') => {
+                if let (Vista::EnGrande, Some(tarjeta)) =
+                    (self.vista, self.grande.sujeto.posicion())
+                {
+                    self.tablero.enfocar(tarjeta);
+                }
                 self.vista = Vista::Explorador;
                 self.explorador.abrir(&Contexto {
                     tarjetas: &self.tarjetas,
@@ -338,6 +343,9 @@ impl Dashboard {
 
     /// El escenario va primero para que se lea aunque la terminal sea angosta.
     fn cabecera(&self, buffer: &mut Buffer, area: Rect) {
+        if area.is_empty() {
+            return;
+        }
         let y = area.y;
         let chapa = Style::new().bg(CHAPA);
         let nombre = chapa.fg(TINTA_MANDO).bold();

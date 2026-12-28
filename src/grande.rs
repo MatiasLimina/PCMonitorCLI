@@ -86,12 +86,14 @@ impl Grande {
         }
     }
 
-    /// Con ese Sensor en la cifra.
+    /// Con ese Sensor en la cifra, aunque sea el que va por defecto: si después cambia el
+    /// de por defecto, la cifra sigue siendo la que se pidió.
     pub fn con_sensor(sujeto: Sujeto, sensor: &Sensor, contexto: Contexto) -> Self {
         let mut grande = Self::new(sujeto);
         let clave = grande.sujeto.posicion();
         let principales = grande.sujeto.principales(contexto);
-        elegir(&mut grande.elecciones, clave, &principales, sensor);
+        let eleccion = Eleccion::new(&principales, sensor);
+        grande.elecciones.insert(clave, eleccion);
         grande
     }
 
@@ -347,15 +349,16 @@ fn elegir(
 
 /// La elegida o, si no hay, la de siempre.
 fn en_la_cifra<'a>(eleccion: Option<&'a Eleccion>, principales: &Principales<'a>) -> EnLaCifra<'a> {
+    let dato = principales.en_grande();
     if let Some(Eleccion { sensor, origen }) = eleccion {
+        let por_defecto = dato.is_some_and(|dato| dato.es(Some(sensor)));
         return EnLaCifra {
             sensor: Some(principales.sensor(&sensor.id).unwrap_or(sensor)),
             papel: sensor.papel,
             origen: origen.as_deref(),
-            elegida: !papeles(principales.tarjeta.clase).is_empty(),
+            elegida: !por_defecto && !papeles(principales.tarjeta.clase).is_empty(),
         };
     }
-    let dato = principales.en_grande();
     EnLaCifra {
         sensor: dato.and_then(|dato| dato.sensor),
         papel: dato.map(|dato| dato.papel),

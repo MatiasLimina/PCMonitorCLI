@@ -181,9 +181,10 @@ impl<'a> Principales<'a> {
         papeles.map(|papel| self.dato(*papel)).collect()
     }
 
-    /// Si es uno de los que siempre se ven en su panel.
+    /// Si es uno de los que siempre se ven en su panel, aunque ahora no esté.
     pub fn es_principal(&self, sensor: &Sensor) -> bool {
-        self.datos().into_iter().any(|dato| dato.es(Some(sensor)))
+        let mut papeles = papeles(self.tarjeta.clase).iter();
+        papeles.any(|papel| self.dato_o_visto(*papel).es(Some(sensor)))
     }
 
     /// El dato principal o, si no tiene Lectura, la Carga. Si faltan las dos, el
