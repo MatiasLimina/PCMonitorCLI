@@ -158,23 +158,16 @@ impl Tablero {
         let id = eleccion.sensor.id.clone();
         let sensor = eleccion.nombre();
         let panel = nombre(contexto.tarjetas, tarjeta);
-        let es_principal = contexto.principales(tarjeta).es_principal(&eleccion.sensor);
-        let ya_estaba = es_principal || self.acomodo.esta_fijado(&id);
-        if self.acomodo.tiene(tarjeta) {
-            if es_principal {
-                self.avisar(format!("\"{sensor}\" siempre está en el panel {panel}"));
-            } else if ya_estaba {
-                self.aplicar(self.acomodo.sin_fijado(&id));
-                self.avisar(format!("\"{sensor}\" salió del panel {panel}"));
-            } else {
-                let nuevo = self.acomodo.con_fijado(tarjeta, eleccion);
-                if self.entra(&nuevo) {
-                    self.aplicar(nuevo);
-                    self.avisar(format!("\"{sensor}\" quedó en el panel {panel}"));
-                } else {
-                    self.avisar("No hay alto para fijarlo: agrandá la ventana");
-                }
-            }
+        let principales = contexto.principales(tarjeta);
+        let ya_estaba = self.en_su_panel(&principales, &eleccion.sensor);
+        let con_panel = self.acomodo.tiene(tarjeta);
+        if con_panel && principales.es_principal(&eleccion.sensor) {
+            self.avisar(format!("\"{sensor}\" siempre está en el panel {panel}"));
+            return;
+        }
+        if con_panel && ya_estaba {
+            self.aplicar(self.acomodo.sin_fijado(&id));
+            self.avisar(format!("\"{sensor}\" salió del panel {panel}"));
             return;
         }
         let mut nuevo = self.acomodo.con_panel_de(tarjeta);
@@ -183,8 +176,13 @@ impl Tablero {
         }
         if self.entra(&nuevo) {
             self.aplicar(nuevo);
-            let que = if ya_estaba { "ya estaba" } else { "fijado" };
-            self.avisar(format!("\"{sensor}\" {que}. {panel} entró al tablero"));
+            self.avisar(match (con_panel, ya_estaba) {
+                (true, _) => format!("\"{sensor}\" quedó en el panel {panel}"),
+                (false, true) => format!("\"{sensor}\" ya estaba. {panel} entró al tablero"),
+                (false, false) => format!("\"{sensor}\" fijado. {panel} entró al tablero"),
+            });
+        } else if con_panel {
+            self.avisar("No hay alto para fijarlo: agrandá la ventana");
         } else {
             self.avisar("No entra otro panel: agrandá la ventana");
         }

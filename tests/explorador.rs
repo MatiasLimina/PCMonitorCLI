@@ -76,7 +76,7 @@ fn nombre(fila: &str) -> String {
     nombre.split("  ").next().unwrap().to_string()
 }
 
-/// El Sensor marcado.
+/// El Sensor elegido en la lista.
 fn elegido(d: &mut Dashboard) -> String {
     let filas = tabla(d);
     let elegidos: Vec<_> = filas.iter().filter(|f| f.starts_with('►')).collect();
@@ -610,7 +610,7 @@ fn sin_panel_posible_p_lo_avisa() {
 }
 
 #[test]
-fn en_grande_p_fija_el_de_la_cifra_o_el_marcado_en_la_lista() {
+fn en_grande_p_fija_el_de_la_cifra_o_el_elegido_en_la_lista() {
     let mut d = explorar([todo()]);
     escribir(&mut d, "caliente");
     apretar(&mut d, [Enter, Enter, Char('p')]);
@@ -620,18 +620,18 @@ fn en_grande_p_fija_el_de_la_cifra_o_el_marcado_en_la_lista() {
     );
 
     apretar(&mut d, [Char('s')]);
-    let marcado = |d: &mut Dashboard| {
+    let fijado = |d: &mut Dashboard| {
         let filas = pantalla(d, 150, 40);
         let fila = filas
             .iter()
             .find(|f| f.contains("cifra") && f.contains("Punto caliente"));
         fila.unwrap().contains('■')
     };
-    assert!(marcado(&mut d));
+    assert!(fijado(&mut d));
     assert!(texto(&mut d).contains("■ en su panel"));
     // La lista sigue abierta.
     apretar(&mut d, [Char('p')]);
-    assert!(!marcado(&mut d));
+    assert!(!fijado(&mut d));
     assert_eq!(
         aviso(&mut d),
         "\"Punto caliente\" salió del panel NVIDIA GeForce GTX 1650"

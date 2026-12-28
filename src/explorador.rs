@@ -30,7 +30,7 @@ const ALTO_DE_LOS_TIPOS: u16 = TipoDeSensor::TODOS.len() as u16 + 3;
 
 /// Un Componente de primer nivel.
 #[derive(Clone, PartialEq)]
-pub enum De {
+pub enum Raiz {
     /// La posición de su tarjeta. Toda la RAM comparte una.
     Tarjeta(usize),
     /// Los de clase "Otro".
@@ -40,14 +40,14 @@ pub enum De {
 /// Lo que el explorador no puede hacer solo.
 pub enum Pedido<'a> {
     Volver,
-    Agrandar(De, &'a Sensor),
+    Agrandar(Raiz, &'a Sensor),
     /// En el panel de su Componente. Si ya estaba, soltarlo.
-    Fijar(De, &'a Sensor),
+    Fijar(Raiz, &'a Sensor),
 }
 
 /// Los Sensores propios de un Componente o de un subcomponente.
 struct Grupo<'a> {
-    de: De,
+    de: Raiz,
     /// Desde el Componente de primer nivel: "Placa madre › Super I/O".
     camino: String,
     clase: ClaseDeComponente,
@@ -57,7 +57,7 @@ struct Grupo<'a> {
 
 impl<'a> Grupo<'a> {
     /// Los de un Componente de primer nivel, sin los que no tienen Sensores.
-    fn todos(de: &De, componente: &'a Componente) -> Vec<Self> {
+    fn todos(de: &Raiz, componente: &'a Componente) -> Vec<Self> {
         let mut grupos = Vec::new();
         Self::agregar(&mut grupos, de, componente.clase, "", componente);
         grupos
@@ -65,7 +65,7 @@ impl<'a> Grupo<'a> {
 
     fn agregar(
         grupos: &mut Vec<Self>,
-        de: &De,
+        de: &Raiz,
         clase: ClaseDeComponente,
         padre: &str,
         componente: &'a Componente,
@@ -90,8 +90,8 @@ impl<'a> Grupo<'a> {
     /// El título, con el número de la tarjeta si tiene.
     fn titulo(&self) -> String {
         match self.de {
-            De::Tarjeta(posicion) => format!("{} {}", posicion + 1, self.camino),
-            De::SinTarjeta(_) => self.camino.clone(),
+            Raiz::Tarjeta(posicion) => format!("{} {}", posicion + 1, self.camino),
+            Raiz::SinTarjeta(_) => self.camino.clone(),
         }
     }
 }
@@ -107,23 +107,24 @@ fn grupos<'a>(contexto: &Contexto<'a>) -> Vec<Grupo<'a>> {
     let con_tarjeta = (0..contexto.tarjetas.cantidad()).flat_map(|posicion| {
         let tarjeta = contexto.tarjetas.tarjeta(posicion);
         let componentes = tarjeta.componentes(&contexto.instantanea.componentes);
-        componentes.flat_map(move |c| Grupo::todos(&De::Tarjeta(posicion), c))
+        componentes.flat_map(move |c| Grupo::todos(&Raiz::Tarjeta(posicion), c))
     });
-    let otros = sin_tarjeta(contexto).flat_map(|c| Grupo::todos(&De::SinTarjeta(c.id.clone()), c));
+    let otros =
+        sin_tarjeta(contexto).flat_map(|c| Grupo::todos(&Raiz::SinTarjeta(c.id.clone()), c));
     con_tarjeta.chain(otros).collect()
 }
 
 /// Los Componentes por los que se puede filtrar, con su nombre.
-fn componentes(contexto: &Contexto) -> Vec<(De, String)> {
+fn componentes(contexto: &Contexto) -> Vec<(Raiz, String)> {
     let tarjetas = contexto.tarjetas;
     let con_tarjeta = (0..tarjetas.cantidad()).map(|posicion| {
         (
-            De::Tarjeta(posicion),
+            Raiz::Tarjeta(posicion),
             tarjetas.tarjeta(posicion).nombre.clone(),
         )
     });
     let otros =
-        sin_tarjeta(contexto).map(|c| (De::SinTarjeta(c.id.clone()), c.nombre.trim().into()));
+        sin_tarjeta(contexto).map(|c| (Raiz::SinTarjeta(c.id.clone()), c.nombre.trim().into()));
     con_tarjeta.chain(otros).collect()
 }
 
@@ -147,7 +148,7 @@ struct Filtro {
     texto: String,
     tipo: Option<TipoDeSensor>,
     /// Con su nombre, por si deja de estar.
-    componente: Option<(De, String)>,
+    componente: Option<(Raiz, String)>,
 }
 
 /// Un Sensor y qué partes del filtro cumple.
@@ -345,7 +346,7 @@ impl Explorador {
             }
             KeyCode::Char(numero @ '1'..='9') => {
                 let posicion = contexto.tarjetas.con_numero(numero)?;
-                let de = De::Tarjeta(posicion);
+                let de = Raiz::Tarjeta(posicion);
                 let nombre = contexto.tarjetas.tarjeta(posicion).nombre.clone();
                 let elegido = self.filtro.componente.take();
                 let repetido = elegido.is_some_and(|(elegido, _)| elegido == de);
@@ -384,11 +385,11 @@ impl Explorador {
         let del_filtro = self.filtro.componente.as_ref().map(|(de, _)| de);
         if let Some(pie) = marco.pie {
             let enfocada = match del_filtro {
-                Some(De::Tarjeta(posicion)) => Some(*posicion),
+                Some(Raiz::Tarjeta(posicion)) => Some(*posicion),
                 _ => None,
             };
             let coinciden = |posicion| {
-                let de = De::Tarjeta(posicion);
+                let de = Raiz::Tarjeta(posicion);
                 let filas = filas.iter().filter(|f| f.texto && f.tipo);
                 let cantidad = filas.filter(|f| grupos[f.grupo].de == de).count();
                 vec![format!("coinciden {cantidad}")]
@@ -540,8 +541,8 @@ impl Explorador {
         }];
         opciones.extend(componentes.iter().map(|(de, nombre)| {
             let numero = match de {
-                De::Tarjeta(posicion) => (posicion + 1).to_string(),
-                De::SinTarjeta(_) => String::new(),
+                Raiz::Tarjeta(posicion) => (posicion + 1).to_string(),
+                Raiz::SinTarjeta(_) => String::new(),
             };
             let caben = lugar.width - 10 - digitos as u16;
             Opcion {
@@ -671,12 +672,12 @@ impl Explorador {
                 continue;
             };
             let (motivo, fijo) = match grupo.de {
-                De::Tarjeta(posicion) => {
+                Raiz::Tarjeta(posicion) => {
                     let principales = contexto.principales(posicion);
                     let fijo = tablero.en_su_panel(&principales, sensor);
                     (principales.motivo_de(sensor), fijo)
                 }
-                De::SinTarjeta(_) => ("sin Lectura", false),
+                Raiz::SinTarjeta(_) => ("sin Lectura", false),
             };
             let elegido = es_el_elegido(sensor);
             if elegido {

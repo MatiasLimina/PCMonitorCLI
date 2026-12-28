@@ -233,8 +233,11 @@ impl Acomodo {
         nuevo
     }
 
-    /// Lo mismo, sin mover el foco.
+    /// Con un panel de esa tarjeta, si no estaba. No mueve el foco.
     pub fn con_panel_de(&self, tarjeta: usize) -> Self {
+        if self.tiene(tarjeta) {
+            return self.clone();
+        }
         Self {
             foco: self.foco,
             ..self.con(tarjeta)

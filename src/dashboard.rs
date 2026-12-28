@@ -11,7 +11,7 @@ use crate::acumulado::Acumulado;
 use crate::colores::{
     CHAPA, FOSFORO_VIVO, GRAFITO, PISTA_CALOR, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO,
 };
-use crate::explorador::{De, Explorador, Pedido};
+use crate::explorador::{Explorador, Pedido, Raiz};
 use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
 use crate::grande::{Grande, Sujeto};
 use crate::lienzo::{ancho, pon, pon_a_la_derecha};
@@ -67,7 +67,7 @@ pub struct Dashboard {
     tablero: Tablero,
     grande: Grande,
     /// Desde dónde se abrió la vista en grande: ahí vuelve `Esc`.
-    volver: Vista,
+    vista_anterior: Vista,
     explorador: Explorador,
     /// En la cabecera, hasta la próxima tecla o hasta que venza.
     aviso: Option<Aviso>,
@@ -100,7 +100,7 @@ impl Dashboard {
             tarjetas: Tarjetas::default(),
             tablero: Tablero::default(),
             grande: Grande::new(Sujeto::Tarjeta(0)),
-            volver: Vista::Tablero,
+            vista_anterior: Vista::Tablero,
             explorador: Explorador::default(),
             aviso: None,
             rotor: Rotor::new(con_animaciones),
@@ -211,7 +211,7 @@ impl Dashboard {
             }
             // Con la lista abierta, la cierra.
             KeyCode::Esc if self.vista == Vista::EnGrande && !self.grande.eligiendo() => {
-                self.vista = self.volver;
+                self.vista = self.vista_anterior;
                 if let (Vista::Tablero, Some(tarjeta)) = (self.vista, self.grande.sujeto.posicion())
                 {
                     self.tablero.enfocar(tarjeta);
@@ -249,7 +249,7 @@ impl Dashboard {
 
     fn agrandar(&mut self, grande: Grande) {
         self.grande = grande;
-        self.volver = self.vista;
+        self.vista_anterior = self.vista;
         self.vista = Vista::EnGrande;
     }
 
@@ -268,18 +268,20 @@ impl Dashboard {
             Some(Pedido::Volver) => self.vista = Vista::Tablero,
             Some(Pedido::Agrandar(de, sensor)) => {
                 let sujeto = match de {
-                    De::Tarjeta(tarjeta) => Some(Sujeto::Tarjeta(tarjeta)),
-                    De::SinTarjeta(id) => componente(id).map(Tarjeta::new).map(Sujeto::SinTarjeta),
+                    Raiz::Tarjeta(tarjeta) => Some(Sujeto::Tarjeta(tarjeta)),
+                    Raiz::SinTarjeta(id) => {
+                        componente(id).map(Tarjeta::new).map(Sujeto::SinTarjeta)
+                    }
                 };
                 if let Some(sujeto) = sujeto {
                     self.agrandar(Grande::con_sensor(sujeto, sensor, contexto));
                 }
             }
-            Some(Pedido::Fijar(De::Tarjeta(tarjeta), sensor)) => {
+            Some(Pedido::Fijar(Raiz::Tarjeta(tarjeta), sensor)) => {
                 let eleccion = Eleccion::new(&contexto.principales(tarjeta), sensor);
                 self.tablero.fijar(tarjeta, eleccion, &contexto);
             }
-            Some(Pedido::Fijar(De::SinTarjeta(id), _)) => {
+            Some(Pedido::Fijar(Raiz::SinTarjeta(id), _)) => {
                 if let Some(componente) = componente(id) {
                     self.avisar(sin_panel(componente.nombre.trim()));
                 }
@@ -323,7 +325,7 @@ impl Dashboard {
                     cuerpo,
                     contexto,
                     &self.tablero,
-                    self.volver == Vista::Explorador,
+                    self.vista_anterior == Vista::Explorador,
                     &mut self.rotor,
                 );
             }
