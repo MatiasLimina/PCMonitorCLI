@@ -74,16 +74,26 @@ impl EnMemoria {
         escenario: Option<String>,
         guion: impl IntoIterator<Item = Vec<Componente>>,
     ) -> Dashboard {
-        let guion: Vec<_> = guion.into_iter().map(instantanea).collect();
+        let guion: Vec<_> = guion.into_iter().map(Some).collect();
         let segundos = guion.len() as u64;
-        let fuente = FuenteGuionada(guion.into_iter().map(|i| Some(Ok(i))).collect());
-        let guardado = Some(Box::new(self.clone()) as _);
-        let mut d = Dashboard::new(Box::new(fuente), escenario, || HORA.into(), true, guardado);
+        let mut d = self.lanzar(escenario, guion);
         let inicio = Instant::now();
         for segundo in 0..segundos {
             d.avanzar(inicio + Duration::from_secs(segundo)).unwrap();
         }
         d
+    }
+
+    /// Un dashboard nuevo, sin ninguna Instantánea. `None` es que tarda.
+    fn lanzar(
+        &self,
+        escenario: Option<String>,
+        guion: impl IntoIterator<Item = Option<Vec<Componente>>>,
+    ) -> Dashboard {
+        let guion = guion.into_iter().map(|c| c.map(|c| Ok(instantanea(c))));
+        let fuente = Box::new(FuenteGuionada(guion.collect()));
+        let guardado = Some(Box::new(self.clone()) as _);
+        Dashboard::new(fuente, escenario, || HORA.into(), true, guardado)
     }
 }
 
@@ -317,10 +327,8 @@ fn no_pisa_lo_que_quizas_sirve() {
 #[test]
 fn el_aviso_espera_a_que_se_vea_el_tablero() {
     // El primer pedido puede tardar más de lo que dura un aviso.
-    let guion = [None, None, Some(Ok(instantanea(con_muchos(4))))];
-    let guardado = Some(Box::new(EnMemoria::con("roto")) as _);
-    let fuente = FuenteGuionada(guion.into());
-    let mut d = Dashboard::new(Box::new(fuente), None, || HORA.into(), true, guardado);
+    let guion = [None, None, Some(con_muchos(4))];
+    let mut d = EnMemoria::con("roto").lanzar(None, guion);
     let inicio = Instant::now();
     d.avanzar(inicio).unwrap();
     apretar(&mut d, [Char('2')]);
@@ -417,11 +425,7 @@ fn el_que_vuelve_sin_que_haya_alto_espera_a_que_haya() {
     let mut con = sin.clone();
     con.push(disco("USB", 30.0));
 
-    let guion = [sin, con.clone(), con.clone(), con];
-    let guion = guion.map(|c| Some(Ok(instantanea(c))));
-    let fuente = FuenteGuionada(guion.into());
-    let caja = Some(Box::new(guardado.clone()) as _);
-    let mut d = Dashboard::new(Box::new(fuente), None, || HORA.into(), true, caja);
+    let mut d = guardado.lanzar(None, [sin, con.clone(), con].map(Some));
     let inicio = Instant::now();
     let en = |segundo| inicio + Duration::from_secs(segundo);
     d.avanzar(en(0)).unwrap();
@@ -454,16 +458,7 @@ fn si_lo_traen_a_mano_antes_de_que_entre_no_queda_dos_veces() {
     let sin = con_muchos(7);
     let mut con = sin.clone();
     con.push(disco("USB", 30.0));
-    let mut d = guardado.abrir([sin]);
-    drop(d);
-
-    let fuente = FuenteGuionada(
-        [con_muchos(7), con]
-            .map(|c| Some(Ok(instantanea(c))))
-            .into(),
-    );
-    let caja = Some(Box::new(guardado.clone()) as _);
-    d = Dashboard::new(Box::new(fuente), None, || HORA.into(), true, caja);
+    let mut d = guardado.lanzar(None, [sin, con].map(Some));
     let inicio = Instant::now();
     d.avanzar(inicio).unwrap();
     pantalla(&mut d, 150, 34);
@@ -489,10 +484,7 @@ fn si_fijan_a_mano_uno_que_esperaba_alto_no_queda_dos_veces() {
     let extras = nombres.iter();
     let extras = extras.map(|nombre| sensor(nombre, TipoDeSensor::Otro, Some(1.0)));
     gpu.sensores.extend(extras);
-    let guion = [sin, con].map(|c| Some(Ok(instantanea(c))));
-    let caja = Some(Box::new(guardado.clone()) as _);
-    let fuente = FuenteGuionada(guion.into());
-    let mut d = Dashboard::new(Box::new(fuente), None, || HORA.into(), true, caja);
+    let mut d = guardado.lanzar(None, [sin, con].map(Some));
     let inicio = Instant::now();
     d.avanzar(inicio).unwrap();
     pantalla(&mut d, 150, 34);
@@ -572,10 +564,7 @@ fn lo_del_inicial_que_aparece_despues_de_un_cambio_tambien_se_guarda() {
     let mut todo = pc(NORMAL, NORMAL);
     todo.push(disco("Disco", 30.0));
     let guardado = EnMemoria::default();
-    let guion = [sin_cpu, todo.clone()].map(|c| Some(Ok(instantanea(c))));
-    let caja = Some(Box::new(guardado.clone()) as _);
-    let fuente = FuenteGuionada(guion.into());
-    let mut d = Dashboard::new(Box::new(fuente), None, || HORA.into(), true, caja);
+    let mut d = guardado.lanzar(None, [sin_cpu, todo.clone()].map(Some));
     let inicio = Instant::now();
     d.avanzar(inicio).unwrap();
     apretar(&mut d, [Char('2')]);
@@ -593,4 +582,47 @@ fn con_datos_falsos_no_lee_ni_escribe() {
     apretar(&mut d, [Char('4'), Char('u'), Char('R')]);
     let contenido = guardado.0.borrow();
     assert_eq!((contenido.lecturas, contenido.escrituras), (0, 0));
+}
+
+#[test]
+fn hasta_la_primera_instantanea_no_se_acomoda_nada() {
+    let texto = documento(&[(CPU, 12), ("USB", 4)], &[]);
+    let guardado = EnMemoria::con(texto.clone());
+    let mut d = guardado.lanzar(None, [None, Some(con_muchos(4))]);
+    let inicio = Instant::now();
+    d.avanzar(inicio).unwrap();
+    apretar(&mut d, "Rdun+-<>".chars().map(Char));
+    assert_eq!(guardado.escrituras(), 0);
+
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+    assert_eq!(numeros(&mut d), "►2");
+    assert_eq!(guardado.texto().unwrap(), texto);
+}
+
+#[test]
+fn un_fijado_que_no_necesita_mas_alto_vuelve_aunque_ya_falte_lugar() {
+    // Su panel no está en el tablero.
+    let paneles: Vec<_> = (4..=8).map(|n| format!("Disco {n}")).collect();
+    let paneles: Vec<_> = paneles.iter().map(|id| (id.as_str(), 12)).collect();
+    let fijado = [(GPU, "Temperatura/Punto caliente")];
+    let guardado = EnMemoria::con(documento(&paneles, &fijado));
+    let mut sin_gpu = con_muchos(8);
+    sin_gpu.retain(|componente| componente.nombre != GPU);
+    let mut d = guardado.lanzar(None, [sin_gpu, con_muchos(8)].map(Some));
+    let inicio = Instant::now();
+    d.avanzar(inicio).unwrap();
+    assert!(pantalla(&mut d, 150, 34).join("\n").contains("Falta lugar"));
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
+
+    apretar(&mut d, [Char('/')]);
+    apretar(&mut d, "caliente".chars().map(Char));
+    apretar(&mut d, [Enter]);
+    pantalla(&mut d, 150, 80);
+    // Ya estaba fijado: solo trae el panel.
+    apretar(&mut d, [Char('p')]);
+    assert!(
+        cabecera(&mut d).contains("ya estaba"),
+        "{}",
+        cabecera(&mut d)
+    );
 }

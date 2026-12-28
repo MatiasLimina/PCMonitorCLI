@@ -249,6 +249,8 @@ impl Dashboard {
                     self.tablero.enfocar(tarjeta);
                 }
             }
+            // Todavía no se ve qué se estaría cambiando.
+            _ if self.proximo_pedido.is_none() => {}
             _ if self.vista == Vista::Tablero => {
                 if let Some(tarjeta) = self.tablero.tecla(tecla, &contexto) {
                     self.agrandar(Grande::new(Sujeto::Tarjeta(tarjeta)));

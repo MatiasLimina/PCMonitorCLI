@@ -82,7 +82,7 @@ impl<T: Clone> EnEspera<T> {
     }
 
     /// Se quitó el que estaba en esa posición del orden completo.
-    fn correr(&mut self, quitada: usize) {
+    fn cerrar_hueco(&mut self, quitada: usize) {
         for (posicion, _) in &mut self.0 {
             *posicion -= usize::from(*posicion > quitada);
         }
@@ -92,12 +92,12 @@ impl<T: Clone> EnEspera<T> {
     fn olvidar(&mut self, cumple: impl Fn(&T) -> bool) {
         while let Some(i) = self.0.iter().position(|(_, guardado)| cumple(guardado)) {
             let (posicion, _) = self.0.remove(i);
-            self.correr(posicion);
+            self.cerrar_hueco(posicion);
         }
     }
 
-    /// El orden completo.
-    fn entre(&self, mut visibles: Vec<T>) -> Vec<T> {
+    /// Los que se ven y los que esperan, cada uno en su lugar.
+    fn orden_completo(&self, mut visibles: Vec<T>) -> Vec<T> {
         for (posicion, guardado) in &self.0 {
             visibles.insert((*posicion).min(visibles.len()), guardado.clone());
         }
@@ -187,8 +187,9 @@ impl Acomodo {
             // Los que siguen esperando antes que este no ocupan lugar.
             let visible = (posicion - siguen.len()).min(self.paneles.len());
             let columnas = guardado.columnas;
+            let antes = self.alto();
             self.paneles.insert(visible, Panel { tarjeta, columnas });
-            if self.alto() > alto {
+            if self.alto() > alto.max(antes) {
                 self.paneles.remove(visible);
                 siguen.push((posicion, guardado));
             } else if visible <= self.foco && self.paneles.len() > 1 {
@@ -206,8 +207,9 @@ impl Acomodo {
                 continue;
             };
             let visible = (posicion - siguen.len()).min(self.fijados.len());
+            let antes = self.alto();
             self.fijados.insert(visible, fijado);
-            if self.alto() > alto {
+            if self.alto() > alto.max(antes) {
                 self.fijados.remove(visible);
                 siguen.push((posicion, guardado));
             }
@@ -227,8 +229,8 @@ impl Acomodo {
             sensor: fijado.eleccion.sensor.id.como_texto().into(),
         });
         AcomodoGuardado::new(
-            self.paneles_en_espera.entre(paneles.collect()),
-            self.fijados_en_espera.entre(fijados.collect()),
+            self.paneles_en_espera.orden_completo(paneles.collect()),
+            self.fijados_en_espera.orden_completo(fijados.collect()),
         )
     }
 
@@ -397,7 +399,7 @@ impl Acomodo {
         if let Some(i) = fijados.position(|f| f.eleccion.sensor.id == *sensor) {
             nuevo.fijados.remove(i);
             let en_espera = &mut nuevo.fijados_en_espera;
-            en_espera.correr(en_espera.posicion(i));
+            en_espera.cerrar_hueco(en_espera.posicion(i));
         }
         nuevo
     }
@@ -408,7 +410,7 @@ impl Acomodo {
         if self.foco < self.paneles.len() {
             nuevo.paneles.remove(self.foco);
             let en_espera = &mut nuevo.paneles_en_espera;
-            en_espera.correr(en_espera.posicion(self.foco));
+            en_espera.cerrar_hueco(en_espera.posicion(self.foco));
             nuevo.foco = self.foco.min(nuevo.paneles.len().saturating_sub(1));
         }
         nuevo
