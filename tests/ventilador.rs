@@ -249,7 +249,7 @@ fn las_aspas_frenadas_no_se_confunden_con_un_ventilador_detenido() {
 fn si_windows_pide_menos_movimiento_no_gira_y_v_lo_explica() {
     let primera = Some(Ok(instantanea(con_rpm(1200.0))));
     let fuente = FuenteGuionada([primera].into());
-    let mut d = Dashboard::new(Box::new(fuente), None, || HORA.into(), false);
+    let mut d = Dashboard::new(Box::new(fuente), None, || HORA.into(), false, None);
     let inicio = Instant::now();
     d.avanzar(inicio).unwrap();
     apretar(&mut d, [Enter, Char('1')]);

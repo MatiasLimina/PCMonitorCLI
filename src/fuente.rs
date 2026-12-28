@@ -100,6 +100,11 @@ impl Id {
     pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
+
+    /// Para guardarlo. `Id::new` con este texto da el mismo.
+    pub fn como_texto(&self) -> &str {
+        &self.0
+    }
 }
 
 /// Lista cerrada de `GLOSSARY.md`, en el mismo orden.

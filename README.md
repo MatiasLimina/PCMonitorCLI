@@ -38,7 +38,7 @@ Si falla, queda la versión anterior. Si se cortó en el medio (por ejemplo, se 
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\instalar.ps1" -Desinstalar
 ```
 
-Borra solo lo que instaló y lo saca del PATH. No toca PawnIO.
+Borra solo lo que instaló y lo saca del PATH. No toca PawnIO ni [el acomodo guardado](#qué-se-guarda).
 
 Al instalar, el script anota sus archivos en `archivos-instalados.txt`, en la carpeta de la app. Si en esa carpeta hay archivos tuyos, los conserva y te dice cuáles son, tanto al actualizar como al desinstalar.
 
@@ -106,7 +106,21 @@ El explorador muestra todos los Sensores, incluidos los que no tienen tarjeta, c
 
 Un Sensor fijado se suma al final de su panel; si el panel no está en el tablero, lo trae. Los datos principales van siempre, así que no se sueltan. `u` y `R` también alcanzan a los fijados. Los Sensores sin tarjeta no se pueden fijar.
 
-Los paneles se acomodan desde 120x34. El acomodo se pierde al cerrar la app.
+Los paneles se acomodan desde 120x34.
+
+### Qué se guarda
+
+La app recuerda qué paneles hay, su orden, su ancho y los Sensores fijados. Los guarda después de cada cambio, en el registro de Windows de tu usuario. Si para dar el permiso de administrador usás otra cuenta, el acomodo es el de esa cuenta. Las Lecturas nunca se guardan.
+
+Si un Componente o un Sensor guardado no está al abrir, no ocupa lugar, y vuelve al suyo cuando aparece. `R` olvida también los que no están.
+
+Si lo guardado está dañado, la app avisa y abre con el acomodo inicial; tu próximo cambio lo reemplaza. Si no lo puede leer o es de una versión más nueva, tampoco lo usa, y no guarda nada hasta que la vuelvas a abrir.
+
+Desinstalar no lo borra. Para borrarlo, cerrá la app y corré:
+
+```powershell
+Remove-Item "HKCU:\Software\PCMonitorCLI"
+```
 
 ## Desarrollo
 
@@ -146,7 +160,7 @@ Si no es administrador, la app le pide el permiso a Windows y se abre en una ven
 cargo run -- real --no-elevate
 ```
 
-Con los datos falsos nunca lo pide.
+Con los datos falsos nunca lo pide. Tampoco lee ni guarda el acomodo; con `real` sí, y es el mismo de la app instalada.
 
 Los tests no usan el auxiliar real, sino uno de mentira (`examples/auxiliar_de_mentira.rs`), que `cargo test` compila solo. Con `cargo test --test fuente_lhm` no se compila: antes hace falta `cargo build --examples`.
 
