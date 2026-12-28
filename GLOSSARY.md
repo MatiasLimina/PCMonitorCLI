@@ -73,8 +73,16 @@ Los datos principales que se ven En grande al entrar: el de la cifra y los de lo
 _Avoid_: Valores iniciales, preferidos
 
 **Acomodo**:
-Qué Paneles hay en el Tablero, en qué orden y con qué ancho. El inicial es el que se ve al abrir la app por primera vez.
+Qué Paneles hay en el Tablero, en qué orden, con qué ancho y qué Sensores tienen fijados. El inicial es el que se ve al abrir la app por primera vez.
 _Avoid_: Disposición, layout, distribución
+
+**Fijado**:
+Un Sensor que el usuario sumó al Panel de su Componente, además de los datos principales. Forma parte del Acomodo.
+_Avoid_: Favorito, anclado, marcado
+
+**Explorador**:
+La vista con todos los Sensores de la Instantánea, que se filtran por texto, por Tipo de sensor y por Componente.
+_Avoid_: Buscador, árbol, lista completa
 
 **Tarjeta**:
 El recuadro chico al pie del Tablero, con el número y la Lectura principal de un Componente. Está siempre, tenga o no Panel. Toda la RAM comparte una, y la clase "Otro" no tiene.

@@ -68,13 +68,14 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 | `d` | Quita el panel elegido |
 | `u` | Deshace el último cambio |
 | `R` | Vuelve al acomodo inicial |
-| `/` | Muestra todos los Sensores en un árbol; ahí, `v` lo cambia por dos paneles |
+| `/` | Abre el explorador, con todos los Sensores |
+| `p` | En el explorador y en grande, fija el Sensor en el panel de su Componente, o lo suelta |
 | `v` | En el tablero y en grande, frena el ventilador o lo suelta |
 | `s`, `↓` | En grande, abren la lista de Sensores |
 | `0` | En grande, vuelve a los datos por defecto |
-| `Esc` | Cierra la lista de Sensores, si está abierta; si no, vuelve al tablero |
+| `Esc` | Cierra la lista de Sensores, si está abierta; si no, vuelve a la vista anterior |
 | `r` | Reinicia Mín, Máx y el historial |
-| `q`, `Ctrl+C` | Cierran la app |
+| `q`, `Ctrl+C` | Cierran la app. Mientras escribís el filtro del explorador, solo `Ctrl+C` |
 
 En grande se ven una sola cifra, gigante, y la línea de sus últimas 60 Lecturas, entre el Mín y el Máx. Donde faltó la Lectura, la línea se corta. Ahí, `Tab`, `←` `→` y los números pasan a otro Componente sin volver al tablero. El historial no se guarda: se pierde al cerrar la app.
 
@@ -92,6 +93,18 @@ Abajo dice cuántos Sensores más tiene ese Componente. `s` abre la lista: prime
 El ventilador del CPU lo mide la placa; si su nombre no se reconoce, no se muestra y otro dato toma su lugar. En 0 RPM dice "detenido". Un dato que no se puede leer se ve como "—", con la causa: "falta PawnIO", por ejemplo.
 
 El ventilador dibujado gira en proporción a sus RPM, más lento que el real para que se distingan las aspas. Gira uno solo por pantalla: en el tablero, el del panel elegido, si hay lugar. Mientras gira, la app redibuja diez veces por segundo, pero sigue leyendo los Sensores una vez por segundo. `v` lo frena. Si desactivaste los efectos de animación de Windows (Configuración > Accesibilidad > Efectos visuales), no gira; la app se fija al abrir.
+
+El explorador muestra todos los Sensores, incluidos los que no tienen tarjeta, como la red, con su Mín y su Máx. Abre listo para escribir: busca por nombre, Tipo, unidad o Componente, sin importar tildes ni mayúsculas.
+
+| Tecla | En el explorador |
+|---|---|
+| `←` `→` | Filtran por Tipo de sensor |
+| `Tab` | Filtra por Componente. En la lista también sirven los números |
+| `Enter`, `↓` | Pasan del filtro a la lista. Ahí, `Enter` pone el Sensor en grande |
+| `/` | Vuelve de la lista al filtro |
+| `Esc` | Mientras escribís, borra todo el filtro. Si no hay filtro, o desde la lista, vuelve al tablero |
+
+Un Sensor fijado se suma al final de su panel; si el panel no está en el tablero, lo trae. Los datos principales van siempre, así que no se sueltan. `u` y `R` también alcanzan a los fijados. Los Sensores sin tarjeta no se pueden fijar.
 
 Los paneles se acomodan desde 120x34. El acomodo se pierde al cerrar la app.
 

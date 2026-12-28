@@ -1,12 +1,17 @@
-//! Qué paneles hay en el tablero, en qué orden y con qué ancho.
+//! Qué paneles hay en el tablero, en qué orden, con qué ancho y qué Sensores se les fijaron.
 
-use crate::fuente::ClaseDeComponente;
+use crate::fuente::{ClaseDeComponente, Id};
+use crate::principales::Eleccion;
 use crate::tarjetas::Tarjetas;
 
 /// El tablero se reparte en estas columnas.
 pub const COLUMNAS: u16 = 12;
 /// Los anchos que puede tener un panel, en columnas.
 const ANCHOS: [u16; 4] = [4, 6, 8, 12];
+/// Los renglones que siempre tiene un panel: ninguna clase pasa de cinco datos principales.
+const DATOS: u16 = 5;
+/// Lo que necesita una fila sin fijados. Comparte un borde con la de al lado.
+pub const ALTO_DE_FILA: u16 = DATOS + 1;
 /// Lo que hay al abrir, si la PC lo tiene: la clase y cuántas columnas ocupa.
 const INICIAL: [(ClaseDeComponente, u16); 2] =
     [(ClaseDeComponente::Gpu, 4), (ClaseDeComponente::Cpu, 6)];
@@ -27,6 +32,14 @@ impl Panel {
             columnas: ANCHOS[0],
         }
     }
+}
+
+/// Un Sensor que el usuario sumó a los datos principales de un panel.
+#[derive(Clone)]
+struct Fijado {
+    /// La posición de la tarjeta de ese panel.
+    tarjeta: usize,
+    eleccion: Eleccion,
 }
 
 /// Dónde cae un panel al repartirlos en filas.
@@ -50,6 +63,8 @@ pub enum Direccion {
 #[derive(Clone)]
 pub struct Acomodo {
     paneles: Vec<Panel>,
+    /// Siguen acá aunque se quite su panel, para cuando vuelva.
+    fijados: Vec<Fijado>,
     /// Posición en `paneles`.
     foco: usize,
     /// Lo que falta del acomodo inicial porque su Componente todavía no apareció.
@@ -61,6 +76,7 @@ impl Default for Acomodo {
     fn default() -> Self {
         Self {
             paneles: Vec::new(),
+            fijados: Vec::new(),
             foco: 0,
             por_ubicar: INICIAL.into(),
         }
@@ -68,8 +84,8 @@ impl Default for Acomodo {
 }
 
 impl Acomodo {
-    /// Ubica lo que faltaba del inicial, si ya tiene tarjeta y entra en esas filas.
-    pub fn completar(&mut self, tarjetas: &Tarjetas, filas: u16) {
+    /// Ubica lo que faltaba del inicial, si ya tiene tarjeta y entra en ese alto.
+    pub fn completar(&mut self, tarjetas: &Tarjetas, alto: u16) {
         let estaba_vacio = self.paneles.is_empty();
         for (clase, columnas) in std::mem::take(&mut self.por_ubicar) {
             let Some(tarjeta) = tarjetas.primera_de(clase) else {
@@ -77,7 +93,7 @@ impl Acomodo {
                 continue;
             };
             self.paneles.push(Panel { tarjeta, columnas });
-            if self.filas() > filas {
+            if self.alto() > alto {
                 // El usuario ya ocupó ese lugar con otros.
                 self.paneles.pop();
             }
@@ -121,6 +137,40 @@ impl Acomodo {
 
     pub fn filas(&self) -> u16 {
         self.lugares().last().map_or(0, |lugar| lugar.fila + 1)
+    }
+
+    /// El alto que necesita cada fila para no cortar ningún panel, sin el borde de abajo.
+    pub fn altos(&self) -> Vec<u16> {
+        let mut altos = vec![ALTO_DE_FILA; self.filas().into()];
+        for (panel, lugar) in self.paneles.iter().zip(self.lugares()) {
+            let alto = &mut altos[usize::from(lugar.fila)];
+            let fijados = self.fijados_en(panel.tarjeta).count() as u16;
+            *alto = (*alto).max(ALTO_DE_FILA + fijados);
+        }
+        altos
+    }
+
+    /// El de todas las filas.
+    pub fn alto(&self) -> u16 {
+        self.altos().iter().sum()
+    }
+
+    pub fn fijados_en(&self, tarjeta: usize) -> impl Iterator<Item = &Eleccion> {
+        let propios = self.fijados.iter().filter(move |f| f.tarjeta == tarjeta);
+        propios.map(|f| &f.eleccion)
+    }
+
+    pub fn esta_fijado(&self, sensor: &Id) -> bool {
+        self.fijados.iter().any(|f| f.eleccion.sensor.id == *sensor)
+    }
+
+    /// Si se ve igual que otro, sin contar el foco.
+    pub fn se_ve_como(&self, otro: &Self) -> bool {
+        let fijados = |acomodo: &Self| -> Vec<_> {
+            let fijados = acomodo.fijados.iter();
+            fijados.map(|f| f.eleccion.sensor.id.clone()).collect()
+        };
+        self.paneles == otro.paneles && fijados(self) == fijados(otro)
     }
 
     /// Lleva el foco al panel de esa tarjeta. Dice si lo encontró.
@@ -180,6 +230,30 @@ impl Acomodo {
         let mut nuevo = self.clone();
         nuevo.foco = nuevo.paneles.len();
         nuevo.paneles.push(Panel::nuevo(tarjeta));
+        nuevo
+    }
+
+    /// Con un panel de esa tarjeta, si no estaba. No mueve el foco.
+    pub fn con_panel_de(&self, tarjeta: usize) -> Self {
+        if self.tiene(tarjeta) {
+            return self.clone();
+        }
+        Self {
+            foco: self.foco,
+            ..self.con(tarjeta)
+        }
+    }
+
+    /// Con ese Sensor al final del panel de esa tarjeta.
+    pub fn con_fijado(&self, tarjeta: usize, eleccion: Eleccion) -> Self {
+        let mut nuevo = self.clone();
+        nuevo.fijados.push(Fijado { tarjeta, eleccion });
+        nuevo
+    }
+
+    pub fn sin_fijado(&self, sensor: &Id) -> Self {
+        let mut nuevo = self.clone();
+        nuevo.fijados.retain(|f| f.eleccion.sensor.id != *sensor);
         nuevo
     }
 

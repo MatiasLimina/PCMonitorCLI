@@ -1,8 +1,6 @@
 //! Los datos principales de cada Componente, que se ven igual en los paneles y en las
 //! tarjetas.
 
-use std::cmp::Ordering;
-
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
@@ -74,6 +72,15 @@ impl<'a> Dato<'a> {
         self.sensor.is_some() && self.sensor.map(id) == otro.map(|otro| &otro.id)
     }
 
+    /// Su fila en un panel.
+    pub fn renglon(self, principales: &Principales, rotulo: String) -> Renglon<'a> {
+        Renglon {
+            rotulo,
+            sensor: self.sensor,
+            motivo: principales.motivo(self.papel),
+        }
+    }
+
     /// `clase` es la del Componente que lo muestra.
     pub fn rotulo(self, clase: ClaseDeComponente) -> String {
         let nombre = self.sensor.map(|sensor| sensor.nombre.as_str());
@@ -97,6 +104,47 @@ impl<'a> Dato<'a> {
             (Papel::ControlDeVentiladorDeCpu, Some(nombre)) => format!("Control {nombre}"),
             (papel, Some(nombre)) => format!("{} {nombre}", sin_sensor(papel)),
         }
+    }
+}
+
+/// Una fila de un panel. El Sensor falta si no está en la Instantánea.
+pub struct Renglon<'a> {
+    pub rotulo: String,
+    pub sensor: Option<&'a Sensor>,
+    /// Por qué no tiene Lectura, si le falta.
+    pub motivo: &'static str,
+}
+
+/// Un Sensor que eligió el usuario. Se sigue nombrando igual aunque desaparezca.
+#[derive(Clone)]
+pub struct Eleccion {
+    /// Sin la Lectura.
+    pub sensor: Sensor,
+    /// De qué Componente es, si hace falta para distinguirlo.
+    pub origen: Option<String>,
+}
+
+impl Eleccion {
+    pub fn new(principales: &Principales, sensor: &Sensor) -> Self {
+        Self {
+            sensor: Sensor {
+                lectura: None,
+                ..sensor.clone()
+            },
+            origen: principales.origen(sensor).map(String::from),
+        }
+    }
+
+    pub fn nombre(&self) -> String {
+        con_origen(&self.sensor.nombre, self.origen.as_deref())
+    }
+}
+
+/// El nombre de un Sensor y, si hace falta para distinguirlo, el de su Componente.
+pub fn con_origen(nombre: &str, origen: Option<&str>) -> String {
+    match origen {
+        Some(origen) => format!("{nombre} ({origen})"),
+        None => nombre.into(),
     }
 }
 
@@ -133,6 +181,11 @@ impl<'a> Principales<'a> {
         papeles.map(|papel| self.dato(*papel)).collect()
     }
 
+    /// Si es uno de los que siempre se ven en su panel.
+    pub fn es_principal(&self, sensor: &Sensor) -> bool {
+        self.datos().into_iter().any(|dato| dato.es(Some(sensor)))
+    }
+
     /// El dato principal o, si no tiene Lectura, la Carga. Si faltan las dos, el
     /// principal.
     pub fn principal_o_carga(&self) -> Option<Dato<'a>> {
@@ -164,6 +217,19 @@ impl<'a> Principales<'a> {
     pub fn sensores(&self) -> Vec<(&'a str, &'a Sensor)> {
         let componentes = self.tarjeta.componentes(&self.instantanea.componentes);
         componentes.flat_map(con_su_componente).collect()
+    }
+
+    /// El Componente de un Sensor, si otro de la misma tarjeta tiene uno igual. Pasa con la
+    /// memoria física y la virtual.
+    pub fn origen(&self, sensor: &Sensor) -> Option<&'a str> {
+        let propios = self.sensores();
+        let (componente, _) = *propios.iter().find(|(_, otro)| otro.id == sensor.id)?;
+        let mut iguales = propios
+            .iter()
+            .filter(|(_, otro)| otro.tipo == sensor.tipo && otro.nombre == sensor.nombre);
+        iguales
+            .any(|(de, _)| *de != componente)
+            .then_some(componente)
     }
 
     /// El que tiene esa identidad, si ahora está. Puede ser de otro Componente, como el
@@ -225,6 +291,15 @@ impl<'a> Principales<'a> {
         self.causa(papel).unwrap_or("sin Lectura")
     }
 
+    /// Lo mismo, para cualquier Sensor.
+    pub fn motivo_de(&self, sensor: &Sensor) -> &'static str {
+        match sensor.papel {
+            Some(papel) => self.motivo(papel),
+            None if !self.tarjeta.presente => "no está",
+            None => "sin Lectura",
+        }
+    }
+
     /// Lo que impide leerlo, según las Limitaciones vigentes.
     fn causa(&self, papel: Papel) -> Option<&'static str> {
         let limitaciones = &self.instantanea.limitaciones;
@@ -243,74 +318,6 @@ impl<'a> Principales<'a> {
         causa.map(|(_, texto)| *texto)
     }
 
-    /// Hacia dónde cambió la Lectura y cuánto, con la precisión que se muestra. `None`
-    /// si no hay con qué comparar.
-    pub fn cambio(&self, sensor: &Sensor) -> Option<(&'static str, String)> {
-        let visible = |lectura| sensor.tipo.numero(lectura).parse::<f64>().ok();
-        let mut recientes = self.acumulado.recientes(&sensor.id);
-        let actual = visible(recientes.next()??)?;
-        let anterior = visible(recientes.next()??)?;
-        let cuanto = sensor.tipo.numero((actual - anterior).abs());
-        Some(match actual.partial_cmp(&anterior)? {
-            Ordering::Greater => ("↑", cuanto),
-            Ordering::Less => ("↓", cuanto),
-            Ordering::Equal => ("=", "igual".into()),
-        })
-    }
-
-    /// Del Mín al Máx. El bloque lleno es la Lectura; la estela, las anteriores.
-    pub fn regla(
-        &self,
-        buffer: &mut Buffer,
-        area: Rect,
-        sensor: &Sensor,
-        lectura: Option<f64>,
-        color: Color,
-    ) {
-        let Some(extremos) = self.acumulado.min_max(&sensor.id) else {
-            return;
-        };
-        if area.width < 6 {
-            return;
-        }
-        let tonos = familia(sensor.tipo);
-        let marcas = area.width - 2;
-        let riel = Style::new().fg(tonos.riel);
-        pon(buffer, area.x, area.y, "├", riel);
-        let puntos = "·".repeat(marcas.into());
-        pon(buffer, area.x + 1, area.y, &puntos, riel.bg(tonos.pista));
-        pon(buffer, area.right() - 1, area.y, "┤", riel);
-
-        let recorrido = extremos.max - extremos.min;
-        let columna = |valor: f64| {
-            let parte = if recorrido > 0.0 {
-                (valor - extremos.min) / recorrido
-            } else {
-                0.5
-            };
-            area.x + 1 + (parte * f64::from(marcas - 1)).round() as u16
-        };
-        let recientes = self.acumulado.recientes(&sensor.id);
-        let anteriores: Vec<_> = recientes.skip(1).take(ESTELA).collect();
-        let estela = Style::new().fg(tonos.medio).bg(tonos.pista);
-        // De la más vieja a la más nueva, para que la nueva quede encima.
-        for (edad, valor) in anteriores.into_iter().enumerate().rev() {
-            let Some(valor) = valor else {
-                continue;
-            };
-            let bloque = match edad {
-                0 | 1 => "▓",
-                2 | 3 => "▒",
-                _ => "░",
-            };
-            pon(buffer, columna(valor), area.y, bloque, estela);
-        }
-        if let Some(lectura) = lectura {
-            let bloque = Style::new().fg(color);
-            pon(buffer, columna(lectura), area.y, "█", bloque);
-        }
-    }
-
     /// El ancho no cambia porque la Lectura gane o pierda un dígito dentro de lo visto.
     pub fn ancho_reservado(&self, sensor: &Sensor, lectura: f64, talla: Talla) -> u16 {
         let extremos = self.acumulado.min_max(&sensor.id);
@@ -325,8 +332,7 @@ impl<'a> Principales<'a> {
         &self,
         buffer: &mut Buffer,
         area: Rect,
-        dato: Dato,
-        rotulo: &str,
+        renglon: &Renglon,
         columna: u16,
         color: Color,
     ) {
@@ -335,8 +341,10 @@ impl<'a> Principales<'a> {
         let ciego = Style::new().fg(CIEGO);
         // Rótulo, Lectura, unidad, cambio y una regla de al menos ocho columnas.
         let entera = area.width >= columna + 23;
-        let Some((sensor, lectura)) = dato.vivo() else {
-            let motivo = self.motivo(dato.papel);
+        let vivo = renglon.sensor.and_then(|s| Some((s, s.lectura?)));
+        let rotulo = renglon.rotulo.as_str();
+        let Some((sensor, lectura)) = vivo else {
+            let motivo = renglon.motivo;
             if entera {
                 pon(buffer, area.x, y, rotulo, apoyo);
                 pon_a_la_derecha(buffer, area.x + columna + 7, y, SIN_VALOR, ciego.bold());
@@ -361,19 +369,22 @@ impl<'a> Principales<'a> {
         let valor = Style::new().fg(color).bold();
         let numero = sensor.tipo.numero(lectura);
         let unidad = sensor.tipo.unidad();
-        let cambio = self.cambio(sensor).map_or(" ", |(marca, _)| marca);
+        let cambio = self
+            .acumulado
+            .cambio(sensor)
+            .map_or(" ", |(marca, _)| marca);
         if entera {
             let x = area.x + columna;
             pon(buffer, area.x, y, rotulo, apoyo);
             pon_a_la_derecha(buffer, x + 7, y, &numero, valor);
             pon(buffer, x + 8, y, unidad, ciego);
             pon(buffer, x + 13, y, cambio, apoyo.bold());
-            let regla = Rect {
+            let lugar = Rect {
                 x: x + 15,
                 width: area.width - columna - 15,
                 ..area
             };
-            self.regla(buffer, regla, sensor, Some(lectura), color);
+            regla(buffer, lugar, self.acumulado, sensor, Some(lectura), color);
         } else {
             let ocupa = ancho(&numero) + ancho(unidad) + 3;
             let lugar = area.width.saturating_sub(ocupa + 1);
@@ -410,12 +421,65 @@ impl<'a> Principales<'a> {
         let x = pon(buffer, area.x, area.y, &min, ciego) + 1;
         pon_a_la_derecha(buffer, area.right(), area.y, &max, ciego);
         let fin = area.right().saturating_sub(ancho(&max) + 1);
-        let regla = Rect {
+        let lugar = Rect {
             x,
             width: fin.saturating_sub(x),
             ..area
         };
-        self.regla(buffer, regla, sensor, lectura, color);
+        regla(buffer, lugar, self.acumulado, sensor, lectura, color);
+    }
+}
+
+/// Del Mín al Máx. El bloque lleno es la Lectura; la estela, las anteriores.
+pub fn regla(
+    buffer: &mut Buffer,
+    area: Rect,
+    acumulado: &Acumulado,
+    sensor: &Sensor,
+    lectura: Option<f64>,
+    color: Color,
+) {
+    let Some(extremos) = acumulado.min_max(&sensor.id) else {
+        return;
+    };
+    if area.width < 6 {
+        return;
+    }
+    let tonos = familia(sensor.tipo);
+    let marcas = area.width - 2;
+    let riel = Style::new().fg(tonos.riel);
+    pon(buffer, area.x, area.y, "├", riel);
+    let puntos = "·".repeat(marcas.into());
+    pon(buffer, area.x + 1, area.y, &puntos, riel.bg(tonos.pista));
+    pon(buffer, area.right() - 1, area.y, "┤", riel);
+
+    let recorrido = extremos.max - extremos.min;
+    let columna = |valor: f64| {
+        let parte = if recorrido > 0.0 {
+            (valor - extremos.min) / recorrido
+        } else {
+            0.5
+        };
+        area.x + 1 + (parte * f64::from(marcas - 1)).round() as u16
+    };
+    let recientes = acumulado.recientes(&sensor.id);
+    let anteriores: Vec<_> = recientes.skip(1).take(ESTELA).collect();
+    let estela = Style::new().fg(tonos.medio).bg(tonos.pista);
+    // De la más vieja a la más nueva, para que la nueva quede encima.
+    for (edad, valor) in anteriores.into_iter().enumerate().rev() {
+        let Some(valor) = valor else {
+            continue;
+        };
+        let bloque = match edad {
+            0 | 1 => "▓",
+            2 | 3 => "▒",
+            _ => "░",
+        };
+        pon(buffer, columna(valor), area.y, bloque, estela);
+    }
+    if let Some(lectura) = lectura {
+        let bloque = Style::new().fg(color);
+        pon(buffer, columna(lectura), area.y, "█", bloque);
     }
 }
 

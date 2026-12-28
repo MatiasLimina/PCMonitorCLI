@@ -421,20 +421,16 @@ fn si_un_componente_desaparece_su_panel_queda_con_rayas_y_lo_dice() {
 }
 
 #[test]
-fn la_barra_abre_la_exploracion_y_esc_vuelve_al_tablero() {
+fn la_barra_abre_el_explorador_y_esc_vuelve_al_tablero() {
     let mut d = como_en_el_diseno();
     apretar(&mut d, [KeyCode::Tab]);
     let tablero = pantalla(&mut d, 150, 40);
 
     apretar(&mut d, [KeyCode::Char('/')]);
-    let arbol = pantalla(&mut d, 150, 40);
-    assert!(arbol[0].contains("►Explorador"), "{}", arbol[0]);
-    assert!(arbol[0].contains("Esc vuelve al tablero"), "{}", arbol[0]);
-    assert!(arbol[1].starts_with("  Sensor"), "{}", arbol[1]);
-    assert!(arbol[2].starts_with("> ► Placa madre B550"), "{}", arbol[2]);
-
-    apretar(&mut d, [KeyCode::Char('v')]);
-    assert!(pantalla(&mut d, 150, 40)[1].contains("Componentes"));
+    let explorador = pantalla(&mut d, 150, 40);
+    assert!(explorador[0].contains("►Explorador"), "{}", explorador[0]);
+    let barra = explorador.last().unwrap();
+    assert!(barra.contains("Esc  volver"), "{barra}");
 
     apretar(&mut d, [KeyCode::Esc]);
     assert_eq!(pantalla(&mut d, 150, 40), tablero);
