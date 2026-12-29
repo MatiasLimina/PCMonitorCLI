@@ -12,7 +12,7 @@ use crate::instrumentos;
 use crate::lienzo::{SIN_VALOR, acortar, ancho, pon, pon_a_la_derecha};
 use crate::lista::{self, Lista};
 use crate::marco::titulo;
-use crate::principales::{Dato, Principales, con_origen};
+use crate::principales::{Dato, Principales, con_origen, nombre_en};
 
 /// Lo que ocupan, a la derecha del nombre, la unidad y el cambio con sus separaciones.
 const DESPUES_DEL_NUMERO: u16 = 8;
@@ -25,6 +25,7 @@ const NUMERO: u16 = 5;
 struct Renglon<'a> {
     sensor: &'a Sensor,
     nombre: String,
+    origen: Option<&'a str>,
 }
 
 struct Grupo<'a> {
@@ -35,9 +36,10 @@ struct Grupo<'a> {
 /// Los datos por defecto y, después, el resto por Tipo de sensor.
 fn grupos<'a>(principales: &Principales<'a>) -> Vec<Grupo<'a>> {
     let propios = principales.sensores();
-    let renglon = |sensor: &'a Sensor, nombre: String| {
-        let nombre = con_origen(&nombre, principales.origen(sensor));
-        Renglon { sensor, nombre }
+    let renglon = |sensor: &'a Sensor, nombre: String| Renglon {
+        sensor,
+        nombre,
+        origen: principales.origen(sensor),
     };
     let por_defecto = instrumentos::sensores_por_defecto(principales);
     let primeros = por_defecto.iter().map(|sensor| {
@@ -103,7 +105,8 @@ impl Desplegable {
 
     /// El ancho en el que ningún nombre se corta, con los bordes.
     pub fn ancho(principales: &Principales) -> u16 {
-        let nombres = renglones(principales).map(|renglon| ancho(&renglon.nombre));
+        let nombres = renglones(principales);
+        let nombres = nombres.map(|renglon| ancho(&con_origen(&renglon.nombre, renglon.origen)));
         // El primer 3 es la marca de elegido y la de fijado.
         2 + 3 + nombres.max().unwrap_or(0) + 1 + NUMERO + DESPUES_DEL_NUMERO
     }
@@ -226,7 +229,7 @@ fn fila(
 
     let x = area.x + 3;
     let fin = fin.saturating_sub(NUMERO.max(ancho(&numero)) + 1);
-    let nombre = acortar(&renglon.nombre, fin.saturating_sub(x));
+    let nombre = nombre_en(&renglon.nombre, renglon.origen, fin.saturating_sub(x));
     let x = pon(buffer, x, y, &nombre, apoyo);
     let nota = "cifra";
     if en_la_cifra && x + 2 + ancho(nota) <= fin {

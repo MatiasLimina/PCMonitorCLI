@@ -837,7 +837,8 @@ impl Columnas {
             let cambio = acumulado.cambio(sensor).map_or("", |(marca, _)| marca);
             pon(buffer, self.lectura + 6, y, cambio, apoyo.bold());
         } else if extremos.is_none() {
-            let fin = self.min.map_or(self.lectura + 8, |_| self.max);
+            // Ocupa también el lugar del Mín y el Máx.
+            let fin = self.min.map_or(self.lectura + 8, |_| self.max + 9);
             let motivo = acortar(motivo, fin - self.lectura - 1);
             pon(buffer, self.lectura + 1, y, &motivo, ciego);
         }

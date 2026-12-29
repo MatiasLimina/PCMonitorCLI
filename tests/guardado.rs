@@ -716,3 +716,25 @@ fn si_no_se_puede_guardar_el_nivel_avisa_y_lo_cambia_igual() {
     assert!(cabecera(&mut d).contains("No se pudo guardar"));
     assert_eq!(nivel(&mut d), "bloques");
 }
+
+#[test]
+fn cambiar_solo_el_nivel_no_congela_el_acomodo_inicial() {
+    let sin_gpu = || comun::cpu(NORMAL).to_vec();
+    let guardado = EnMemoria::default();
+    let mut d = guardado.abrir([sin_gpu()]);
+    apretar(&mut d, [Char('g')]);
+    // Lo sigue siendo aunque se cierre y se abra varias veces.
+    apretar(&mut guardado.abrir([sin_gpu()]), [Char('g'), Char('g')]);
+
+    let mut d = guardado.abrir([pc(NORMAL, NORMAL)]);
+    assert_eq!(nivel(&mut d), "completo");
+    assert_eq!(numeros(&mut d), "1 ►2");
+
+    // Desde que lo acomoda el usuario, vuelve como lo dejó.
+    apretar(&mut d, [Char('d'), Char('g'), Char('g'), Char('g')]);
+    for _ in 0..2 {
+        let mut d = guardado.abrir([pc(NORMAL, NORMAL)]);
+        assert_eq!(numeros(&mut d), "►1");
+        apretar(&mut d, [Char('g'), Char('g'), Char('g')]);
+    }
+}

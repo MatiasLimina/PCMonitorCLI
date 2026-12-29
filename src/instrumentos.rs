@@ -10,6 +10,7 @@ use crate::fuente::{ClaseDeComponente, Papel, Sensor};
 use crate::grafico;
 use crate::lienzo::{SIN_VALOR, Talla, acortar, ancho, cifras, pon, pon_a_la_derecha};
 use crate::principales::{self, Dato, Principales, papeles, primero_vivo};
+use crate::tarjetas::nombre_corto;
 use crate::ventilador::{self, Rotor};
 
 /// Con menos alto no entran dos: los seis renglones del ventilador más chico, cinco del
@@ -465,13 +466,15 @@ fn filas(buffer: &mut Buffer, area: Rect, principales: &Principales, datos: &[Da
         if let Some(estado) = estado {
             // Un nombre muy largo deja lugar para el estado.
             let columna = columna.min(area.width.saturating_sub(8));
-            let nombre = acortar(dato.nombre(), columna.saturating_sub(1));
+            let nombre = nombre_corto(dato.nombre(), columna.saturating_sub(1));
             pon(buffer, area.x, y, &nombre, Style::new().fg(TINTA_APOYO));
             let estado = acortar(&estado, area.width - columna);
             pon(buffer, area.x + columna, y, &estado, ciego);
         } else {
             let color = dato.sensor.map_or(CIEGO, |s| familia(s.tipo).vivo);
-            let fila = dato.renglon(principales, dato.nombre().into());
+            // El número de cada ventilador está al final. La Lectura ocupa las otras once.
+            let nombre = nombre_corto(dato.nombre(), area.width.saturating_sub(11));
+            let fila = dato.renglon(principales, nombre);
             principales.fila(buffer, renglon, &fila, columna, color);
         }
         y += paso as u16;

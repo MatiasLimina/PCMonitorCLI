@@ -18,7 +18,7 @@ use crate::lienzo::{
 };
 use crate::marco::{self, Ayuda, Marco, titulo, titulo_simple};
 use crate::principales::{
-    Contexto, Eleccion, Principales, con_articulo, con_origen, papeles, sin_sensor,
+    Contexto, Eleccion, Principales, con_articulo, con_origen, nombre_en, papeles, sin_sensor,
 };
 use crate::tablero::Tablero;
 use crate::tarjetas::{Tarjeta, nombre_corto};
@@ -446,7 +446,8 @@ fn lista_cerrada(buffer: &mut Buffer, lugar: Rect, mas: usize) {
 /// Lo que ocupa la columna de los instrumentos.
 fn ancho_de_los_instrumentos(zona: Rect) -> u16 {
     let tercio = (f64::from(zona.width) * 0.34).round() as u16;
-    tercio.max(37)
+    // Entran "System Fan #1", cuatro cifras y el cambio al lado de las aspas.
+    tercio.max(38)
 }
 
 /// Separa de la cifra una columna de ese ancho. Comparten el borde.
@@ -549,9 +550,16 @@ fn rotulo(buffer: &mut Buffer, area: Rect, en_la_cifra: EnLaCifra) {
         return;
     };
     let tipo = Style::new().fg(familia(sensor.tipo).vivo);
-    let x = pon(buffer, area.x, area.y, sensor.tipo.nombre(), tipo) + 2;
     let nombre = con_origen(&sensor.nombre, en_la_cifra.origen);
-    let nombre = acortar(&nombre, area.right().saturating_sub(x));
+    let con_tipo = ancho(sensor.tipo.nombre()) + 2;
+    let x = if con_tipo + ancho(&nombre) <= area.width {
+        pon(buffer, area.x, area.y, sensor.tipo.nombre(), tipo) + 2
+    } else {
+        // El Tipo ya lo dicen el color y la unidad.
+        area.x
+    };
+    let lugar = area.right().saturating_sub(x);
+    let nombre = nombre_en(&sensor.nombre, en_la_cifra.origen, lugar);
     let x = pon(
         buffer,
         x,

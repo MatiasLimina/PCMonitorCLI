@@ -35,7 +35,7 @@ const IZQUIERDA: &[Grupo] = &[
         "En todas las vistas",
         &[
             ("/", "buscar entre los Sensores"),
-            ("r", "reiniciar Mín y Máx"),
+            ("r", "borrar Mín/Máx/historial"),
             ("g", "cambiar los caracteres"),
             ("Esc", "volver o borrar el filtro"),
             ("q Ctrl+C", "salir"),
@@ -83,17 +83,9 @@ const ALTO_DE_LOS_COLORES: u16 = 3;
 /// En el centro de `cuerpo`. Si no entra, tapa también las Limitaciones, que vuelven al
 /// cerrarla.
 pub fn dibujar(buffer: &mut Buffer, cuerpo: Rect, marco: &Marco) {
-    marco.barra(
-        buffer,
-        ayudas(&[
-            (true, "Esc", "cerrar", 0),
-            (true, "g", "caracteres", 0),
-            (true, "q", "salir", 0),
-        ]),
-    );
     let teclas = alto(IZQUIERDA).max(alto(DERECHA));
     let justo = teclas + ALTO_DE_LOS_COLORES + 2;
-    let lugar = if cuerpo.height >= justo {
+    let lugar = if cuerpo.height > justo {
         cuerpo
     } else {
         // Todo menos la cabecera.
@@ -108,6 +100,16 @@ pub fn dibujar(buffer: &mut Buffer, cuerpo: Rect, marco: &Marco) {
         width: ANCHO_MINIMO,
         height: alto,
     };
+    // En la ventana más baja la caja llega hasta la barra: queda vacía, no a medias.
+    let con_barra = caja.bottom() < cuerpo.bottom();
+    marco.barra(
+        buffer,
+        ayudas(&[
+            (con_barra, "Esc", "cerrar", 0),
+            (con_barra, "g", "caracteres", 0),
+            (con_barra, "q", "salir", 0),
+        ]),
+    );
     // Saca también la negrita de lo que tapa.
     let vacio = " ".repeat(caja.width.into());
     for y in caja.y..caja.bottom() {

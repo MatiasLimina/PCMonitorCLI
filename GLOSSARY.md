@@ -73,7 +73,7 @@ Los datos principales que se ven En grande al entrar: el de la cifra y los de lo
 _Avoid_: Valores iniciales, preferidos
 
 **Acomodo**:
-Qué Paneles hay en el Tablero, en qué orden, con qué ancho y qué Sensores tienen fijados. El inicial es el que se ve al abrir la app por primera vez; después, la app recuerda el último.
+Qué Paneles hay en el Tablero, en qué orden, con qué ancho y qué Sensores tienen fijados. El inicial es el que se ve al abrir la app mientras no se lo cambie; después, la app recuerda el último.
 _Avoid_: Disposición, layout, distribución
 
 **Nivel de caracteres**:
