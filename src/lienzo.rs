@@ -8,7 +8,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 
 use crate::caracteres::Nivel;
-use crate::colores::{AMBAR_CALOR, CHAPA, CIAN_FOCO, CIAN_VIGA, CIAN_VIVO, FOSFORO_VIVO};
+use crate::colores::{CHAPA, CIAN_VIGA, es_claro};
 
 /// Lo que se muestra donde no hay Lectura, para distinguirlo de un cero.
 pub const SIN_VALOR: &str = "—";
@@ -238,9 +238,6 @@ impl Talla {
     }
 }
 
-/// Los tonos claros de los dibujos. En ASCII se distinguen de los oscuros por el carácter.
-const CLAROS: [Color; 4] = [FOSFORO_VIVO, AMBAR_CALOR, CIAN_VIVO, CIAN_FOCO];
-
 /// Como en un visor de siete segmentos: `a` arriba y, girando a la derecha, hasta `f`.
 /// `g` es el del medio.
 fn segmentos(cifra: char) -> &'static str {
@@ -298,7 +295,7 @@ pub fn medias_celdas(
 ) {
     if nivel == Nivel::Ascii {
         if let Some(color) = arriba.or(abajo).filter(|color| *color != CHAPA) {
-            let trazo = if CLAROS.contains(&color) { "#" } else { "+" };
+            let trazo = if es_claro(color) { "#" } else { "+" };
             pon(buffer, x, y, trazo, Style::new().fg(color));
         }
         return;

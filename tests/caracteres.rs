@@ -25,7 +25,7 @@ const TAMANOS: [(u16, u16); 4] = [(150, 40), (120, 34), (120, 30), (80, 24)];
 const EN_BLOQUES: (&str, &str) = ("━┃┏┓┗┛┣┫┳┻╋▗▖▝▘▸▾", "▄▌▄▄▄▄█████▄▄▀▀►▼");
 const EN_ASCII: (&str, &str) = (
     "━┃┏┓┗┛┣┫┳┻╋░▒▓·▸▾↑↓←→►■—═║╔╗╚╝├┤−…›▌▗▖▝▘",
-    "-|+++++++++--=.>v^v<>>*-=|++++||-~>#    ",
+    "-|+++++++++--=.>v^v<>>*-=#####||-~>|    ",
 );
 
 fn traducir(letra: &str, (de, a): (&str, &str)) -> String {
@@ -41,7 +41,7 @@ fn cinco(momento: comun::Momento) -> Vec<Componente> {
     componentes
 }
 
-/// Con historial, para que haya líneas, estelas y flechas.
+/// Con historial, para que haya líneas y flechas.
 fn con_historial() -> Vec<Vec<Componente>> {
     let lecturas = [50.0, 62.0, 58.0, 58.0, 71.0, 66.0, 40.0, 55.0, 80.0, 61.0];
     let momentos = lecturas.map(|t| [t, t / 2.0, 1000.0 + t * 4.0, t, 2.0]);

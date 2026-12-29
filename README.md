@@ -133,7 +133,7 @@ Si ves cuadraditos o signos de pregunta en lugar de los bordes, apretá `g`: pas
 | Bloques | Los bordes son bloques. Lo demás no cambia |
 | ASCII | Todo se dibuja con signos comunes, como `+`, `-` y `#`. Quedan las tildes, la `ñ` y el `°` |
 
-En ASCII, un símbolo raro en el nombre de un Sensor se ve como `?`.
+En ASCII, un símbolo raro en el nombre de un Sensor puede verse como `?`.
 
 ### Qué se guarda
 
