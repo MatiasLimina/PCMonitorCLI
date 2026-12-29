@@ -13,6 +13,16 @@ use crate::tarjetas::Tarjetas;
 pub const ANCHO_COMPLETO: u16 = 120;
 pub const ALTO_COMPLETO: u16 = 34;
 
+/// Desde este entra la de ventana chica. Con menos, solo un mensaje.
+pub const ANCHO_MINIMO: u16 = 80;
+pub const ALTO_MINIMO: u16 = 24;
+/// Con menos alto, las tarjetas de una ventana chica le dejan su renglón a la vista.
+const ALTO_CON_TARJETAS: u16 = 15;
+
+pub fn es_completa(ventana: Rect) -> bool {
+    ventana.width >= ANCHO_COMPLETO && ventana.height >= ALTO_COMPLETO
+}
+
 /// Si en ese lugar se llega a distinguir un panel.
 pub fn se_distingue(zona: Rect) -> bool {
     zona.width >= 36 && zona.height >= 5
@@ -24,7 +34,8 @@ pub struct Marco {
     pub completo: bool,
     /// Lo que queda para la vista.
     pub zona: Rect,
-    /// Para las tarjetas. Con muchas Limitaciones puede no quedar lugar.
+    /// Para las tarjetas: un renglón si la ventana es chica. Con muchas Limitaciones puede
+    /// no quedar lugar.
     pub pie: Option<Rect>,
     /// Para las teclas, si queda lugar.
     renglon: Option<Rect>,
@@ -32,7 +43,7 @@ pub struct Marco {
 
 impl Marco {
     pub fn new(ventana: Rect, area: Rect, tarjetas: &Tarjetas) -> Self {
-        let completo = ventana.width >= ANCHO_COMPLETO && ventana.height >= ALTO_COMPLETO;
+        let completo = es_completa(ventana);
         let alto = if completo { tarjetas.alto() } else { 0 };
         let zona = Rect {
             height: area.height.saturating_sub(1 + alto),
@@ -54,6 +65,19 @@ impl Marco {
             pie: (completo && area.height > alto).then_some(pie),
             renglon: (area.height > 1).then_some(renglon),
         }
+    }
+
+    /// En una ventana chica, deja un renglón al pie para las tarjetas.
+    pub fn con_tarjetas(mut self) -> Self {
+        if !self.completo && self.zona.height >= ALTO_CON_TARJETAS {
+            self.zona.height -= 1;
+            self.pie = Some(Rect {
+                y: self.zona.bottom(),
+                height: 1,
+                ..self.zona
+            });
+        }
+        self
     }
 
     /// Las teclas que ahora hacen algo.

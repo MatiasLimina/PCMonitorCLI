@@ -516,7 +516,7 @@ fn abierta_en_ningun_tamano_se_rompe() {
             for ancho in [1, 3, 35, 36, 37, 45, 60, 71, 72, 73, 80, 119, 120, 150, 300] {
                 for alto in [1, 2, 3, 6, 7, 8, 12, 17, 24, 33, 34, 40, 100] {
                     let filas = pantalla(&mut d, ancho, alto).join("\n");
-                    if ancho >= 36 && alto >= 8 {
+                    if ancho >= 80 && alto >= 24 {
                         assert!(filas.contains("►▾"), "{ancho}x{alto}: {filas}");
                     }
                 }

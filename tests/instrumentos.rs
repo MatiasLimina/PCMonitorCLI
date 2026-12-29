@@ -573,11 +573,18 @@ fn vigas_enteras(d: &mut Dashboard, ancho: u16, alto: u16) {
     for fila in vigas {
         assert_eq!(fila.chars().count(), usize::from(ancho), "{fila}");
         assert!(fila.ends_with(['┃', '┓', '┛', '┫']), "{fila}");
-        let de_abajo = |c| "┗━┻┛".contains(c);
-        assert!(
-            !fila.starts_with('┗') || fila.chars().all(de_abajo),
-            "{fila}"
-        );
+        if fila.starts_with('┗') {
+            // Sin lugar para el renglón, dice ahí cuántos Sensores más hay.
+            let viga = match fila.split_once(" ▸ ") {
+                Some((antes, despues)) => {
+                    let (cuantos, resto) = despues.split_once(": s ").expect("sin cortar");
+                    assert!(cuantos.ends_with("más"), "{fila}");
+                    format!("{antes}{resto}")
+                }
+                None => fila.clone(),
+            };
+            assert!(viga.chars().all(|c| "┗━┻┛".contains(c)), "{fila}");
+        }
     }
 }
 

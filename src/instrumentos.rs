@@ -11,9 +11,9 @@ use crate::lienzo::{SIN_VALOR, Talla, acortar, ancho, cifras, pon, pon_a_la_dere
 use crate::principales::{self, Dato, Principales, papeles, primero_vivo};
 use crate::ventilador::{self, Rotor};
 
-/// Con menos alto no entran dos: los seis renglones del ventilador más chico, otros
-/// tantos y los tres bordes.
-pub const ALTO_MINIMO: u16 = 15;
+/// Con menos alto no entran dos: los seis renglones del ventilador más chico, cinco del
+/// otro y los tres bordes.
+pub const ALTO_MINIMO: u16 = 14;
 /// Lo que mide el más grande de los ventiladores dibujados.
 const DIAMETRO_MAXIMO: u16 = 22;
 /// Más chico no parece un ventilador.

@@ -101,6 +101,13 @@ impl Desplegable {
         Self { lista, filas }
     }
 
+    /// El ancho en el que ningún nombre se corta, con los bordes.
+    pub fn ancho(principales: &Principales) -> u16 {
+        let nombres = renglones(principales).map(|renglon| ancho(&renglon.nombre));
+        // El primer 3 es la marca de elegido y la de fijado.
+        2 + 3 + nombres.max().unwrap_or(0) + 1 + NUMERO + DESPUES_DEL_NUMERO
+    }
+
     /// Hay una Instantánea nueva: lo elegido sigue elegido aunque cambie de renglón.
     pub fn actualizar(&mut self, principales: &Principales) {
         let filas = ids(principales);

@@ -377,17 +377,21 @@ impl Explorador {
         tablero: &Tablero,
     ) {
         let tarjetas = contexto.tarjetas;
-        let marco = Marco::new(frame.area(), area, tarjetas);
+        let marco = Marco::new(frame.area(), area, tarjetas).con_tarjetas();
         let buffer = frame.buffer_mut();
         let grupos = grupos(contexto);
         let filas = self.filtro.revisar(&grupos);
         marco.barra(buffer, self.ayudas(tarjetas.cantidad()));
         let del_filtro = self.filtro.componente.as_ref().map(|(de, _)| de);
-        if let Some(pie) = marco.pie {
-            let enfocada = match del_filtro {
-                Some(Raiz::Tarjeta(posicion)) => Some(*posicion),
-                _ => None,
-            };
+        let enfocada = match del_filtro {
+            Some(Raiz::Tarjeta(posicion)) => Some(*posicion),
+            _ => None,
+        };
+        if let Some(pie) = marco.pie.filter(|_| !marco.completo) {
+            // Las Lecturas están en la tabla.
+            let (instantanea, acumulado) = (contexto.instantanea, contexto.acumulado);
+            tarjetas.dibujar_en_un_renglon(buffer, pie, enfocada, false, instantanea, acumulado);
+        } else if let Some(pie) = marco.pie {
             let coinciden = |posicion| {
                 let de = Raiz::Tarjeta(posicion);
                 let filas = filas.iter().filter(|f| f.texto && f.tipo);
@@ -457,7 +461,7 @@ impl Explorador {
     fn renglon_del_filtro(&self, buffer: &mut Buffer, lugar: Rect, con_costado: bool) {
         let (x, y) = (lugar.x + 2, lugar.y + 1);
         let fin = lugar.right() - 2;
-        let columnas = if con_costado { 60 } else { 36 }.min(fin - x);
+        let columnas = if con_costado { 60 } else { 37 }.min(fin - x);
         let fondo = if self.escribiendo {
             FILA_ACTIVA
         } else {
@@ -494,7 +498,10 @@ impl Explorador {
             .map_or("todos los Tipos", TipoDeSensor::nombre);
         let componente = self.filtro.componente.as_ref();
         let texto = match componente {
-            Some((_, nombre)) => format!("{tipo}, {nombre}"),
+            Some((_, nombre)) => {
+                let caben = (fin - x).saturating_sub(ancho(tipo) + 2);
+                format!("{tipo}, {}", nombre_corto(nombre, caben))
+            }
             None => tipo.into(),
         };
         let texto = acortar(&texto, fin - x);
@@ -638,7 +645,10 @@ impl Explorador {
         filas: &[Fila],
         tablero: &Tablero,
     ) {
-        let columnas = Columnas::new(lugar);
+        // De todos, no solo de los que coinciden: al filtrar, las columnas no se corren.
+        let nombres = grupos.iter().flat_map(|grupo| &grupo.sensores);
+        let largo = nombres.map(|sensor| ancho(&sensor.nombre)).max();
+        let columnas = Columnas::new(lugar, largo.unwrap_or(0));
         columnas.encabezado(buffer, lugar.y);
         let area = Rect {
             x: lugar.x + 1,
@@ -750,8 +760,9 @@ struct Columnas {
 }
 
 impl Columnas {
-    /// `lugar` incluye los bordes.
-    fn new(lugar: Rect) -> Self {
+    /// `lugar` incluye los bordes. `largo` es el del nombre más largo: si hace falta, le saca
+    /// lugar a la regla.
+    fn new(lugar: Rect, largo: u16) -> Self {
         let (nombre, fin) = (lugar.x + 5, lugar.right() - 2);
         let util = fin - nombre;
         let con_tipo = util >= 97;
@@ -760,7 +771,7 @@ impl Columnas {
         let del_nombre = if con_tipo {
             26
         } else {
-            (util - fijas).min(if con_extremos { 24 } else { util })
+            (util - fijas).min(if con_extremos { largo.max(24) } else { util })
         };
         let tipo = nombre + del_nombre;
         let lectura = tipo + if con_tipo { 23 } else { 0 } + 8;
@@ -813,7 +824,7 @@ impl Columnas {
         pon_a_la_derecha(buffer, self.lectura, y, &numero, estilo);
 
         // Una Lectura muy larga le saca lugar al nombre.
-        let fin = self.lectura.saturating_sub(ancho(&numero).max(7) + 1);
+        let fin = self.lectura.saturating_sub(ancho(&numero) + 1);
         let fin = self.tipo.map_or(fin, |tipo| tipo - 1);
         let nombre = acortar(&sensor.nombre, fin.saturating_sub(self.nombre));
         let estilo = if elegido {

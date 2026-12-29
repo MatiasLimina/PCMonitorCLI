@@ -195,7 +195,7 @@ fn tab_y_las_flechas_cambian_el_foco() {
 
 #[test]
 fn al_cambiar_el_foco_ninguna_fila_se_mueve() {
-    for (ancho, alto) in [(150, 40), (120, 34), (100, 30), (80, 24)] {
+    for (ancho, alto) in [(150, 40), (120, 34)] {
         let mut d = como_en_el_diseno();
         let celdas = |d: &mut Dashboard| -> Vec<String> {
             let filas = pantalla(d, ancho, alto);
@@ -546,7 +546,7 @@ fn en_80x24_con_todas_las_limitaciones_se_siguen_leyendo_los_datos() {
 
     let filas = pantalla(&mut d, 80, 24).join("\n");
 
-    for texto in ["Limitación", "anti-cheat.", "NVIDIA", "AMD", "1000 RPM"] {
+    for texto in ["Limitación", "anti-cheat.", "GTX 1650", "AMD", "1000 RPM"] {
         assert!(filas.contains(texto), "falta {texto}: {filas}");
     }
 }

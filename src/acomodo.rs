@@ -274,10 +274,14 @@ impl Acomodo {
         let mut altos = vec![ALTO_DE_FILA; self.filas().into()];
         for (panel, lugar) in self.paneles.iter().zip(self.lugares()) {
             let alto = &mut altos[usize::from(lugar.fila)];
-            let fijados = self.fijados_en(panel.tarjeta).count() as u16;
-            *alto = (*alto).max(ALTO_DE_FILA + fijados);
+            *alto = (*alto).max(self.alto_del_panel(panel.tarjeta));
         }
         altos
+    }
+
+    /// El que necesita el panel de esa tarjeta, esté o no.
+    pub fn alto_del_panel(&self, tarjeta: usize) -> u16 {
+        ALTO_DE_FILA + self.fijados_en(tarjeta).count() as u16
     }
 
     /// El de todas las filas.

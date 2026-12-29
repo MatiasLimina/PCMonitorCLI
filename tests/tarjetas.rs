@@ -226,22 +226,26 @@ fn el_que_no_entra_no_se_suma_y_lo_avisa() {
         assert!(filas[1..28].join("\n").contains(&format!("{n} Disco {n}")));
     }
 
-    // En 80x24 no entran tantas. Al volver a agrandar, está todo como antes.
-    assert!(pantalla(&mut d, 80, 20)[1].contains("Falta lugar"));
+    // En 80x24 no van los paneles. Al volver a agrandar, está todo como antes.
+    assert!(!pantalla(&mut d, 80, 24)[0].contains("Falta lugar"));
     assert_eq!(pantalla(&mut d, 120, 34), filas);
 
-    let mut d = abrir([con_muchos(9)]);
-    pantalla(&mut d, 80, 16);
-    apretar(&mut d, [Char('4'), Char('5'), Char('6'), Char('7')]);
-    let filas = pantalla(&mut d, 80, 16);
+    let mut d = abrir([con_muchos(18)]);
+    pantalla(&mut d, 120, 34);
+    // Después de la primera fila, van tres por fila.
+    apretar(&mut d, ('3'..='9').map(Char));
+    for _ in 0..4 {
+        apretar(&mut d, [Char('n'), KeyCode::Enter]);
+    }
+    let filas = pantalla(&mut d, 120, 34);
     let aviso = "No entra otro panel: agrandá la ventana";
     assert!(filas[0].contains(aviso), "{}", filas[0]);
     let paneles = filas[1..].join("\n");
-    assert!(paneles.contains("►6 Disco 6"), "{paneles}");
-    assert!(!paneles.contains("7 Disco 7"), "{paneles}");
+    assert!(paneles.contains("►11 Disco 11"), "{paneles}");
+    assert!(!paneles.contains("━ 12 Disco 12"), "{paneles}");
 
     apretar(&mut d, [Tab]);
-    assert!(!pantalla(&mut d, 80, 16)[0].contains(aviso));
+    assert!(!pantalla(&mut d, 120, 34)[0].contains(aviso));
 }
 
 /// Cada panel muestra todos sus datos aunque haya varias filas.
