@@ -23,7 +23,7 @@ const SOMBRA_FRIO: Color = Color::from_u32(0x143f42);
 
 const AMBAR_TRAZO: Color = Color::from_u32(0x9c4d15);
 const AMBAR_RIEL: Color = Color::from_u32(0xb35d1b);
-const AMBAR_CALOR: Color = Color::from_u32(0xd9822b);
+pub const AMBAR_CALOR: Color = Color::from_u32(0xd9822b);
 
 /// Solo la cifra protagonista, su cursor y la Limitación.
 pub const FOSFORO_VIVO: Color = Color::from_u32(0xf0b445);

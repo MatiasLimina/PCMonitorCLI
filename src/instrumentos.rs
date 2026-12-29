@@ -4,6 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
+use crate::caracteres::Nivel;
 use crate::colores::{CIEGO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::fuente::{ClaseDeComponente, Papel, Sensor};
 use crate::grafico;
@@ -299,9 +300,10 @@ fn aspas(
     diametro: u16,
     medido: (&Sensor, f64),
     rotor: &mut Rotor,
+    nivel: Nivel,
 ) -> Rect {
     let y = area.y + (area.height - diametro / 2) / 2;
-    rotor.dibujar(buffer, (area.x, y), diametro, medido);
+    rotor.dibujar(buffer, (area.x, y), diametro, medido, nivel);
     Rect {
         x: area.x + diametro + 2,
         width: area.width - diametro - 2,
@@ -319,7 +321,14 @@ fn un_ventilador(
     rotor: &mut Rotor,
 ) {
     let diametro = diametro(area, DATOS_DEL_VENTILADOR);
-    let al_lado = aspas(buffer, area, diametro, (sensor, lectura), rotor);
+    let al_lado = aspas(
+        buffer,
+        area,
+        diametro,
+        (sensor, lectura),
+        rotor,
+        principales.nivel,
+    );
     let (x, columnas) = (al_lado.x, al_lado.width);
     // Con alto de sobra, un renglón de aire entre cada dato.
     let aire = u16::from(area.height >= 10);
@@ -331,7 +340,7 @@ fn un_ventilador(
     let fuerte = Style::new().fg(TINTA_FRIA).bold();
     let numero = sensor.tipo.numero(lectura);
     if Talla::CHICA.ancho_de(&numero) <= columnas {
-        cifras(buffer, x, y, &numero, Talla::CHICA, vivo);
+        cifras(buffer, x, y, &numero, Talla::CHICA, vivo, principales.nivel);
     } else {
         let valor = Style::new().fg(vivo).bold();
         pon(buffer, x, y + 1, &acortar(&numero, columnas), valor);
@@ -410,7 +419,14 @@ fn ventiladores(
     });
     let al_lado = anchos.max().unwrap_or(0);
     let diametro = diametro(area, al_lado.min(area.width - DIAMETRO_MINIMO - 2));
-    let al_lado = aspas(buffer, area, diametro, (sensor, lectura), rotor);
+    let al_lado = aspas(
+        buffer,
+        area,
+        diametro,
+        (sensor, lectura),
+        rotor,
+        principales.nivel,
+    );
     filas(buffer, al_lado, principales, datos);
 }
 
@@ -545,7 +561,15 @@ fn cifras_de_memoria(
     let en_cifras = |buffer: &mut Buffer, x, rotulo, dato, color| {
         let fin = pon(buffer, x, area.y, rotulo, apoyo);
         pon(buffer, fin + 1, area.y, "GB", ciego);
-        let fin = cifras(buffer, x, area.y + 1, &numero(dato), talla, color);
+        let fin = cifras(
+            buffer,
+            x,
+            area.y + 1,
+            &numero(dato),
+            talla,
+            color,
+            principales.nivel,
+        );
         pon(buffer, fin + 1, area.y + 3, marca(dato), fuerte);
     };
     if reservado(usada) <= mitad && reservado(libre) <= area.width - mitad + 1 {

@@ -4,11 +4,11 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
-use crate::acumulado::Acumulado;
+use crate::caracteres::Nivel;
 use crate::colores::{CHAPA, GRAFITO, TINTA_APOYO, TINTA_FRIA, familia};
-use crate::fuente::{ClaseDeComponente, Componente, Id, Instantanea, Papel, Sensor};
+use crate::fuente::{ClaseDeComponente, Componente, Id, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, acortar, ancho, pon, pon_a_la_derecha};
-use crate::principales::{self, Dato, Principales, con_papel, papeles, sin_sensor};
+use crate::principales::{self, Contexto, Dato, Principales, con_papel, papeles, sin_sensor};
 
 /// Las clases que llevan tarjeta, en el orden en que se numeran. "Otro" no lleva.
 const ORDEN: [ClaseDeComponente; 5] = [
@@ -194,8 +194,7 @@ impl Tarjetas {
         area: Rect,
         enfocada: Option<usize>,
         estado: impl Fn(usize) -> Vec<String>,
-        instantanea: &Instantanea,
-        acumulado: &Acumulado,
+        contexto: &Contexto,
     ) {
         let reparto = self.repartir(area, enfocada);
         let total = self.cantidad();
@@ -217,18 +216,14 @@ impl Tarjetas {
                 digitos: self.digitos(),
                 enfocada: enfocada == Some(posicion),
                 estados: estado(posicion),
-                principales: Principales {
-                    tarjeta: &self.0[posicion],
-                    instantanea,
-                    acumulado,
-                },
+                principales: contexto.principales(posicion),
             };
             let lugar = Rect {
                 x: reparto.x + i as u16 * (reparto.ancho + reparto.separacion),
                 width: reparto.ancho,
                 ..area
             };
-            chapa(buffer, lugar);
+            chapa(buffer, lugar, contexto.nivel);
             if self.son_grandes() {
                 cara.grande(buffer, lugar);
             } else {
@@ -246,8 +241,7 @@ impl Tarjetas {
         area: Rect,
         enfocada: Option<usize>,
         con_lectura: bool,
-        instantanea: &Instantanea,
-        acumulado: &Acumulado,
+        contexto: &Contexto,
     ) {
         let textos: Vec<_> = (0..self.cantidad())
             .map(|posicion| {
@@ -256,11 +250,7 @@ impl Tarjetas {
                 let marca = if elegida { "►" } else { " " };
                 let mut texto = format!("{marca}{} {}", posicion + 1, tarjeta.clase.nombre());
                 if con_lectura && !elegida {
-                    let principales = Principales {
-                        tarjeta,
-                        instantanea,
-                        acumulado,
-                    };
+                    let principales = contexto.principales(posicion);
                     texto += &format!(" {}", lectura_corta(&principales));
                 }
                 texto + " "
@@ -371,14 +361,17 @@ fn ancho_repartido(util: u16, cantidad: usize, separacion: u16) -> u16 {
     ((util + separacion) / cantidad).saturating_sub(separacion)
 }
 
-/// El fondo de una tarjeta, con el bisel.
-fn chapa(buffer: &mut Buffer, lugar: Rect) {
+/// El fondo de una tarjeta, con el bisel. En ASCII no hay con qué dibujarlo.
+fn chapa(buffer: &mut Buffer, lugar: Rect, nivel: Nivel) {
     let centro = Rect {
         y: lugar.y + 1,
         height: lugar.height - 2,
         ..lugar
     };
     buffer.set_style(centro, Style::new().bg(CHAPA));
+    if nivel == Nivel::Ascii {
+        return;
+    }
     let bisel = Style::new().fg(CHAPA).bg(GRAFITO);
     let medio = usize::from(lugar.width) - 2;
     let arriba = format!("▗{}▖", "▄".repeat(medio));

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 
+use crate::caracteres::Nivel;
 use crate::colores::{CHAPA, CIAN_FOCO, CIAN_MARCO, CIAN_RIEL, CIAN_VIGA, CIAN_VIVO};
 use crate::fuente::Sensor;
 use crate::lienzo::medias_celdas;
@@ -62,10 +63,11 @@ impl Rotor {
         (x, y): (u16, u16),
         diametro: u16,
         (sensor, lectura): (&Sensor, f64),
+        nivel: Nivel,
     ) {
         // Ya hay uno en esta pantalla: los demás quedan quietos.
         if self.rpm.is_some() {
-            dibujar(buffer, x, y, diametro, EN_REPOSO);
+            dibujar(buffer, x, y, diametro, EN_REPOSO, nivel);
             return;
         }
         let rpm = if detenido(sensor, lectura) {
@@ -74,7 +76,7 @@ impl Rotor {
             lectura
         };
         self.rpm = Some(rpm);
-        dibujar(buffer, x, y, diametro, self.angulo);
+        dibujar(buffer, x, y, diametro, self.angulo, nivel);
     }
 
     /// Lo frena o lo suelta, salvo que Windows no lo permita. Devuelve qué pasó.
@@ -129,12 +131,12 @@ impl Rotor {
 }
 
 /// Ocupa `diametro` columnas por la mitad de filas.
-fn dibujar(buffer: &mut Buffer, x: u16, y: u16, diametro: u16, angulo: f64) {
+fn dibujar(buffer: &mut Buffer, x: u16, y: u16, diametro: u16, angulo: f64, nivel: Nivel) {
     for fila in 0..diametro / 2 {
         for columna in 0..diametro {
             let [arriba, abajo] =
                 [0, 1].map(|media| color(columna, fila * 2 + media, diametro, angulo));
-            medias_celdas(buffer, x + columna, y + fila, arriba, abajo);
+            medias_celdas(buffer, x + columna, y + fila, arriba, abajo, nivel);
         }
     }
 }

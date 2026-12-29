@@ -176,7 +176,7 @@ fn guarda_con_cada_cambio_y_nunca_lecturas() {
         r#"{"componente":"AMD Ryzen 7 5700X","columnas":6},"#,
         r#"{"componente":"NVIDIA GeForce GTX 1650","columnas":4}],"#,
         r#""fijados":[{"componente":"NVIDIA GeForce GTX 1650","#,
-        r#""sensor":"Temperatura/Punto caliente"}]}"#,
+        r#""sensor":"Temperatura/Punto caliente"}],"nivel":"completo"}"#,
     );
     assert_eq!(guardado.texto().unwrap(), esperado);
 }
@@ -215,7 +215,7 @@ fn documento(paneles: &[(&str, u16)], fijados: &[(&str, &str)]) -> String {
         .map(|(id, sensor)| format!(r#"{{"componente":"{id}","sensor":"{sensor}"}}"#));
     let juntar = |partes: Vec<String>| partes.join(",");
     format!(
-        r#"{{"version":1,"paneles":[{}],"fijados":[{}]}}"#,
+        r#"{{"version":1,"paneles":[{}],"fijados":[{}],"nivel":"completo"}}"#,
         juntar(paneles.collect()),
         juntar(fijados.collect())
     )
@@ -579,7 +579,7 @@ fn con_datos_falsos_no_lee_ni_escribe() {
     let guardado = EnMemoria::con(documento(&[(CPU, 12)], &[]));
     let mut d = guardado.abrir_con(Some("prueba".into()), [con_muchos(5)]);
     assert_eq!(numeros(&mut d), "1 ►2");
-    apretar(&mut d, [Char('4'), Char('u'), Char('R')]);
+    apretar(&mut d, [Char('4'), Char('u'), Char('R'), Char('g')]);
     let contenido = guardado.0.borrow();
     assert_eq!((contenido.lecturas, contenido.escrituras), (0, 0));
 }
@@ -625,4 +625,94 @@ fn un_fijado_que_no_necesita_mas_alto_vuelve_aunque_ya_falte_lugar() {
         "{}",
         cabecera(&mut d)
     );
+}
+
+/// En qué nivel de caracteres está, por la viga de arriba del tablero.
+fn nivel(d: &mut Dashboard) -> &'static str {
+    let viga = pantalla(d, 150, 40)[1].clone();
+    match viga.chars().next_back() {
+        Some('┓') => "completo",
+        Some('▄') => "bloques",
+        Some('+') => "ascii",
+        otro => panic!("{otro:?} no es una esquina: {viga}"),
+    }
+}
+
+#[test]
+fn recuerda_el_nivel_de_caracteres_junto_al_acomodo() {
+    let guardado = EnMemoria::default();
+    let mut d = guardado.abrir([con_muchos(5)]);
+    apretar(&mut d, [Char('4')]);
+    for esperado in ["bloques", "ascii", "completo"] {
+        apretar(&mut d, [Char('g')]);
+        d = guardado.abrir([con_muchos(5)]);
+        assert_eq!(nivel(&mut d), esperado);
+        assert!(!cabecera(&mut d).contains("Caracteres"));
+    }
+    assert_eq!(paneles(&mut d).len(), 3);
+}
+
+#[test]
+fn un_guardado_sin_nivel_abre_con_el_completo_y_su_acomodo() {
+    let sin_nivel = r#"{"version":1,"paneles":[{"componente":"NVIDIA GeForce GTX 1650","columnas":8}],"fijados":[]}"#;
+    let guardado = EnMemoria::con(sin_nivel);
+    let mut d = guardado.abrir([pc(NORMAL, NORMAL)]);
+    assert_eq!(numeros(&mut d), "►1");
+    assert_eq!(nivel(&mut d), "completo");
+    assert!(!cabecera(&mut d).contains("dañado"));
+
+    apretar(&mut d, [Char('g')]);
+    let mut d = guardado.abrir([pc(NORMAL, NORMAL)]);
+    assert_eq!(nivel(&mut d), "bloques");
+    apretar(&mut d, [Char('g'), Char('g')]);
+    assert_eq!(numeros(&mut d), "►1");
+}
+
+#[test]
+fn un_nivel_que_no_existe_es_un_guardado_danado() {
+    let raro = documento(&[], &[]).replace("completo", "braille");
+    let mut d = EnMemoria::con(raro).abrir([pc(NORMAL, NORMAL)]);
+    assert!(cabecera(&mut d).contains("dañado"));
+    assert_eq!(nivel(&mut d), "completo");
+    assert_eq!(paneles(&mut d).len(), 2);
+}
+
+#[test]
+fn el_acomodo_inicial_y_deshacer_no_cambian_el_nivel() {
+    let guardado = EnMemoria::default();
+    let mut d = guardado.abrir([pc(NORMAL, NORMAL)]);
+    apretar(
+        &mut d,
+        [Char('d'), Char('g'), Char('R'), Char('u'), Char('R')],
+    );
+    assert_eq!(nivel(&mut d), "bloques");
+    assert_eq!(nivel(&mut guardado.abrir([pc(NORMAL, NORMAL)])), "bloques");
+}
+
+#[test]
+fn el_nivel_elegido_mientras_lee_se_ve_ya_y_se_guarda_despues() {
+    let guardado = EnMemoria::con(documento(&[("NVIDIA GeForce GTX 1650", 12)], &[]));
+    let mut d = guardado.lanzar(None, [None, Some(pc(NORMAL, NORMAL))]);
+    let inicio = Instant::now();
+    d.avanzar(inicio).unwrap();
+    apretar(&mut d, [Char('g')]);
+    assert!(cabecera(&mut d).contains("en bloques"));
+    assert_eq!(guardado.escrituras(), 0);
+
+    d.avanzar(inicio + Duration::from_millis(50)).unwrap();
+    assert_eq!(guardado.escrituras(), 1);
+    let mut d = guardado.abrir([pc(NORMAL, NORMAL)]);
+    assert_eq!(nivel(&mut d), "bloques");
+    apretar(&mut d, [Char('g'), Char('g')]);
+    assert_eq!(numeros(&mut d), "►1");
+}
+
+#[test]
+fn si_no_se_puede_guardar_el_nivel_avisa_y_lo_cambia_igual() {
+    let guardado = EnMemoria::default();
+    guardado.0.borrow_mut().falla_al_guardar = true;
+    let mut d = guardado.abrir([pc(NORMAL, NORMAL)]);
+    apretar(&mut d, [Char('g')]);
+    assert!(cabecera(&mut d).contains("No se pudo guardar"));
+    assert_eq!(nivel(&mut d), "bloques");
 }

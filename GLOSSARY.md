@@ -76,6 +76,10 @@ _Avoid_: Valores iniciales, preferidos
 Qué Paneles hay en el Tablero, en qué orden, con qué ancho y qué Sensores tienen fijados. El inicial es el que se ve al abrir la app por primera vez; después, la app recuerda el último.
 _Avoid_: Disposición, layout, distribución
 
+**Nivel de caracteres**:
+Con qué caracteres se dibuja toda la interfaz: completo, bloques o ASCII. Se guarda junto al Acomodo, pero no es parte de él: volver al inicial no lo cambia.
+_Avoid_: Modo, tema, fuente
+
 **Fijado**:
 Un Sensor que el usuario sumó al Panel de su Componente, además de los datos principales. Forma parte del Acomodo.
 _Avoid_: Favorito, anclado, marcado

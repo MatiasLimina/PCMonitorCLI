@@ -52,6 +52,7 @@ impl Sujeto {
                 tarjeta,
                 instantanea: contexto.instantanea,
                 acumulado: contexto.acumulado,
+                nivel: contexto.nivel,
             },
         }
     }
@@ -211,8 +212,7 @@ impl Grande {
         let buffer = frame.buffer_mut();
         let enfocada = self.sujeto.posicion();
         if let Some(pie) = marco.pie.filter(|_| !marco.completo) {
-            let (instantanea, acumulado) = (contexto.instantanea, contexto.acumulado);
-            tarjetas.dibujar_en_un_renglon(buffer, pie, enfocada, true, instantanea, acumulado);
+            tarjetas.dibujar_en_un_renglon(buffer, pie, enfocada, true, &contexto);
         } else if let Some(pie) = marco.pie {
             let estado = |tarjeta| {
                 let textos: &[&str] = if enfocada == Some(tarjeta) {
@@ -224,14 +224,7 @@ impl Grande {
                 };
                 textos.iter().map(|texto| texto.to_string()).collect()
             };
-            tarjetas.dibujar(
-                buffer,
-                pie,
-                enfocada,
-                estado,
-                contexto.instantanea,
-                contexto.acumulado,
-            );
+            tarjetas.dibujar(buffer, pie, enfocada, estado, &contexto);
         }
         let zona = marco.zona;
         if !marco::se_distingue(zona) {
@@ -360,6 +353,7 @@ impl Grande {
             (con_ventilador, "v", "ventilador", 4),
             (true, "/", "explorador", 3),
             (true, "r", "Mín/Máx", 6),
+            (true, "g", "caracteres", 7),
             (true, "q", "salir", 5),
             (true, "Esc", volver, 0),
         ])
@@ -528,7 +522,7 @@ fn dibujar_cifra(
     let separacion = u16::from(lugar.height >= 20);
     let abajo = hasta_el_fondo(area, y + alto + separacion);
     // La línea ya dice el Mín y el Máx. Si no entra, quedan en la regla.
-    if !historial::dibujar(buffer, abajo, sensor, principales.acumulado) && abajo.height > 0 {
+    if !historial::dibujar(buffer, abajo, sensor, principales) && abajo.height > 0 {
         let regla = Rect { height: 1, ..abajo };
         principales.regla_larga(buffer, regla, sensor, sensor.lectura, FOSFORO_VIVO);
     }
@@ -618,7 +612,8 @@ fn cifra(
         return 1;
     };
 
-    let x = cifras(buffer, area.x, area.y, &numero, talla, FOSFORO_VIVO) + 2;
+    let nivel = principales.nivel;
+    let x = cifras(buffer, area.x, area.y, &numero, talla, FOSFORO_VIVO, nivel) + 2;
     let abajo = area.y + talla.alto() - 1;
     let fuerte = Style::new().fg(TINTA_FRIA).bold();
     pon(buffer, x, area.y, unidad, fuerte);

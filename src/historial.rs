@@ -4,10 +4,12 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
-use crate::acumulado::{Acumulado, RECIENTES};
+use crate::acumulado::RECIENTES;
+use crate::caracteres::Nivel;
 use crate::colores::{CIAN_MARCO, CIEGO, FOSFORO_VIVO, TINTA_APOYO, familia};
 use crate::fuente::Sensor;
 use crate::lienzo::{ancho, medias_celdas, pon, pon_a_la_derecha};
+use crate::principales::Principales;
 
 /// Con menos no se distingue la forma de la línea.
 const MINIMO: (u16, u16) = (20, 5);
@@ -17,7 +19,13 @@ const AHORA: &str = "ahora";
 
 /// Va del Mín al Máx de la sesión, que se leen a la derecha, y se corta donde faltó la
 /// Lectura. Si no entra, devuelve `false` y no dibuja nada.
-pub fn dibujar(buffer: &mut Buffer, area: Rect, sensor: &Sensor, acumulado: &Acumulado) -> bool {
+pub fn dibujar(
+    buffer: &mut Buffer,
+    area: Rect,
+    sensor: &Sensor,
+    principales: &Principales,
+) -> bool {
+    let acumulado = principales.acumulado;
     // Sin extremos no hubo ninguna Lectura.
     let Some(extremos) = acumulado.min_max(&sensor.id) else {
         return false;
@@ -75,7 +83,7 @@ pub fn dibujar(buffer: &mut Buffer, area: Rect, sensor: &Sensor, acumulado: &Acu
         }
     }
 
-    pintar(buffer, linea, &alturas, sensor);
+    pintar(buffer, linea, &alturas, sensor, principales.nivel);
     let apoyo = Style::new().fg(TINTA_APOYO);
     pon(buffer, linea.right() + 1, linea.y, &max, apoyo);
     pon(buffer, linea.right() + 1, linea.bottom() - 1, &min, apoyo);
@@ -94,7 +102,7 @@ pub fn dibujar(buffer: &mut Buffer, area: Rect, sensor: &Sensor, acumulado: &Acu
 }
 
 /// La línea con su sombra, sobre una grilla de puntos.
-fn pintar(buffer: &mut Buffer, area: Rect, alturas: &[Option<u16>], sensor: &Sensor) {
+fn pintar(buffer: &mut Buffer, area: Rect, alturas: &[Option<u16>], sensor: &Sensor, nivel: Nivel) {
     let tonos = familia(sensor.tipo);
     let medias = area.height * 2;
     let mut anterior = None;
@@ -118,6 +126,8 @@ fn pintar(buffer: &mut Buffer, area: Rect, alturas: &[Option<u16>], sensor: &Sen
             for y in 0..medias {
                 colores[usize::from(y)] = match y {
                     _ if (arriba..=abajo).contains(&y) => Some(color),
+                    // Se confundiría con la línea.
+                    _ if nivel == Nivel::Ascii => None,
                     _ if y == abajo + 1 => Some(tonos.sombra),
                     _ if (abajo + 2..=abajo + 3).contains(&y) => Some(tonos.pista),
                     _ => None,
@@ -132,7 +142,7 @@ fn pintar(buffer: &mut Buffer, area: Rect, alturas: &[Option<u16>], sensor: &Sen
                     pon(buffer, columna, fila, "·", Style::new().fg(CIAN_MARCO));
                 }
             } else {
-                medias_celdas(buffer, columna, fila, par[0], par[1]);
+                medias_celdas(buffer, columna, fila, par[0], par[1], nivel);
             }
         }
     }

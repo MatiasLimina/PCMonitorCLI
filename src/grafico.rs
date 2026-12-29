@@ -85,7 +85,8 @@ pub fn dibujar(
             // Se cuentan desde abajo.
             let base = (alto - 1 - fila) * 2;
             if color(base).is_some() {
-                medias_celdas(buffer, columna, renglon, color(base + 1), color(base));
+                let (arriba, abajo) = (color(base + 1), color(base));
+                medias_celdas(buffer, columna, renglon, arriba, abajo, principales.nivel);
             } else if x % 8 == 0 && fila % 2 == 0 {
                 pon(buffer, columna, renglon, "·", Style::new().fg(CIAN_MARCO));
             }
@@ -120,7 +121,7 @@ fn lectura(
     let color = familia(sensor.tipo).vivo;
     let (marca, cuanto) = principales.acumulado.cambio(sensor).unwrap_or_default();
     if con_cifra && talla.ancho_de(&numero) + AL_LADO <= area.width {
-        let x = cifras(buffer, x, y, &numero, talla, color) + 1;
+        let x = cifras(buffer, x, y, &numero, talla, color, principales.nivel) + 1;
         pon(buffer, x, y + 1, sensor.tipo.unidad(), apoyo);
         let cambio = format!("{marca} {cuanto}");
         let entra = x + ancho(&cambio) <= area.right();

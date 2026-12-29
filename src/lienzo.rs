@@ -7,7 +7,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 
-use crate::colores::{CHAPA, CIAN_VIGA};
+use crate::caracteres::Nivel;
+use crate::colores::{AMBAR_CALOR, CHAPA, CIAN_FOCO, CIAN_VIGA, CIAN_VIVO, FOSFORO_VIVO};
 
 /// Lo que se muestra donde no hay Lectura, para distinguirlo de un cero.
 pub const SIN_VALOR: &str = "—";
@@ -187,13 +188,66 @@ impl Talla {
             _ => (medio..medio + trazo).contains(&y),
         })
     }
+
+    /// El carácter de esa celda en ASCII. No hay medias celdas: los trazos van de `#` y, en
+    /// la talla chica, de `_` y `|`.
+    fn en_ascii(self, cifra: char, x: u16, fila: u16) -> Option<&'static str> {
+        let alto = self.alto();
+        let hay = |segmento| segmentos(cifra).contains(segmento);
+        if self.trazo == 1 {
+            let (segmento, trazo) = match (x, fila) {
+                (0, 2) if cifra == '.' => return Some("."),
+                (1, 0) => ('a', "_"),
+                (0, 1) => ('f', "|"),
+                (1, 1) => ('g', "_"),
+                (2, 1) => ('b', "|"),
+                (0, 2) => ('e', "|"),
+                (1, 2) => ('d', "_"),
+                (2, 2) => ('c', "|"),
+                _ => return None,
+            };
+            return hay(segmento).then_some(trazo);
+        }
+        let grueso = if self.trazo > 3 { 2 } else { 1 };
+        let medio = (alto - grueso) / 2;
+        let (izquierda, derecha) = (x < self.trazo, x >= self.ancho - self.trazo);
+        let (arriba, abajo) = (fila < medio + grueso, fila >= medio);
+        let pintada = (cifra == '.' && fila >= alto - grueso)
+            || (hay('a') && fila < grueso)
+            || (hay('b') && derecha && arriba)
+            || (hay('c') && derecha && abajo)
+            || (hay('d') && fila >= alto - grueso)
+            || (hay('e') && izquierda && abajo)
+            || (hay('f') && izquierda && arriba)
+            || (hay('g') && arriba && abajo);
+        pintada.then_some("#")
+    }
+
+    /// El carácter de esa celda, o `None` si no lleva nada.
+    fn celda(self, nivel: Nivel, cifra: char, x: u16, fila: u16) -> Option<&'static str> {
+        if nivel == Nivel::Ascii {
+            return self.en_ascii(cifra, x, fila);
+        }
+        let [arriba, abajo] = [0, 1].map(|media| self.pintada(cifra, x, fila * 2 + media));
+        match (arriba, abajo) {
+            (true, true) => Some("█"),
+            (true, false) => Some("▀"),
+            (false, true) => Some("▄"),
+            (false, false) => None,
+        }
+    }
 }
+
+/// Los tonos claros de los dibujos. En ASCII se distinguen de los oscuros por el carácter.
+const CLAROS: [Color; 4] = [FOSFORO_VIVO, AMBAR_CALOR, CIAN_VIVO, CIAN_FOCO];
 
 /// Como en un visor de siete segmentos: `a` arriba y, girando a la derecha, hasta `f`.
 /// `g` es el del medio.
 fn segmentos(cifra: char) -> &'static str {
     match cifra {
         '0' => "abcdef",
+        // Solo en ASCII: con bloques lleva bandera y base.
+        '1' => "bc",
         '2' => "abged",
         '3' => "abgcd",
         '4' => "fgbc",
@@ -215,21 +269,16 @@ pub fn cifras(
     numero: &str,
     talla: Talla,
     color: Color,
+    nivel: Nivel,
 ) -> u16 {
     let estilo = Style::new().fg(color);
     for cifra in numero.chars() {
         let ancho = talla.ancho_de_cifra(cifra);
         for fila in 0..talla.alto() {
             for columna in 0..ancho {
-                let arriba = talla.pintada(cifra, columna, fila * 2);
-                let abajo = talla.pintada(cifra, columna, fila * 2 + 1);
-                let bloque = match (arriba, abajo) {
-                    (true, true) => "█",
-                    (true, false) => "▀",
-                    (false, true) => "▄",
-                    (false, false) => continue,
-                };
-                pon(buffer, x + columna, y + fila, bloque, estilo);
+                if let Some(bloque) = talla.celda(nivel, cifra, columna, fila) {
+                    pon(buffer, x + columna, y + fila, bloque, estilo);
+                }
             }
         }
         x += ancho + talla.aire;
@@ -238,14 +287,22 @@ pub fn cifras(
 }
 
 /// Pinta por separado la mitad de arriba y la de abajo de una celda. `None` deja ver el
-/// fondo.
+/// fondo. En ASCII manda la de arriba, y el fondo no se pinta.
 pub fn medias_celdas(
     buffer: &mut Buffer,
     x: u16,
     y: u16,
     arriba: Option<Color>,
     abajo: Option<Color>,
+    nivel: Nivel,
 ) {
+    if nivel == Nivel::Ascii {
+        if let Some(color) = arriba.or(abajo).filter(|color| *color != CHAPA) {
+            let trazo = if CLAROS.contains(&color) { "#" } else { "+" };
+            pon(buffer, x, y, trazo, Style::new().fg(color));
+        }
+        return;
+    }
     let (bloque, estilo) = match (arriba, abajo) {
         (None, None) => return,
         (Some(uno), Some(otro)) if uno == otro => ("█", Style::new().fg(uno)),
