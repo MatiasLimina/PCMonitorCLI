@@ -383,8 +383,8 @@ impl Dashboard {
         if self.con_ayuda {
             // El ventilador puede quedar tapado, así que no se anima.
             self.rotor.olvidar();
-            let barra = Marco::new(ventana, cuerpo, &self.tarjetas);
-            ayuda::dibujar(frame.buffer_mut(), cuerpo, &barra);
+            let marco = Marco::new(ventana, cuerpo, &self.tarjetas);
+            ayuda::dibujar(frame.buffer_mut(), cuerpo, &marco);
         }
     }
 

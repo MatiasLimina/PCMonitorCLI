@@ -64,7 +64,7 @@ fn vista(d: &mut Dashboard) -> Vec<String> {
 /// Cada grupo con sus teclas y qué hacen, como se leen en la pantalla.
 const GRUPOS: [(&str, &[&str]); 5] = [
     (
-        "Tablero",
+        "Tablero (se acomoda desde 120x34)",
         &[
             "1 a 9       traer, elegir o agrandar",
             "Tab flechas elegir un panel",
@@ -84,16 +84,16 @@ const GRUPOS: [(&str, &[&str]); 5] = [
             "/           buscar entre los Sensores",
             "r           reiniciar Mín y Máx",
             "g           cambiar los caracteres",
-            "Esc         volver",
+            "Esc         volver o borrar el filtro",
             "q Ctrl+C    salir",
         ],
     ),
     (
         "En grande",
         &[
-            "1 a 9 Tab   otro Componente; o flechas",
-            "s           abrir la lista de Sensores",
-            "Enter       poner en la cifra",
+            "otro Componente (flechas)",
+            "abrir la lista de Sensores",
+            "Enter       en la lista, a la cifra",
             "0           datos por defecto",
             "p           fijar en su panel o soltar",
             "v           frenar el ventilador",
@@ -102,13 +102,16 @@ const GRUPOS: [(&str, &[&str]); 5] = [
     (
         "Explorador",
         &[
-            "A-Z         escribir el filtro",
+            "A-Z 0-9     son texto en el filtro",
             "1 a 9 Tab   filtrar por Componente",
             "Enter       a la lista; ahí, en grande",
             "p           fijar en su panel o soltar",
         ],
     ),
-    ("En las listas", &["Inicio Fin  ir al principio o al final"]),
+    (
+        "Listas de Sensores, además de flechas",
+        &["Inicio Fin  ir al principio o al final"],
+    ),
 ];
 
 #[test]

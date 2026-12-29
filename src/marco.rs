@@ -128,7 +128,8 @@ impl Ayuda {
 /// Si va, la tecla, qué hace y qué tan prescindible es.
 pub type Opcion<'a> = (bool, &'a str, &'static str, u8);
 
-/// Va en todas las vistas, y siempre a la vista: ahí se descubren las que no entran.
+/// Va en la barra de todas las vistas y no sale nunca: ahí se descubren las que no entran.
+/// Falta solo donde `?` no la abre: al escribir el filtro y en el menú para sumar.
 pub const AYUDA: Opcion<'static> = (true, "?", "ayuda", 0);
 
 /// Las que van.

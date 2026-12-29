@@ -108,7 +108,7 @@ Si falta la temperatura del CPU, la cifra pasa a la Carga y lo dice. Lo que no s
 | `/`, `p` | Explorador; fijar un Sensor en su panel |
 | `r`, `?`, `q` | Reinicia Mín y Máx, ayuda, salir |
 
-Solo de la maqueta, y solo en la ayuda: `t` Limitación, `f` ventilador en 0 RPM o sin Lectura, `w` 80x24, `g` caracteres. En la app, `g` sí existe; las otras tres no.
+Solo de la maqueta, y solo en la ayuda: `t` Limitación, `f` ventilador en 0 RPM o sin Lectura, `w` 80x24. `g`, caracteres, pasó a la app.
 
 ## Windows 10 clásico (tecla `g`)
 

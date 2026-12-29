@@ -14,10 +14,10 @@ use crate::marco::{ANCHO_MINIMO, Marco, ayudas};
 /// El título y cada tecla con lo que hace.
 type Grupo = (&'static str, &'static [(&'static str, &'static str)]);
 
-// En ASCII, `← →` se ve igual que `< >`, que es otra tecla: por eso dice "flechas".
+// En ASCII, `← →` se ve igual que `< >`, que es otra tecla: por eso aclara "flechas".
 const IZQUIERDA: &[Grupo] = &[
     (
-        "Tablero",
+        "Tablero (se acomoda desde 120x34)",
         &[
             ("1 a 9", "traer, elegir o agrandar"),
             ("Tab flechas", "elegir un panel"),
@@ -37,7 +37,7 @@ const IZQUIERDA: &[Grupo] = &[
             ("/", "buscar entre los Sensores"),
             ("r", "reiniciar Mín y Máx"),
             ("g", "cambiar los caracteres"),
-            ("Esc", "volver"),
+            ("Esc", "volver o borrar el filtro"),
             ("q Ctrl+C", "salir"),
         ],
     ),
@@ -46,9 +46,9 @@ const DERECHA: &[Grupo] = &[
     (
         "En grande",
         &[
-            ("1 a 9 Tab", "otro Componente; o flechas"),
-            ("s", "abrir la lista de Sensores"),
-            ("Enter", "poner en la cifra"),
+            ("1-9 Tab ← →", "otro Componente (flechas)"),
+            ("s, flecha ↓", "abrir la lista de Sensores"),
+            ("Enter", "en la lista, a la cifra"),
             ("0", "datos por defecto"),
             ("p", "fijar en su panel o soltar"),
             ("v", "frenar el ventilador"),
@@ -57,7 +57,7 @@ const DERECHA: &[Grupo] = &[
     (
         "Explorador",
         &[
-            ("A-Z", "escribir el filtro"),
+            ("A-Z 0-9", "son texto en el filtro"),
             ("flechas ← →", "filtrar por Tipo de sensor"),
             ("1 a 9 Tab", "filtrar por Componente"),
             ("Enter", "a la lista; ahí, en grande"),
@@ -65,7 +65,7 @@ const DERECHA: &[Grupo] = &[
         ],
     ),
     (
-        "En las listas, además de las flechas",
+        "Listas de Sensores, además de flechas",
         &[
             ("RePág AvPág", "pasar de página"),
             ("Inicio Fin", "ir al principio o al final"),
@@ -77,7 +77,8 @@ const DERECHA: &[Grupo] = &[
 const TECLA: u16 = 12;
 /// Dónde empieza la segunda columna.
 const SEGUNDA: u16 = 38;
-const COLORES: u16 = 3;
+/// El alto de la explicación de los colores.
+const ALTO_DE_LOS_COLORES: u16 = 3;
 
 /// En el centro de `cuerpo`. Si no entra, tapa también las Limitaciones, que vuelven al
 /// cerrarla.
@@ -91,7 +92,7 @@ pub fn dibujar(buffer: &mut Buffer, cuerpo: Rect, marco: &Marco) {
         ]),
     );
     let teclas = alto(IZQUIERDA).max(alto(DERECHA));
-    let justo = teclas + COLORES + 2;
+    let justo = teclas + ALTO_DE_LOS_COLORES + 2;
     let lugar = if cuerpo.height >= justo {
         cuerpo
     } else {
@@ -116,7 +117,7 @@ pub fn dibujar(buffer: &mut Buffer, cuerpo: Rect, marco: &Marco) {
     let titulo = chapa.fg(TINTA_FRIA).bold();
     pon(buffer, caja.x + 2, caja.y, " Teclas ", titulo);
     let mando = chapa.fg(TINTA_MANDO);
-    pon_a_la_derecha(buffer, caja.right() - 2, caja.y, " Esc cierra ", mando);
+    pon_a_la_derecha(buffer, caja.right() - 2, caja.y, " Esc o ? cierra ", mando);
 
     let (x, y) = (caja.x + 2, caja.y + 1);
     columna(buffer, x, y, IZQUIERDA);
