@@ -78,7 +78,10 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 | `Esc` | Cierra la lista de Sensores, si está abierta; si no, vuelve a la vista anterior |
 | `r` | Reinicia Mín, Máx y el historial |
 | `g` | Cambia los [caracteres](#caracteres) con los que se dibuja |
+| `?` | Abre la ayuda, con todas las teclas y qué quiere decir cada color |
 | `q`, `Ctrl+C` | Cierran la app. Mientras escribís el filtro del explorador, solo `Ctrl+C` |
+
+Abajo de todo están las teclas de cada vista. Si no entran todas, `?` queda siempre a la vista, salvo mientras escribís el filtro del explorador: ahí es texto. La ayuda se cierra con `Esc`, `Enter` o `?`; mientras está abierta solo funcionan además `g`, `q` y `Ctrl+C`.
 
 En grande se ven una sola cifra, gigante, y la línea de sus últimas 60 Lecturas, entre el Mín y el Máx. Donde faltó la Lectura, la línea se corta. Ahí, `Tab`, `←` `→` y los números pasan a otro Componente sin volver al tablero. El historial no se guarda: se pierde al cerrar la app.
 

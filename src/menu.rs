@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 
 use crate::colores::{CHAPA, CIEGO, GRAFITO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO};
-use crate::lienzo::{ancho, pon, pon_a_la_derecha};
+use crate::lienzo::{ancho, marco_doble, pon, pon_a_la_derecha};
 use crate::tarjetas::{Tarjetas, nombre_corto};
 
 const ANCHO: u16 = 56;
@@ -43,7 +43,7 @@ impl Menu {
             width: columnas,
             height: alto,
         };
-        marco(buffer, caja);
+        marco_doble(buffer, caja);
         let chapa = Style::new().bg(CHAPA);
         let titulo = chapa.fg(TINTA_FRIA).bold();
         pon(buffer, caja.x + 2, caja.y, " Sumar un Componente ", titulo);
@@ -83,17 +83,4 @@ impl Menu {
             pon(buffer, fin, y, estado, estilo);
         }
     }
-}
-
-/// De línea doble, para que no se confunda con las vigas de los paneles.
-fn marco(buffer: &mut Buffer, caja: Rect) {
-    let estilo = Style::new().fg(TINTA_APOYO).bg(CHAPA);
-    let (derecha, abajo) = (caja.right() - 1, caja.bottom() - 1);
-    let linea = "═".repeat(usize::from(caja.width) - 2);
-    pon(buffer, caja.x, caja.y, &format!("╔{linea}╗"), estilo);
-    for y in caja.y + 1..abajo {
-        pon(buffer, caja.x, y, "║", estilo);
-        pon(buffer, derecha, y, "║", estilo);
-    }
-    pon(buffer, caja.x, abajo, &format!("╚{linea}╝"), estilo);
 }

@@ -224,7 +224,7 @@ fn un_tablero_vacio_dice_como_traer_un_componente() {
     // Lo que no se puede hacer sin paneles no se ofrece, y apretarlo no rompe nada.
     assert_eq!(
         filas[39].trim(),
-        "1-5  traer   n  sumar   u  deshacer   R  inicial   /  Sensores   r  Mín/Máx   g  caracteres   q  salir"
+        "1-5  traer   n  sumar   u  deshacer   R  inicial   /  Sensores   r  Mín/Máx   g  caracteres   q  salir   ?  ayuda"
     );
     use KeyCode::*;
     let nada = [Char('d'), Char('+'), Char('-'), Char('<'), Tab, BackTab, Up];

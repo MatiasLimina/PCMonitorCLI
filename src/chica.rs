@@ -167,5 +167,6 @@ pub fn ayudas(tarjetas: usize) -> Vec<Ayuda> {
         (true, "r", "Mín/Máx", 2),
         (true, "g", "caracteres", 3),
         (true, "q", "salir", 1),
+        marco::AYUDA,
     ])
 }

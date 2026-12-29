@@ -8,6 +8,7 @@ use ratatui::style::Style;
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::acumulado::Acumulado;
+use crate::ayuda;
 use crate::caracteres::Nivel;
 use crate::colores::{
     CHAPA, FOSFORO_VIVO, GRAFITO, PISTA_CALOR, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO,
@@ -71,6 +72,8 @@ pub struct Dashboard {
     /// Desde dónde se abrió la vista en grande: ahí vuelve `Esc`.
     vista_anterior: Vista,
     explorador: Explorador,
+    /// Si está abierta la ayuda, que tapa la vista.
+    con_ayuda: bool,
     /// En la cabecera, hasta la próxima tecla o hasta que venza.
     aviso: Option<Aviso>,
     rotor: Rotor,
@@ -119,6 +122,7 @@ impl Dashboard {
             grande: Grande::new(Sujeto::Tarjeta(0)),
             vista_anterior: Vista::Tablero,
             explorador: Explorador::default(),
+            con_ayuda: false,
             aviso: None,
             rotor: Rotor::new(con_animaciones),
             nivel,
@@ -242,6 +246,12 @@ impl Dashboard {
             _ if self.vista == Vista::Tablero && self.tablero.menu_abierto() => {
                 self.tablero.tecla(tecla, &contexto);
             }
+            // Lo que hay detrás no cambia. `g` sí: acá la descubre quien ve cuadraditos.
+            otra if self.con_ayuda && otra != KeyCode::Char('g') => {
+                let cierra = matches!(otra, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?'));
+                self.con_ayuda = !cierra;
+            }
+            KeyCode::Char('?') => self.con_ayuda = true,
             KeyCode::Char('r') => {
                 self.acumulado.reiniciar();
                 self.medida_desde = (self.hora)();
@@ -367,8 +377,19 @@ impl Dashboard {
         banda.dibujar(frame.buffer_mut(), area_de_la_banda);
         if self.proximo_pedido.is_none() {
             frame.render_widget("Leyendo los Sensores...", cuerpo);
-            return;
+        } else {
+            self.dibujar_vista(frame, cuerpo);
         }
+        if self.con_ayuda {
+            // El ventilador puede quedar tapado, así que no se anima.
+            self.rotor.olvidar();
+            let barra = Marco::new(ventana, cuerpo, &self.tarjetas);
+            ayuda::dibujar(frame.buffer_mut(), cuerpo, &barra);
+        }
+    }
+
+    fn dibujar_vista(&mut self, frame: &mut Frame, cuerpo: Rect) {
+        let ventana = frame.area();
         let contexto = Contexto {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,

@@ -8,7 +8,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 
 use crate::caracteres::Nivel;
-use crate::colores::{CHAPA, CIAN_VIGA, es_claro};
+use crate::colores::{CHAPA, CIAN_VIGA, TINTA_APOYO, es_claro};
 
 /// Lo que se muestra donde no hay Lectura, para distinguirlo de un cero.
 pub const SIN_VALOR: &str = "—";
@@ -96,6 +96,19 @@ pub fn aclarar_borde(buffer: &mut Buffer, r: Rect, color: Color) {
             celda.set_fg(color);
         }
     }
+}
+
+/// De línea doble, para que lo que tapa la vista no se confunda con las vigas de los paneles.
+pub fn marco_doble(buffer: &mut Buffer, caja: Rect) {
+    let estilo = Style::new().fg(TINTA_APOYO).bg(CHAPA);
+    let (derecha, abajo) = (caja.right() - 1, caja.bottom() - 1);
+    let linea = "═".repeat(usize::from(caja.width) - 2);
+    pon(buffer, caja.x, caja.y, &format!("╔{linea}╗"), estilo);
+    for y in caja.y + 1..abajo {
+        pon(buffer, caja.x, y, "║", estilo);
+        pon(buffer, derecha, y, "║", estilo);
+    }
+    pon(buffer, caja.x, abajo, &format!("╚{linea}╝"), estilo);
 }
 
 /// El tamaño de las cifras de bloques, en medias celdas de alto.

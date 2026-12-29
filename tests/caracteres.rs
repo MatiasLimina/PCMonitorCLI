@@ -63,7 +63,7 @@ fn ver(
 }
 
 /// Las teclas que llevan a cada vista.
-const VISTAS: [&[KeyCode]; 14] = [
+const VISTAS: [&[KeyCode]; 16] = [
     &[],
     &[Char('n')],
     &[Char('d'), Char('d')],
@@ -78,6 +78,8 @@ const VISTAS: [&[KeyCode]; 14] = [
     &[Char('/'), Char('t'), Enter, Down],
     &[Char('/'), Char('z'), Char('z')],
     &[Char('/'), Enter, Right, Char('p')],
+    &[Char('?')],
+    &[Enter, Char('?')],
 ];
 
 fn todas_las_limitaciones(componentes: Vec<Componente>) -> Instantanea {
@@ -307,11 +309,11 @@ fn g_anda_mientras_lee_los_sensores() {
 fn la_barra_nombra_a_g_si_hay_lugar() {
     let guion = || abrir([vec![gpu(NORMAL)].into_iter().chain(cpu(NORMAL)).collect()]);
     for (teclas, tamano) in [
-        (&[][..], (180, 40)),
+        (&[][..], (190, 40)),
         // El tamaño con el que abre la consola de Windows 10.
         (&[], (120, 30)),
         (&[Enter], (180, 40)),
-        (&[Char('/'), Enter], (150, 40)),
+        (&[Char('/'), Enter], (180, 40)),
     ] {
         let (_, mut d) = ver(guion(), COMPLETO, teclas, tamano);
         let filas = pantalla(&mut d, tamano.0, tamano.1);
