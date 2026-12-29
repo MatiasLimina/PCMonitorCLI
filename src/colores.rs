@@ -33,6 +33,11 @@ pub const TINTA_APOYO: Color = Color::from_u32(0x5ebdc0);
 pub const CIEGO: Color = Color::from_u32(0x7b9c9e);
 pub const TINTA_MANDO: Color = Color::from_u32(0xe4d4b7);
 
+/// Si es de los tonos claros de los dibujos. En ASCII, los oscuros van con otro carácter.
+pub fn es_claro(color: Color) -> bool {
+    [FOSFORO_VIVO, AMBAR_CALOR, CIAN_VIVO, CIAN_FOCO].contains(&color)
+}
+
 /// Los tonos con los que se dibuja un Sensor.
 pub struct Familia {
     /// La Lectura actual.

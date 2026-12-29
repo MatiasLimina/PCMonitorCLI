@@ -7,6 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 
 use crate::acomodo::{ALTO_DE_FILA, Acomodo, COLUMNAS, Direccion};
+use crate::caracteres::Nivel;
 use crate::chica;
 use crate::colores::{CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia};
 use crate::fuente::{Papel, Sensor};
@@ -108,10 +109,14 @@ impl Tablero {
         self.por_guardar |= self.tocado && ubico_del_inicial;
     }
 
-    /// El acomodo, si cambió desde la última vez que se lo pidió.
-    pub fn tomar_para_guardar(&mut self, tarjetas: &Tarjetas) -> Option<AcomodoGuardado> {
+    /// Lo que hay que guardar, si algo cambió desde la última vez que se lo pidió.
+    pub fn tomar_para_guardar(
+        &mut self,
+        tarjetas: &Tarjetas,
+        nivel: Nivel,
+    ) -> Option<AcomodoGuardado> {
         let cambio = std::mem::take(&mut self.por_guardar);
-        cambio.then(|| self.acomodo.para_guardar(tarjetas))
+        cambio.then(|| self.acomodo.para_guardar(tarjetas, nivel))
     }
 
     /// Lo que hay que avisar de la última tecla. Lo entrega una sola vez.
@@ -143,7 +148,8 @@ impl Tablero {
         !self.entra(nuevo) && nuevo.alto() > self.acomodo.alto()
     }
 
-    fn anotar_cambio(&mut self) {
+    /// Hay algo nuevo para guardar, del tablero o de lo que se guarda con él.
+    pub fn anotar_cambio(&mut self) {
         self.tocado = true;
         self.por_guardar = true;
     }
@@ -467,8 +473,7 @@ impl Tablero {
                         vec!["fuera del tablero".into(), "fuera".into()]
                     }
                 },
-                contexto.instantanea,
-                contexto.acumulado,
+                &contexto,
             );
         }
         self.dibujar_paneles(buffer, zona, contexto, rotor);
@@ -640,6 +645,7 @@ impl Tablero {
                 (true, "R", "inicial", 4),
                 (true, "/", "Sensores", 0),
                 (true, "r", "Mín/Máx", 2),
+                (true, "g", "caracteres", 5),
                 (true, "q", "salir", 1),
             ]
         };
@@ -898,7 +904,15 @@ impl<'a> Interior<'a> {
             tonos.apagado
         };
         let numero = sensor.tipo.numero(lectura);
-        let x = cifras(buffer, area.x, y + 1, &numero, talla, color) + 1;
+        let x = cifras(
+            buffer,
+            area.x,
+            y + 1,
+            &numero,
+            talla,
+            color,
+            self.principales.nivel,
+        ) + 1;
         let abajo = y + talla.alto();
         let apoyo = Style::new().fg(TINTA_APOYO);
         pon(buffer, x, abajo - 1, sensor.tipo.unidad(), apoyo);
@@ -921,7 +935,7 @@ impl<'a> Interior<'a> {
             && let Some(medido) = self.principales.ventilador()
         {
             let x = area.right() - diametro;
-            rotor.dibujar(buffer, (x, y), diametro, medido);
+            rotor.dibujar(buffer, (x, y), diametro, medido, self.principales.nivel);
         }
     }
 

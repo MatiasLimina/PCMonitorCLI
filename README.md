@@ -77,6 +77,7 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 | `0` | En grande, vuelve a los datos por defecto |
 | `Esc` | Cierra la lista de Sensores, si está abierta; si no, vuelve a la vista anterior |
 | `r` | Reinicia Mín, Máx y el historial |
+| `g` | Cambia los [caracteres](#caracteres) con los que se dibuja |
 | `q`, `Ctrl+C` | Cierran la app. Mientras escribís el filtro del explorador, solo `Ctrl+C` |
 
 En grande se ven una sola cifra, gigante, y la línea de sus últimas 60 Lecturas, entre el Mín y el Máx. Donde faltó la Lectura, la línea se corta. Ahí, `Tab`, `←` `→` y los números pasan a otro Componente sin volver al tablero. El historial no se guarda: se pierde al cerrar la app.
@@ -122,11 +123,23 @@ Las teclas que acomodan los paneles no cambian nada ahí: avisan que hace falta 
 
 En grande y en el explorador, las tarjetas ocupan un solo renglón. Con menos de 80x24, la app muestra solo las Limitaciones y el tamaño que necesita; ahí funcionan nada más que `q` y `Ctrl+C`.
 
+### Caracteres
+
+Si ves cuadraditos o signos de pregunta en lugar de los bordes, apretá `g`: pasa a caracteres más simples. Pasa mucho en la consola clásica de Windows 10. Hay tres niveles, y la app recuerda el que dejaste:
+
+| Nivel | Cómo se ve |
+|---|---|
+| Completo | Con líneas gruesas y esquinas |
+| Bloques | Los bordes son bloques. Lo demás no cambia |
+| ASCII | Todo se dibuja con signos comunes, como `+`, `-` y `#`. Quedan las tildes, la `ñ` y el `°` |
+
+En ASCII, un símbolo raro en el nombre de un Sensor puede verse como `?`.
+
 ### Qué se guarda
 
-La app recuerda qué paneles hay, su orden, su ancho y los Sensores fijados. Los guarda después de cada cambio, en el registro de Windows de tu usuario. Si para dar el permiso de administrador usás otra cuenta, el acomodo es el de esa cuenta. Las Lecturas nunca se guardan.
+La app recuerda qué paneles hay, su orden, su ancho, los Sensores fijados y el nivel de caracteres. Los guarda después de cada cambio, en el registro de Windows de tu usuario. Si para dar el permiso de administrador usás otra cuenta, el acomodo es el de esa cuenta. Las Lecturas nunca se guardan.
 
-Si un Componente o un Sensor guardado no está al abrir, no ocupa lugar, y vuelve al suyo cuando aparece. `R` olvida también los que no están.
+Si un Componente o un Sensor guardado no está al abrir, no ocupa lugar, y vuelve al suyo cuando aparece. `R` olvida también los que no están, pero no cambia el nivel de caracteres.
 
 Si lo guardado está dañado, la app avisa y abre con el acomodo inicial; tu próximo cambio lo reemplaza. Si no lo puede leer o es de una versión más nueva, tampoco lo usa, y no guarda nada hasta que la vuelvas a abrir.
 

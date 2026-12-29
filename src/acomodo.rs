@@ -1,5 +1,6 @@
 //! Qué paneles hay en el tablero, en qué orden, con qué ancho y qué Sensores se les fijaron.
 
+use crate::caracteres::Nivel;
 use crate::fuente::{ClaseDeComponente, Id};
 use crate::guardado::{AcomodoGuardado, FijadoGuardado, PanelGuardado};
 use crate::principales::{Contexto, Eleccion};
@@ -218,7 +219,7 @@ impl Acomodo {
     }
 
     /// Con lo que espera, cada cosa en su lugar.
-    pub fn para_guardar(&self, tarjetas: &Tarjetas) -> AcomodoGuardado {
+    pub fn para_guardar(&self, tarjetas: &Tarjetas, nivel: Nivel) -> AcomodoGuardado {
         let clave = |tarjeta| tarjetas.tarjeta(tarjeta).clave().to_string();
         let paneles = self.paneles.iter().map(|panel| PanelGuardado {
             componente: clave(panel.tarjeta),
@@ -231,6 +232,7 @@ impl Acomodo {
         AcomodoGuardado::new(
             self.paneles_en_espera.orden_completo(paneles.collect()),
             self.fijados_en_espera.orden_completo(fijados.collect()),
+            nivel,
         )
     }
 

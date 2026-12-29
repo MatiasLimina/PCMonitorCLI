@@ -165,6 +165,7 @@ pub fn ayudas(tarjetas: usize) -> Vec<Ayuda> {
         (hay, "Enter", "agrandar", 0),
         (true, "/", "Sensores", 0),
         (true, "r", "Mín/Máx", 2),
+        (true, "g", "caracteres", 3),
         (true, "q", "salir", 1),
     ])
 }

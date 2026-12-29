@@ -8,6 +8,7 @@ use ratatui::style::Style;
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::acumulado::Acumulado;
+use crate::caracteres::Nivel;
 use crate::colores::{
     CHAPA, FOSFORO_VIVO, GRAFITO, PISTA_CALOR, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO,
 };
@@ -73,6 +74,7 @@ pub struct Dashboard {
     /// En la cabecera, hasta la próxima tecla o hasta que venza.
     aviso: Option<Aviso>,
     rotor: Rotor,
+    nivel: Nivel,
     /// Si en el último dibujo la ventana no tenía el tamaño mínimo.
     tapado: bool,
     recuerdo: Recuerdo,
@@ -88,8 +90,8 @@ pub struct Dashboard {
 impl Dashboard {
     /// `escenario` es el nombre de los datos falsos, o `None` si son reales. `hora` da
     /// la del reloj de la PC, que solo se muestra: el ritmo lo marca `avanzar`.
-    /// `con_animaciones` es la preferencia de Windows. En `guardado` se recuerda el
-    /// acomodo; con datos falsos no se usa.
+    /// `con_animaciones` es la preferencia de Windows. En `guardado` se recuerdan el
+    /// acomodo y el nivel de caracteres; con datos falsos no se usa.
     pub fn new(
         fuente: Box<dyn FuenteDeSensores>,
         escenario: Option<String>,
@@ -102,6 +104,7 @@ impl Dashboard {
             acomodo,
             aviso,
         } = Recuerdo::abrir(guardado.filter(|_| escenario.is_none()));
+        let nivel = acomodo.as_ref().map(|a| a.nivel).unwrap_or_default();
         Self {
             fuente,
             escenario,
@@ -118,6 +121,7 @@ impl Dashboard {
             explorador: Explorador::default(),
             aviso: None,
             rotor: Rotor::new(con_animaciones),
+            nivel,
             tapado: false,
             recuerdo,
             aviso_al_abrir: aviso,
@@ -150,6 +154,7 @@ impl Dashboard {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
+            nivel: self.nivel,
         };
         self.grande.actualizar(contexto);
         self.explorador.actualizar(&contexto);
@@ -180,9 +185,9 @@ impl Dashboard {
         });
     }
 
-    /// Guarda el acomodo, si cambió.
+    /// Guarda el acomodo y el nivel de caracteres, si algo cambió.
     fn recordar(&mut self) {
-        if let Some(acomodo) = self.tablero.tomar_para_guardar(&self.tarjetas)
+        if let Some(acomodo) = self.tablero.tomar_para_guardar(&self.tarjetas, self.nivel)
             && self.recuerdo.guardar(&acomodo).is_err()
         {
             self.avisar("No se pudo guardar el acomodo: se pierde al cerrar");
@@ -225,6 +230,7 @@ impl Dashboard {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
+            nivel: self.nivel,
         };
         let escribiendo = self.vista == Vista::Explorador && self.explorador.escribiendo();
         match tecla.code {
@@ -239,6 +245,11 @@ impl Dashboard {
             KeyCode::Char('r') => {
                 self.acumulado.reiniciar();
                 self.medida_desde = (self.hora)();
+            }
+            KeyCode::Char('g') => {
+                self.nivel = self.nivel.siguiente();
+                self.avisar(self.nivel.aviso());
+                self.tablero.anotar_cambio();
             }
             _ if self.vista == Vista::Explorador => self.explorar(tecla),
             KeyCode::Char('/') => {
@@ -285,7 +296,10 @@ impl Dashboard {
         if let Some(aviso) = self.tablero.tomar_aviso() {
             self.avisar(aviso);
         }
-        self.recordar();
+        // Antes de la primera Instantánea falta ubicar los paneles.
+        if self.proximo_pedido.is_some() {
+            self.recordar();
+        }
         Orden::Seguir
     }
 
@@ -300,6 +314,7 @@ impl Dashboard {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
+            nivel: self.nivel,
         };
         let componente = |id| {
             let mut todos = contexto.instantanea.componentes.iter();
@@ -332,6 +347,11 @@ impl Dashboard {
     }
 
     pub fn dibujar(&mut self, frame: &mut Frame) {
+        self.dibujar_todo(frame);
+        self.nivel.adaptar(frame.buffer_mut());
+    }
+
+    fn dibujar_todo(&mut self, frame: &mut Frame) {
         self.rotor.olvidar();
         let ventana = frame.area();
         let fondo = Style::new().fg(TINTA_FRIA).bg(GRAFITO);
@@ -353,6 +373,7 @@ impl Dashboard {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
+            nivel: self.nivel,
         };
         let completa = marco::es_completa(ventana);
         let marco = if completa {

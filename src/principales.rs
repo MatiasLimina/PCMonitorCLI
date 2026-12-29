@@ -6,6 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 use crate::acumulado::Acumulado;
+use crate::caracteres::Nivel;
 use crate::colores::{CIEGO, TINTA_APOYO, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Id, Instantanea, Limitacion, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, Talla, acortar, ancho, pon, pon_a_la_derecha};
@@ -154,6 +155,7 @@ pub struct Contexto<'a> {
     pub tarjetas: &'a Tarjetas,
     pub instantanea: &'a Instantanea,
     pub acumulado: &'a Acumulado,
+    pub nivel: Nivel,
 }
 
 impl<'a> Contexto<'a> {
@@ -163,6 +165,7 @@ impl<'a> Contexto<'a> {
             tarjeta: self.tarjetas.tarjeta(tarjeta),
             instantanea: self.instantanea,
             acumulado: self.acumulado,
+            nivel: self.nivel,
         }
     }
 }
@@ -173,6 +176,7 @@ pub struct Principales<'a> {
     pub tarjeta: &'a Tarjeta,
     pub instantanea: &'a Instantanea,
     pub acumulado: &'a Acumulado,
+    pub nivel: Nivel,
 }
 
 impl<'a> Principales<'a> {

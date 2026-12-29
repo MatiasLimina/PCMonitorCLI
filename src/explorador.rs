@@ -389,8 +389,7 @@ impl Explorador {
         };
         if let Some(pie) = marco.pie.filter(|_| !marco.completo) {
             // Las Lecturas están en la tabla.
-            let (instantanea, acumulado) = (contexto.instantanea, contexto.acumulado);
-            tarjetas.dibujar_en_un_renglon(buffer, pie, enfocada, false, instantanea, acumulado);
+            tarjetas.dibujar_en_un_renglon(buffer, pie, enfocada, false, contexto);
         } else if let Some(pie) = marco.pie {
             let coinciden = |posicion| {
                 let de = Raiz::Tarjeta(posicion);
@@ -398,14 +397,7 @@ impl Explorador {
                 let cantidad = filas.filter(|f| grupos[f.grupo].de == de).count();
                 vec![format!("coinciden {cantidad}")]
             };
-            tarjetas.dibujar(
-                buffer,
-                pie,
-                enfocada,
-                coinciden,
-                contexto.instantanea,
-                contexto.acumulado,
-            );
+            tarjetas.dibujar(buffer, pie, enfocada, coinciden, contexto);
         }
         let zona = marco.zona;
         if !marco::se_distingue(zona) {
@@ -726,6 +718,7 @@ impl Explorador {
             (true, "Enter", "en grande", 0),
             (true, "/", "filtrar", 1),
             (true, "r", "Mín/Máx", 3),
+            (true, "g", "caracteres", 5),
             (true, "q", "salir", 4),
             (true, "Esc", esc, 0),
         ])

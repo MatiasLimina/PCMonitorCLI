@@ -1,11 +1,12 @@
-//! Lo que la app recuerda de una vez a la otra: el Acomodo. Cualquier programa del usuario
-//! puede cambiarlo, así que al leerlo se valida entero.
+//! Lo que la app recuerda de una vez a la otra: el Acomodo y el nivel de caracteres. Cualquier
+//! programa del usuario puede cambiarlo, así que al leerlo se valida entero.
 
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
 use crate::acomodo::ANCHOS;
+use crate::caracteres::Nivel;
 
 /// Una versión posterior la sube solo si esta no puede leer lo que guarda.
 const VERSION: u32 = 1;
@@ -66,6 +67,9 @@ pub(crate) struct AcomodoGuardado {
     version: u32,
     pub paneles: Vec<PanelGuardado>,
     pub fijados: Vec<FijadoGuardado>,
+    /// No es parte del Acomodo. Los primeros guardados no lo tienen.
+    #[serde(default)]
+    pub nivel: Nivel,
 }
 
 #[derive(Deserialize)]
@@ -74,11 +78,12 @@ struct SoloLaVersion {
 }
 
 impl AcomodoGuardado {
-    pub fn new(paneles: Vec<PanelGuardado>, fijados: Vec<FijadoGuardado>) -> Self {
+    pub fn new(paneles: Vec<PanelGuardado>, fijados: Vec<FijadoGuardado>, nivel: Nivel) -> Self {
         Self {
             version: VERSION,
             paneles,
             fijados,
+            nivel,
         }
     }
 
@@ -114,6 +119,8 @@ impl AcomodoGuardado {
             version,
             paneles,
             fijados,
+            // Uno que no existe no se llega a leer.
+            nivel: _,
         } = self;
         let mut componentes = HashSet::new();
         let mut sensores = HashSet::new();
