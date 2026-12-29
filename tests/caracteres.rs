@@ -22,7 +22,7 @@ const TAMANOS: [(u16, u16); 4] = [(150, 40), (120, 34), (120, 30), (80, 24)];
 
 /// La tabla del README del diseño, carácter por carácter. Lo que no nombra sale de la
 /// maqueta.
-const EN_BLOQUES: (&str, &str) = ("━┃┏┓┗┛┣┫┳┻╋▗▖▝▘▸▾", "▄▌▄▄▄▄█████▄▄▀▀►▼");
+const EN_BLOQUES: (&str, &str) = ("━┃┏┓┗┛┣┫┳┻╋▗▖▝▘▸▾", "▄▌▄▄████▄██▄▄▀▀►▼");
 const EN_ASCII: (&str, &str) = (
     "━┃┏┓┗┛┣┫┳┻╋░▒▓·▸▾↑↓←→►■—═║╔╗╚╝├┤−…›▌▗▖▝▘",
     "-|+++++++++--=.>v^v<>>*-=#####||-~>|    ",
