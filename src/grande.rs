@@ -307,12 +307,29 @@ impl Grande {
             titulo_simple(buffer, lugar, texto);
             instrumento.dibujar(buffer, lugar, &principales, rotor);
         }
+        let en_los_instrumentos = instrumentos.iter().flat_map(|i| &i.sensores);
+        let visibles: Vec<_> = en_los_instrumentos.copied().chain(cifra.sensor).collect();
+        let mut sensores = principales.sensores();
+        sensores.retain(|(_, sensor)| visibles.iter().all(|visible| visible.id != sensor.id));
         if let Some(renglon) = renglon {
-            let en_los_instrumentos = instrumentos.iter().flat_map(|i| &i.sensores);
-            let visibles: Vec<_> = en_los_instrumentos.copied().chain(cifra.sensor).collect();
-            let mut sensores = principales.sensores();
-            sensores.retain(|(_, sensor)| visibles.iter().all(|visible| visible.id != sensor.id));
             lista_cerrada(buffer, renglon, sensores.len());
+        } else {
+            // Sin lugar para el renglón, va en la viga.
+            let columna = if instrumentos.is_empty() {
+                izquierda
+            } else {
+                derecha
+            };
+            let viga = Rect {
+                y: columna.bottom() - 1,
+                height: 1,
+                ..columna
+            };
+            titulo_simple(
+                buffer,
+                viga,
+                &format!("▸ {} más: s", cuantos(sensores.len())),
+            );
         }
         let con_ventilador = rotor.se_puede_alternar();
         let ayudas = self.ayudas(contexto, con_ventilador, cifra.elegida, al_explorador);

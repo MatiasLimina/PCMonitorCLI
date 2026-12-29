@@ -17,7 +17,7 @@ pub const ALTO_COMPLETO: u16 = 34;
 pub const ANCHO_MINIMO: u16 = 80;
 pub const ALTO_MINIMO: u16 = 24;
 /// Con menos alto, las tarjetas de una ventana chica le dejan su renglón a la vista.
-const ALTO_CON_TARJETAS: u16 = 18;
+const ALTO_CON_TARJETAS: u16 = 15;
 
 pub fn es_completa(ventana: Rect) -> bool {
     ventana.width >= ANCHO_COMPLETO && ventana.height >= ALTO_COMPLETO
@@ -34,7 +34,8 @@ pub struct Marco {
     pub completo: bool,
     /// Lo que queda para la vista.
     pub zona: Rect,
-    /// Para las tarjetas: un renglón si la ventana es chica. Con muchas Limitaciones puede no quedar lugar.
+    /// Para las tarjetas: un renglón si la ventana es chica. Con muchas Limitaciones puede
+    /// no quedar lugar.
     pub pie: Option<Rect>,
     /// Para las teclas, si queda lugar.
     renglon: Option<Rect>,

@@ -85,11 +85,11 @@ La vista con todos los Sensores de la Instantánea, que se filtran por texto, po
 _Avoid_: Buscador, árbol, lista completa
 
 **Tarjeta**:
-El recuadro chico al pie del Tablero, con el número y la Lectura principal de un Componente. Está siempre, tenga o no Panel. Toda la RAM comparte una, y la clase "Otro" no tiene. En una Ventana chica, en vez de Tarjetas el Tablero tiene Tiras.
+El recuadro chico al pie del Tablero, con el número y la Lectura principal de un Componente. Está siempre, tenga o no Panel. Toda la RAM comparte una, y la clase "Otro" no tiene. En una Ventana chica, el Tablero tiene Tiras en vez de Tarjetas, y las otras vistas las muestran en un solo renglón.
 _Avoid_: Placa, ficha
 
 **Ventana chica**:
-Una ventana de entre 80x24 y 120x34: el Tablero muestra un solo Componente arriba y los demás en Tiras, y el Acomodo no se puede cambiar.
+Una ventana de al menos 80x24 que no llega a 120 columnas o a 34 filas. El Tablero muestra un solo Componente arriba y los demás en Tiras, y los Paneles no se acomodan; fijar Sensores sí se puede.
 _Avoid_: Modo compacto, reducido
 
 **Tira**:

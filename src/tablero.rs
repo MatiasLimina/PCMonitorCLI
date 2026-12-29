@@ -223,7 +223,8 @@ impl Tablero {
         if !ya_estaba {
             nuevo = nuevo.con_fijado(tarjeta, eleccion);
         }
-        if self.entra(&nuevo) {
+        // Si el panel no está, tiene que poder entrar después.
+        if self.entra(&nuevo) && nuevo.alto_del_panel(tarjeta) <= self.alto {
             self.aplicar(nuevo);
             self.avisar(match (con_panel, ya_estaba) {
                 (true, _) => format!("\"{sensor}\" quedó en el panel {panel}"),

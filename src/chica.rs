@@ -19,6 +19,8 @@ const PANEL_COMODO: u16 = 12;
 const PANEL: u16 = 9;
 /// Lo que ocupa el nombre de un Componente en su tira, en 80 columnas.
 const NOMBRE: u16 = 20;
+/// Lo menos que ocupa la columna de los rótulos, para que no baile al cambiar los datos.
+const ROTULO: u16 = 23;
 /// Lo que siguen al rótulo de un dato la Lectura, el cambio y la regla más corta.
 const DESPUES_DEL_ROTULO: u16 = 23;
 
@@ -53,9 +55,9 @@ pub fn dibujar(
     };
     vigas(buffer, &[panel]);
     aclarar_borde(buffer, panel, TINTA_APOYO);
-    let Principales { tarjeta: datos, .. } = interior.principales;
-    let texto = format!("{} {}", tarjeta + 1, datos.nombre);
-    titulo(buffer, panel, &texto, &[datos.clase.nombre()], true);
+    let ficha = interior.principales.tarjeta;
+    let texto = format!("{} {}", tarjeta + 1, ficha.nombre);
+    titulo(buffer, panel, &texto, &[ficha.clase.nombre()], true);
     let adentro = Rect {
         x: panel.x + 3,
         y: panel.y + 1,
@@ -106,7 +108,7 @@ fn tiras(buffer: &mut Buffer, mut area: Rect, arriba: usize, contexto: Contexto)
     let ancho_de_los_datos = area.right() - 2 - x;
     let rotulos = datos.iter().flat_map(|(_, _, renglones)| renglones);
     let rotulo = rotulos.map(|r| ancho(&r.rotulo) + 1).max().unwrap_or(0);
-    let columna = rotulo.clamp(23, ancho_de_los_datos - DESPUES_DEL_ROTULO);
+    let columna = rotulo.clamp(ROTULO, ancho_de_los_datos - DESPUES_DEL_ROTULO);
 
     let mut y = area.y;
     for (tarjeta, principales, datos) in &datos {

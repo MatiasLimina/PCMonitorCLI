@@ -514,6 +514,47 @@ fn lo_que_se_fija_en_una_ventana_chica_entra_en_una_completa() {
 }
 
 #[test]
+fn lo_que_se_fija_en_uno_sin_panel_lo_deja_entrar_despues() {
+    let mut componentes = cinco();
+    let el_disco = componentes.last_mut().unwrap();
+    for i in 0..40 {
+        el_disco.sensores.push(comun::sensor(
+            &format!("Extra {i}"),
+            pcmonitor::fuente::TipoDeSensor::Otro,
+            Some(1.0),
+        ));
+    }
+    let mut d = abrir([componentes]);
+    pantalla(&mut d, 80, 24);
+    apretar(&mut d, [Char('/')]);
+    apretar(&mut d, "Extra".chars().map(Char));
+    apretar(&mut d, [Enter]);
+    for _ in 0..40 {
+        apretar(&mut d, [Char('p'), Down]);
+    }
+    apretar(&mut d, [Char('p')]);
+    assert!(pantalla(&mut d, 80, 24)[0].contains("agrandá la ventana"));
+
+    // Con el tablero vacío, tiene lugar.
+    apretar(&mut d, [Esc]);
+    pantalla(&mut d, 120, 34);
+    apretar(&mut d, [Char('d'), Char('d'), Char('5')]);
+    let filas = pantalla(&mut d, 120, 34).join("\n");
+    assert!(filas.contains("Extra 0"), "{filas}");
+}
+
+#[test]
+fn con_todas_las_limitaciones_en_grande_se_sabe_que_mas_hay() {
+    let mut d = limitado(con_muchos(12));
+    pantalla(&mut d, 80, 24);
+    apretar(&mut d, [Char('7'), Enter]);
+    let filas = texto(&mut d);
+    assert!(filas.contains("►7 "), "{filas}");
+    assert!(filas.contains("← ") && filas.contains(" →"), "{filas}");
+    assert!(filas.contains("Sensores más"), "{filas}");
+}
+
+#[test]
 fn en_ningun_tamano_se_rompe() {
     for componentes in [vec![], cinco(), con_muchos(120)] {
         for vista in VISTAS {
