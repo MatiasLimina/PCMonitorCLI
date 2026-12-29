@@ -338,3 +338,31 @@ fn las_teclas_de_paginas_de_la_ayuda_andan_en_las_dos_listas() {
         }
     }
 }
+
+#[test]
+fn no_hereda_la_negrita_de_lo_que_tapa() {
+    for teclas in VISTAS {
+        // Los mismos textos en el mismo lugar, sin nada detrás.
+        let mut vacia = dashboard_con_demoras([None]);
+        vacia.avanzar(Instant::now()).unwrap();
+        let mut vacia = en(vacia, &[Char('?')], (80, 24));
+        let limpia = dibujar(&mut vacia, 80, 24);
+        let mut d = en(abrir([cinco()]), teclas, (80, 24));
+        apretar(&mut d, [Char('?')]);
+        let buffer = dibujar(&mut d, 80, 24);
+        // Sin la cabecera.
+        assert_eq!(buffer.content[80..], limpia.content[80..], "{teclas:?}");
+
+        let mut d = en(abrir([cinco()]), teclas, (150, 40));
+        let mut vacia = en(vacia, &[], (150, 40));
+        apretar(&mut d, [Char('?')]);
+        let abajo = 39 * 150;
+        let buffer = dibujar(&mut d, 150, 40);
+        let limpia = dibujar(&mut vacia, 150, 40);
+        assert_eq!(
+            buffer.content[abajo..],
+            limpia.content[abajo..],
+            "{teclas:?}"
+        );
+    }
+}

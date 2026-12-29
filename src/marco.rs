@@ -86,7 +86,7 @@ impl Marco {
             return;
         };
         let vacio = " ".repeat(area.width.into());
-        pon(buffer, area.x, area.y, &vacio, Style::new().bg(GRAFITO));
+        pon(buffer, area.x, area.y, &vacio, Style::reset().bg(GRAFITO));
         // Si no entran todas, salen primero las más prescindibles.
         while ayudas.iter().map(Ayuda::ancho).sum::<u16>() > area.width
             && let Some(sale) = ayudas.iter().map(|a| a.prescindible).max()

@@ -108,9 +108,10 @@ pub fn dibujar(buffer: &mut Buffer, cuerpo: Rect, marco: &Marco) {
         width: ANCHO_MINIMO,
         height: alto,
     };
+    // Saca también la negrita de lo que tapa.
     let vacio = " ".repeat(caja.width.into());
     for y in caja.y..caja.bottom() {
-        pon(buffer, caja.x, y, &vacio, Style::new().bg(GRAFITO));
+        pon(buffer, caja.x, y, &vacio, Style::reset().bg(GRAFITO));
     }
     marco_doble(buffer, caja);
     let chapa = Style::new().bg(CHAPA);
