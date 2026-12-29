@@ -6,6 +6,7 @@ use std::{io, panic};
 use pcmonitor::dashboard::{Dashboard, Orden};
 use pcmonitor::elevacion::{self, Argumentos};
 use pcmonitor::fuente_lhm::FuenteLhm;
+use pcmonitor::registro::RegistroDeWindows;
 use pcmonitor::sistema;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
@@ -85,6 +86,7 @@ fn abrir_dashboard(argumentos: &Argumentos) -> Result<Dashboard, Box<dyn Error>>
         Some(escenario.nombre().into()),
         sistema::hora_local,
         sistema::con_animaciones(),
+        None,
     ))
 }
 
@@ -115,5 +117,6 @@ fn abrir_dashboard_real() -> Result<Dashboard, Box<dyn Error>> {
         None,
         sistema::hora_local,
         sistema::con_animaciones(),
+        Some(Box::new(RegistroDeWindows::default())),
     ))
 }

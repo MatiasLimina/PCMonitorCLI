@@ -22,6 +22,8 @@ const ORDEN: [ClaseDeComponente; 5] = [
 const GRANDES: usize = 5;
 const SEPARACION_GRANDE: u16 = 2;
 const SEPARACION_CHICA: u16 = 1;
+/// La clave de la tarjeta que reúne toda la RAM.
+const CLAVE_DE_LA_RAM: &str = "ram";
 /// Con menos no se distingue un modelo de otro ni entra "— sin permisos". Se le suman
 /// las cifras del número.
 const ANCHO_MINIMO: u16 = 19;
@@ -64,6 +66,14 @@ impl Tarjeta {
             nombre: componente.nombre.trim().into(),
             presente: true,
             vistos: vec![],
+        }
+    }
+
+    /// La identifica también de una vez que se abre la app a la otra.
+    pub fn clave(&self) -> &str {
+        match &self.alcance {
+            Alcance::Uno(id) => id.como_texto(),
+            Alcance::TodaLaRam => CLAVE_DE_LA_RAM,
         }
     }
 
@@ -151,6 +161,10 @@ impl Tarjetas {
 
     pub fn primera_de(&self, clase: ClaseDeComponente) -> Option<usize> {
         self.0.iter().position(|t| t.clase == clase)
+    }
+
+    pub fn con_clave(&self, clave: &str) -> Option<usize> {
+        self.0.iter().position(|t| t.clave() == clave)
     }
 
     /// La posición de la tarjeta con ese número, si hay una.

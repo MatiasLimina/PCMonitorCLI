@@ -14,6 +14,7 @@ use crate::colores::{
 use crate::explorador::{Explorador, Pedido, Raiz};
 use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
 use crate::grande::{Grande, Sujeto};
+use crate::guardado::{Encontrado, Guardado, Recuerdo};
 use crate::lienzo::{ancho, pon, pon_a_la_derecha};
 use crate::marco::Marco;
 use crate::principales::{Contexto, Eleccion};
@@ -72,6 +73,10 @@ pub struct Dashboard {
     /// En la cabecera, hasta la próxima tecla o hasta que venza.
     aviso: Option<Aviso>,
     rotor: Rotor,
+    recuerdo: Recuerdo,
+    /// Qué pasó con lo guardado. Espera a la primera Instantánea, que puede tardar más de
+    /// lo que dura un aviso.
+    aviso_al_abrir: Option<&'static str>,
     /// Cuándo se hizo el pedido que la Fuente todavía no respondió.
     pedido_en_curso: Option<Instant>,
     /// `None` hasta la primera respuesta.
@@ -81,13 +86,20 @@ pub struct Dashboard {
 impl Dashboard {
     /// `escenario` es el nombre de los datos falsos, o `None` si son reales. `hora` da
     /// la del reloj de la PC, que solo se muestra: el ritmo lo marca `avanzar`.
-    /// `con_animaciones` es la preferencia de Windows.
+    /// `con_animaciones` es la preferencia de Windows. En `guardado` se recuerda el
+    /// acomodo; con datos falsos no se usa.
     pub fn new(
         fuente: Box<dyn FuenteDeSensores>,
         escenario: Option<String>,
         hora: fn() -> String,
         con_animaciones: bool,
+        guardado: Option<Box<dyn Guardado>>,
     ) -> Self {
+        let Encontrado {
+            recuerdo,
+            acomodo,
+            aviso,
+        } = Recuerdo::abrir(guardado.filter(|_| escenario.is_none()));
         Self {
             fuente,
             escenario,
@@ -98,12 +110,14 @@ impl Dashboard {
             medida_desde: String::new(),
             vista: Vista::Tablero,
             tarjetas: Tarjetas::default(),
-            tablero: Tablero::default(),
+            tablero: acomodo.map_or_else(Tablero::default, Tablero::from),
             grande: Grande::new(Sujeto::Tarjeta(0)),
             vista_anterior: Vista::Tablero,
             explorador: Explorador::default(),
             aviso: None,
             rotor: Rotor::new(con_animaciones),
+            recuerdo,
+            aviso_al_abrir: aviso,
             pedido_en_curso: None,
             proximo_pedido: None,
         }
@@ -123,7 +137,6 @@ impl Dashboard {
         };
         let nueva = respuesta?;
         self.tarjetas.actualizar(&nueva.componentes);
-        self.tablero.actualizar(&self.tarjetas);
         self.acumulado.actualizar(&nueva.componentes, pedido);
         self.leida_a_las = (self.hora)();
         if self.proximo_pedido.is_none() {
@@ -137,6 +150,11 @@ impl Dashboard {
         };
         self.grande.actualizar(contexto);
         self.explorador.actualizar(&contexto);
+        self.tablero.actualizar(&contexto);
+        if let Some(aviso) = self.aviso_al_abrir.take() {
+            self.avisar(aviso);
+        }
+        self.recordar();
         self.pedido_en_curso = None;
         self.proximo_pedido = Some(pedido + REFRESCO);
         Ok(())
@@ -157,6 +175,15 @@ impl Dashboard {
             texto: texto.into(),
             desde: None,
         });
+    }
+
+    /// Guarda el acomodo, si cambió.
+    fn recordar(&mut self) {
+        if let Some(acomodo) = self.tablero.tomar_para_guardar(&self.tarjetas)
+            && self.recuerdo.guardar(&acomodo).is_err()
+        {
+            self.avisar("No se pudo guardar el acomodo: se pierde al cerrar");
+        }
     }
 
     /// Cuánto falta para que haya que volver a llamar a `avanzar` y a dibujar.
@@ -182,6 +209,11 @@ impl Dashboard {
             return Orden::Seguir;
         }
         self.aviso = None;
+        let contexto = Contexto {
+            tarjetas: &self.tarjetas,
+            instantanea: &self.instantanea,
+            acumulado: &self.acumulado,
+        };
         let escribiendo = self.vista == Vista::Explorador && self.explorador.escribiendo();
         match tecla.code {
             KeyCode::Char('c' | 'C') if tecla.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -190,7 +222,7 @@ impl Dashboard {
             _ if escribiendo => self.explorar(tecla),
             KeyCode::Char('q') => return Orden::Salir,
             _ if self.vista == Vista::Tablero && self.tablero.menu_abierto() => {
-                self.tablero.tecla(tecla, &self.tarjetas);
+                self.tablero.tecla(tecla, &contexto);
             }
             KeyCode::Char('r') => {
                 self.acumulado.reiniciar();
@@ -204,11 +236,7 @@ impl Dashboard {
                     self.tablero.enfocar(tarjeta);
                 }
                 self.vista = Vista::Explorador;
-                self.explorador.abrir(&Contexto {
-                    tarjetas: &self.tarjetas,
-                    instantanea: &self.instantanea,
-                    acumulado: &self.acumulado,
-                });
+                self.explorador.abrir(&contexto);
             }
             KeyCode::Char('v') => {
                 let aviso = self.rotor.alternar();
@@ -221,17 +249,14 @@ impl Dashboard {
                     self.tablero.enfocar(tarjeta);
                 }
             }
+            // Todavía no se ve qué se estaría cambiando.
+            _ if self.proximo_pedido.is_none() => {}
             _ if self.vista == Vista::Tablero => {
-                if let Some(tarjeta) = self.tablero.tecla(tecla, &self.tarjetas) {
+                if let Some(tarjeta) = self.tablero.tecla(tecla, &contexto) {
                     self.agrandar(Grande::new(Sujeto::Tarjeta(tarjeta)));
                 }
             }
             otra => {
-                let contexto = Contexto {
-                    tarjetas: &self.tarjetas,
-                    instantanea: &self.instantanea,
-                    acumulado: &self.acumulado,
-                };
                 if let Some(eleccion) = self.grande.tecla(otra, contexto) {
                     match &self.grande.sujeto {
                         Sujeto::Tarjeta(tarjeta) => {
@@ -248,6 +273,7 @@ impl Dashboard {
         if let Some(aviso) = self.tablero.tomar_aviso() {
             self.avisar(aviso);
         }
+        self.recordar();
         Orden::Seguir
     }
 

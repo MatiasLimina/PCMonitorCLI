@@ -40,6 +40,7 @@ pub fn dashboard_con_demoras(
         Some("prueba".into()),
         || HORA.into(),
         true,
+        None,
     )
 }
 

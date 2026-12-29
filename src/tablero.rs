@@ -9,6 +9,7 @@ use ratatui::style::Style;
 use crate::acomodo::{ALTO_DE_FILA, Acomodo, COLUMNAS, Direccion};
 use crate::colores::{CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia};
 use crate::fuente::Sensor;
+use crate::guardado::AcomodoGuardado;
 use crate::lienzo::{Talla, aclarar_borde, acortar, ancho, cifras, pon, vigas};
 use crate::marco::{self, ALTO_COMPLETO, ANCHO_COMPLETO, Ayuda, Marco, titulo};
 use crate::menu::Menu;
@@ -63,6 +64,10 @@ pub struct Tablero {
     alto: u16,
     /// Qué pasó con la última tecla, si nadie lo mostró todavía.
     aviso: Option<String>,
+    /// Si el usuario cambió algo desde que se abrió la app.
+    tocado: bool,
+    /// Si hay un cambio que nadie guardó todavía.
+    por_guardar: bool,
 }
 
 impl Default for Tablero {
@@ -74,14 +79,33 @@ impl Default for Tablero {
             completo: true,
             alto: u16::MAX,
             aviso: None,
+            tocado: false,
+            por_guardar: false,
+        }
+    }
+}
+
+impl From<AcomodoGuardado> for Tablero {
+    fn from(guardado: AcomodoGuardado) -> Self {
+        Self {
+            acomodo: guardado.into(),
+            ..Self::default()
         }
     }
 }
 
 impl Tablero {
-    /// Ubica lo que faltaba del acomodo inicial, si ya tiene tarjeta.
-    pub fn actualizar(&mut self, tarjetas: &Tarjetas) {
-        self.acomodo.completar(tarjetas, self.alto);
+    /// Ubica lo que faltaba del acomodo inicial o del guardado, si ya apareció.
+    pub fn actualizar(&mut self, contexto: &Contexto) {
+        let ubico_del_inicial = self.acomodo.completar(contexto, self.alto);
+        // Lo que se guardó antes no lo tenía.
+        self.por_guardar |= self.tocado && ubico_del_inicial;
+    }
+
+    /// El acomodo, si cambió desde la última vez que se lo pidió.
+    pub fn tomar_para_guardar(&mut self, tarjetas: &Tarjetas) -> Option<AcomodoGuardado> {
+        let cambio = std::mem::take(&mut self.por_guardar);
+        cambio.then(|| self.acomodo.para_guardar(tarjetas))
     }
 
     /// Lo que hay que avisar de la última tecla. Lo entrega una sola vez.
@@ -114,8 +138,14 @@ impl Tablero {
         !self.entra(nuevo) && nuevo.alto() > self.acomodo.alto()
     }
 
+    fn anotar_cambio(&mut self) {
+        self.tocado = true;
+        self.por_guardar = true;
+    }
+
     /// Pasa a `nuevo`, y se puede deshacer.
     fn aplicar(&mut self, nuevo: Acomodo) {
+        self.anotar_cambio();
         let anterior = std::mem::replace(&mut self.acomodo, nuevo);
         self.anteriores.push(anterior);
         if self.anteriores.len() > DESHACER_HASTA {
@@ -137,7 +167,7 @@ impl Tablero {
         if self.acomodo.enfocar(tarjeta) {
             return;
         }
-        let nuevo = self.acomodo.con(tarjeta);
+        let nuevo = self.acomodo.con(tarjeta, tarjetas);
         if self.entra(&nuevo) {
             self.aplicar(nuevo);
             let nombre = nombre(tarjetas, tarjeta);
@@ -170,7 +200,7 @@ impl Tablero {
             self.avisar(format!("\"{sensor}\" salió del panel {panel}"));
             return;
         }
-        let mut nuevo = self.acomodo.con_panel_de(tarjeta);
+        let mut nuevo = self.acomodo.con_panel_de(tarjeta, contexto.tarjetas);
         if !ya_estaba {
             nuevo = nuevo.con_fijado(tarjeta, eleccion);
         }
@@ -189,7 +219,8 @@ impl Tablero {
     }
 
     /// Devuelve la tarjeta que hay que poner en grande, si la tecla lo pide.
-    pub fn tecla(&mut self, tecla: KeyEvent, tarjetas: &Tarjetas) -> Option<usize> {
+    pub fn tecla(&mut self, tecla: KeyEvent, contexto: &Contexto) -> Option<usize> {
+        let tarjetas = contexto.tarjetas;
         if self.menu.is_some() {
             self.tecla_del_menu(tecla.code, tarjetas);
             return None;
@@ -197,7 +228,7 @@ impl Tablero {
         let enfocada = self.acomodo.enfocado().map(|panel| panel.tarjeta);
         if let Some(cambio) = Cambio::de(tecla) {
             if self.completo {
-                self.cambiar(cambio, tarjetas);
+                self.cambiar(cambio, contexto);
             } else {
                 self.avisar(format!(
                     "Para acomodar paneles, la ventana necesita {ANCHO_COMPLETO}x{ALTO_COMPLETO}"
@@ -248,7 +279,8 @@ impl Tablero {
         }
     }
 
-    fn cambiar(&mut self, cambio: Cambio, tarjetas: &Tarjetas) {
+    fn cambiar(&mut self, cambio: Cambio, contexto: &Contexto) {
+        let tarjetas = contexto.tarjetas;
         match cambio {
             Cambio::AbrirMenu => {
                 let cantidad = tarjetas.cantidad();
@@ -258,8 +290,8 @@ impl Tablero {
                     self.menu = Some(Menu { elegida });
                 }
             }
-            Cambio::Deshacer => self.deshacer(tarjetas),
-            Cambio::VolverAlInicial => self.volver_al_inicial(tarjetas),
+            Cambio::Deshacer => self.deshacer(contexto),
+            Cambio::VolverAlInicial => self.volver_al_inicial(contexto),
             Cambio::Mover { adelante } => self.mover(adelante, tarjetas),
             Cambio::Ensanchar { mas } => self.ensanchar(mas, tarjetas),
             Cambio::Quitar => self.quitar(tarjetas),
@@ -322,10 +354,10 @@ impl Tablero {
         }
     }
 
-    fn volver_al_inicial(&mut self, tarjetas: &Tarjetas) {
+    fn volver_al_inicial(&mut self, contexto: &Contexto) {
         let mut inicial = Acomodo::default();
-        inicial.completar(tarjetas, self.alto);
-        if inicial.se_ve_como(&self.acomodo) {
+        inicial.completar(contexto, self.alto);
+        if inicial.se_ve_como(&self.acomodo) && !self.acomodo.espera_algo() {
             self.avisar("El tablero ya está en el acomodo inicial");
         } else {
             self.aplicar(inicial);
@@ -333,19 +365,20 @@ impl Tablero {
         }
     }
 
-    fn deshacer(&mut self, tarjetas: &Tarjetas) {
+    fn deshacer(&mut self, contexto: &Contexto) {
         let Some(mut anterior) = self.anteriores.last().cloned() else {
             self.avisar("No queda nada por deshacer");
             return;
         };
         // Puede haber aparecido un Componente que entonces faltaba.
-        anterior.completar(tarjetas, self.alto);
+        anterior.completar(contexto, self.alto);
         if !self.entra(&anterior) {
             self.avisar("No hay alto para deshacerlo: agrandá la ventana");
             return;
         }
         self.anteriores.pop();
         self.acomodo = anterior;
+        self.anotar_cambio();
         self.avisar("Último cambio deshecho");
     }
 
