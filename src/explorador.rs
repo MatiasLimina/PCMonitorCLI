@@ -711,15 +711,16 @@ impl Explorador {
             _ => format!("{} Tab", marco::numeros(tarjetas)),
         };
         marco::ayudas(&[
-            (true, "↑↓", "elegir", 2),
+            (true, "↑↓", "elegir", 3),
             (true, "← →", "Tipo", 0),
-            (true, &componente, "Componente", 0),
+            (true, &componente, "Componente", 2),
             (true, "p", "fijar", 0),
             (true, "Enter", "en grande", 0),
             (true, "/", "filtrar", 1),
-            (true, "r", "Mín/Máx", 3),
-            (true, "g", "caracteres", 5),
-            (true, "q", "salir", 4),
+            (true, "r", "Mín/Máx", 4),
+            (true, "g", "caracteres", 6),
+            (true, "q", "salir", 5),
+            marco::AYUDA,
             (true, "Esc", esc, 0),
         ])
     }

@@ -1,5 +1,6 @@
 mod acomodo;
 mod acumulado;
+mod ayuda;
 mod caracteres;
 mod chica;
 mod colores;

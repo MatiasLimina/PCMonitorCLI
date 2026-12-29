@@ -345,16 +345,18 @@ impl Grande {
             "volver al tablero"
         };
         marco::ayudas(&[
-            (hay_otras, &numeros, "Componente", 0),
-            (hay_otras, "Tab", "siguiente", 1),
+            // Los números también están en las tarjetas.
+            (hay_otras, &numeros, "Componente", 1),
+            (hay_otras, "Tab", "siguiente", 2),
             (true, "s", "otro Sensor", 0),
             (elegida, "0", "por defecto", 0),
-            (true, "p", "fijar", 2),
-            (con_ventilador, "v", "ventilador", 4),
-            (true, "/", "explorador", 3),
-            (true, "r", "Mín/Máx", 6),
-            (true, "g", "caracteres", 7),
-            (true, "q", "salir", 5),
+            (true, "p", "fijar", 3),
+            (con_ventilador, "v", "ventilador", 5),
+            (true, "/", "explorador", 4),
+            (true, "r", "Mín/Máx", 7),
+            (true, "g", "caracteres", 8),
+            (true, "q", "salir", 6),
+            marco::AYUDA,
             (true, "Esc", volver, 0),
         ])
     }
@@ -467,7 +469,8 @@ fn ayudas_de_la_lista(elegida: bool) -> Vec<Ayuda> {
         (true, "Enter", "poner en la cifra", 0),
         (true, "p", "fijar", 0),
         (elegida, "0", "datos por defecto", 1),
-        (true, "Esc", "cerrar sin cambiar", 0),
+        marco::AYUDA,
+        (true, "Esc", "cerrar", 0),
     ])
 }
 

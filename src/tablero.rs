@@ -647,6 +647,7 @@ impl Tablero {
                 (true, "r", "Mín/Máx", 2),
                 (true, "g", "caracteres", 5),
                 (true, "q", "salir", 1),
+                marco::AYUDA,
             ]
         };
         marco::ayudas(todas)

@@ -85,6 +85,8 @@ impl Marco {
         let Some(area) = self.renglon else {
             return;
         };
+        let vacio = " ".repeat(area.width.into());
+        pon(buffer, area.x, area.y, &vacio, Style::reset().bg(GRAFITO));
         // Si no entran todas, salen primero las más prescindibles.
         while ayudas.iter().map(Ayuda::ancho).sum::<u16>() > area.width
             && let Some(sale) = ayudas.iter().map(|a| a.prescindible).max()
@@ -125,6 +127,10 @@ impl Ayuda {
 
 /// Si va, la tecla, qué hace y qué tan prescindible es.
 pub type Opcion<'a> = (bool, &'a str, &'static str, u8);
+
+/// Va en la barra de todas las vistas y no sale nunca: ahí se descubren las que no entran.
+/// Falta solo donde `?` no la abre: al escribir el filtro y en el menú para sumar.
+pub const AYUDA: Opcion<'static> = (true, "?", "ayuda", 0);
 
 /// Las que van.
 pub fn ayudas(todas: &[Opcion]) -> Vec<Ayuda> {
