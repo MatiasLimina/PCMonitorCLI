@@ -591,3 +591,133 @@ fn en_ningun_tamano_se_rompe() {
         }
     }
 }
+
+#[test]
+fn en_la_tira_un_rotulo_largo_no_pisa_la_lectura() {
+    let mut componentes = cinco();
+    componentes.last_mut().unwrap().sensores[0].nombre = "Composite Temperature".into();
+    let mut d = abrir([componentes]);
+    let filas = pantalla(&mut d, 80, 24);
+    let tira = filas.iter().find(|fila| fila.contains("NVMe")).unwrap();
+    // Sale el Tipo, que ya lo dice la unidad.
+    assert!(tira.contains("  Composite Temperature "), "{tira}");
+    assert!(tira.contains(" 37.0 °C"), "{tira}");
+    // Con lugar, va entero.
+    let filas = pantalla(&mut d, 110, 24);
+    let tira = filas.iter().find(|fila| fila.contains("NVMe")).unwrap();
+    let entero = "Temperatura Composite Temperature ";
+    assert!(tira.contains(entero), "{tira}");
+}
+
+#[test]
+fn al_achicar_la_ventana_va_arriba_el_panel_enfocado() {
+    for (teclas, esperado) in [
+        (
+            &[Char('1'), Enter, Esc, Char('d')][..],
+            "2 AMD Ryzen 7 5700X",
+        ),
+        (
+            &[Char('1'), Enter, Esc, Char('n'), Char('5')],
+            "5 NVMe 1 TB",
+        ),
+    ] {
+        let mut d = abrir([cinco()]);
+        pantalla(&mut d, 150, 40);
+        apretar(&mut d, teclas.iter().copied());
+        let enfocado = paneles(&mut d).into_iter().find(|p| p.starts_with('►'));
+        assert_eq!(enfocado.unwrap(), format!("►{esperado}"));
+        assert_eq!(arriba(&mut d), esperado);
+    }
+}
+
+#[test]
+fn en_grande_se_distinguen_los_ventiladores_de_la_placa() {
+    use pcmonitor::fuente::{Papel, TipoDeSensor};
+    let mut componentes = cinco();
+    let super_io = &mut componentes[0].subcomponentes[0].sensores;
+    for (nombre, rpm) in [("System Fan #1", 1090.0), ("System Fan #2", 1210.0)] {
+        super_io.push(comun::principal(
+            "placa",
+            nombre,
+            TipoDeSensor::Ventilador,
+            Papel::Ventilador,
+            rpm,
+        ));
+    }
+    let mut d = abrir([componentes]);
+    pantalla(&mut d, 80, 24);
+    apretar(&mut d, [Char('3'), Enter]);
+    let filas = texto(&mut d);
+    assert!(filas.contains("System Fan #1"), "{filas}");
+    assert!(filas.contains("System Fan #2"), "{filas}");
+}
+
+/// Dos módulos con los mismos Sensores, como los entrega la Fuente.
+fn con_dos_modulos() -> Vec<Componente> {
+    use pcmonitor::fuente::{ClaseDeComponente, Id, TipoDeSensor::Timing};
+    let mut componentes = cinco();
+    for numero in [2, 3] {
+        let nombre = format!("Kingston KF3200C16D4/16GX (#{numero})");
+        let mut trc = comun::sensor(
+            "tRC (Active to Active/Refresh Delay Time)",
+            Timing,
+            Some(45.8),
+        );
+        trc.id = Id::new(format!("{nombre}/tRC"));
+        let modulo = comun::componente(&nombre, vec![trc], vec![]);
+        componentes.push(comun::de_clase(ClaseDeComponente::Ram, modulo));
+    }
+    componentes
+}
+
+#[test]
+fn en_la_lista_dos_modulos_iguales_se_distinguen() {
+    let mut d = abrir([con_dos_modulos()]);
+    pantalla(&mut d, 80, 24);
+    apretar(&mut d, [Char('4'), Enter, Char('s'), End]);
+    let filas = texto(&mut d);
+    for numero in ["(#2)", "(#3)"] {
+        let renglon = filas.lines().find(|fila| fila.contains(numero));
+        let renglon = renglon.unwrap_or_else(|| panic!("falta {numero}: {filas}"));
+        assert!(renglon.contains("tRC (Active"), "{renglon}");
+    }
+    // Y la cifra dice de cuál es.
+    apretar(&mut d, [Enter]);
+    let filas = texto(&mut d);
+    assert!(
+        filas.contains("tRC (Active") && filas.contains("(#3)"),
+        "{filas}"
+    );
+}
+
+#[test]
+fn el_aviso_de_fijar_dice_el_resultado_aunque_el_nombre_sea_largo() {
+    let mut d = abrir([con_dos_modulos()]);
+    pantalla(&mut d, 80, 24);
+    apretar(&mut d, [Char('4'), Enter, Char('s'), End]);
+    for resultado in ["quedó en el panel DDR4 32 GB", "salió del panel DDR4 32 GB"] {
+        apretar(&mut d, [Char('p')]);
+        let aviso = pantalla(&mut d, 80, 24)[0].clone();
+        assert!(aviso.contains(resultado), "{aviso}");
+        assert!(aviso.contains("tRC") && aviso.contains("(#3)"), "{aviso}");
+    }
+}
+
+#[test]
+fn el_explorador_dice_entero_por_que_falta_una_lectura() {
+    let mut componentes = cinco();
+    // La temperatura del CPU.
+    let temperatura = &mut componentes[1].sensores[3];
+    temperatura.lectura = None;
+    temperatura.nombre = "Tctl/Tdie, con un nombre de los más largos".into();
+    let mut d = recorrer(vec![Instantanea {
+        componentes,
+        limitaciones: vec![Limitacion::driver_no_responde()],
+    }]);
+    pantalla(&mut d, 80, 24);
+    apretar(&mut d, [Char('/')]);
+    apretar(&mut d, "tctl".chars().map(Char));
+    let filas = texto(&mut d);
+    assert!(filas.contains("PawnIO no responde"), "{filas}");
+    assert!(!filas.contains("PawnIO no respon…"), "{filas}");
+}

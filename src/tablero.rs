@@ -72,6 +72,9 @@ pub struct Tablero {
     aviso: Option<String>,
     /// Si el usuario cambió algo desde que se abrió la app.
     tocado: bool,
+    /// Si el usuario cambió el Acomodo, ahora o antes de guardarlo. Si no, la próxima vez abre
+    /// el inicial, con lo que haya entonces.
+    acomodado: bool,
     /// Si hay un cambio que nadie guardó todavía.
     por_guardar: bool,
 }
@@ -87,6 +90,7 @@ impl Default for Tablero {
             alto: u16::MAX,
             aviso: None,
             tocado: false,
+            acomodado: false,
             por_guardar: false,
         }
     }
@@ -94,8 +98,12 @@ impl Default for Tablero {
 
 impl From<AcomodoGuardado> for Tablero {
     fn from(guardado: AcomodoGuardado) -> Self {
+        if guardado.inicial {
+            return Self::default();
+        }
         Self {
             acomodo: guardado.into(),
+            acomodado: true,
             ..Self::default()
         }
     }
@@ -116,7 +124,11 @@ impl Tablero {
         nivel: Nivel,
     ) -> Option<AcomodoGuardado> {
         let cambio = std::mem::take(&mut self.por_guardar);
-        cambio.then(|| self.acomodo.para_guardar(tarjetas, nivel))
+        cambio.then(|| {
+            let mut guardado = self.acomodo.para_guardar(tarjetas, nivel);
+            guardado.inicial = !self.acomodado;
+            guardado
+        })
     }
 
     /// Lo que hay que avisar de la última tecla. Lo entrega una sola vez.
@@ -157,6 +169,7 @@ impl Tablero {
     /// Pasa a `nuevo`, y se puede deshacer.
     fn aplicar(&mut self, nuevo: Acomodo) {
         self.anotar_cambio();
+        self.acomodado = true;
         let anterior = std::mem::replace(&mut self.acomodo, nuevo);
         self.anteriores.push(anterior);
         if self.anteriores.len() > DESHACER_HASTA {
@@ -206,19 +219,29 @@ impl Tablero {
     /// está en el tablero, lo suma. Los datos principales no se sueltan.
     pub fn fijar(&mut self, tarjeta: usize, eleccion: Eleccion, contexto: &Contexto) {
         let id = eleccion.sensor.id.clone();
-        let sensor = eleccion.nombre();
+        let elegido = eleccion.clone();
+        // Lo que se acorta es el nombre del Sensor, no qué pasó con él.
+        let columnas = if self.completo {
+            ANCHO_COMPLETO
+        } else {
+            marco::ANCHO_MINIMO
+        };
+        let decir = |que_paso: String| {
+            let caben = columnas.saturating_sub(ancho(&que_paso) + 4);
+            format!("\"{}\"{que_paso}", elegido.nombre_en(caben))
+        };
         let panel = nombre(contexto.tarjetas, tarjeta);
         let principales = contexto.principales(tarjeta);
         let ya_estaba = self.en_su_panel(&principales, &eleccion.sensor);
         // En una ventana chica el panel se ve arriba, aunque no esté en el tablero.
         let con_panel = self.acomodo.tiene(tarjeta) || !self.completo;
         if con_panel && principales.es_principal(&eleccion.sensor) {
-            self.avisar(format!("\"{sensor}\" siempre está en el panel {panel}"));
+            self.avisar(decir(format!(" siempre está en el panel {panel}")));
             return;
         }
         if con_panel && ya_estaba {
             self.aplicar(self.acomodo.sin_fijado(&id));
-            self.avisar(format!("\"{sensor}\" salió del panel {panel}"));
+            self.avisar(decir(format!(" salió del panel {panel}")));
             return;
         }
         let mut nuevo = if con_panel {
@@ -232,11 +255,11 @@ impl Tablero {
         // Si el panel no está, tiene que poder entrar después.
         if self.entra(&nuevo) && nuevo.alto_del_panel(tarjeta) <= self.alto {
             self.aplicar(nuevo);
-            self.avisar(match (con_panel, ya_estaba) {
-                (true, _) => format!("\"{sensor}\" quedó en el panel {panel}"),
-                (false, true) => format!("\"{sensor}\" ya estaba. {panel} entró al tablero"),
-                (false, false) => format!("\"{sensor}\" fijado. {panel} entró al tablero"),
-            });
+            self.avisar(decir(match (con_panel, ya_estaba) {
+                (true, _) => format!(" quedó en el panel {panel}"),
+                (false, true) => format!(" ya estaba. {panel} entró al tablero"),
+                (false, false) => format!(" fijado. {panel} entró al tablero"),
+            }));
         } else if con_panel {
             self.avisar("No hay alto para fijarlo: agrandá la ventana");
         } else {
@@ -247,6 +270,10 @@ impl Tablero {
     /// Devuelve la tarjeta que hay que poner en grande, si la tecla lo pide.
     pub fn tecla(&mut self, tecla: KeyEvent, contexto: &Contexto) -> Option<usize> {
         let tarjetas = contexto.tarjetas;
+        if self.completo {
+            // Al achicarla va arriba el enfocado, aunque esta tecla lo cambie.
+            self.arriba = None;
+        }
         if self.menu.is_some() {
             self.tecla_del_menu(tecla.code, tarjetas);
             return None;
@@ -265,7 +292,6 @@ impl Tablero {
         if !self.completo {
             return self.tecla_en_ventana_chica(tecla.code, tarjetas);
         }
-        self.arriba = None;
         match tecla.code {
             KeyCode::Enter => return enfocada,
             KeyCode::Char(numero @ '1'..='9') => {

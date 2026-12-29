@@ -82,7 +82,7 @@ const GRUPOS: [(&str, &[&str]); 5] = [
         "En todas las vistas",
         &[
             "/           buscar entre los Sensores",
-            "r           reiniciar Mín y Máx",
+            "r           borrar Mín/Máx/historial",
             "g           cambiar los caracteres",
             "Esc         volver o borrar el filtro",
             "q Ctrl+C    salir",
@@ -365,4 +365,32 @@ fn no_hereda_la_negrita_de_lo_que_tapa() {
             "{teclas:?}"
         );
     }
+}
+
+#[test]
+fn la_ayuda_nunca_deja_la_barra_a_medias() {
+    let mut con_barra = 0;
+    for guion in [|| abrir([cinco()]), limitado] {
+        for ancho in [80, 100, 120, 150] {
+            for alto in 24..42 {
+                let mut d = en(guion(), &[Char('?')], (ancho, alto));
+                let filas = pantalla(&mut d, ancho, alto);
+                let abajo = filas.last().unwrap();
+                let caja = abajo.contains('╚');
+                let entera = ["Esc  cerrar", "g  caracteres", "q  salir"]
+                    .iter()
+                    .all(|ayuda| abajo.contains(ayuda));
+                let caso = format!("{ancho}x{alto}:\n{}", filas.join("\n"));
+                assert!(caja != entera, "{caso}");
+                if caja {
+                    // A los costados no queda nada de lo que tapa.
+                    let resto = abajo.trim().trim_matches(['╚', '╝', '═']);
+                    assert_eq!(resto, "", "{caso}");
+                    assert_eq!(alto, 24, "{caso}");
+                }
+                con_barra += u32::from(entera);
+            }
+        }
+    }
+    assert!(con_barra > 0);
 }

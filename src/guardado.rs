@@ -70,6 +70,10 @@ pub(crate) struct AcomodoGuardado {
     /// No es parte del Acomodo. Los primeros guardados no lo tienen.
     #[serde(default)]
     pub nivel: Nivel,
+    /// Si es el inicial y el usuario nunca lo cambió: al abrir se arma de nuevo. Los paneles
+    /// van igual, para las versiones que no conocen este campo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inicial: bool,
 }
 
 #[derive(Deserialize)]
@@ -84,6 +88,7 @@ impl AcomodoGuardado {
             paneles,
             fijados,
             nivel,
+            inicial: false,
         }
     }
 
@@ -121,6 +126,7 @@ impl AcomodoGuardado {
             fijados,
             // Uno que no existe no se llega a leer.
             nivel: _,
+            inicial: _,
         } = self;
         let mut componentes = HashSet::new();
         let mut sensores = HashSet::new();

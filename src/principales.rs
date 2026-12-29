@@ -10,7 +10,7 @@ use crate::caracteres::Nivel;
 use crate::colores::{CIEGO, TINTA_APOYO, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Id, Instantanea, Limitacion, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, Talla, acortar, ancho, pon, pon_a_la_derecha};
-use crate::tarjetas::{Tarjeta, Tarjetas};
+use crate::tarjetas::{Tarjeta, Tarjetas, nombre_corto};
 
 /// Cuántas Lecturas anteriores se ven en una regla.
 const ESTELA: usize = 7;
@@ -139,6 +139,10 @@ impl Eleccion {
     pub fn nombre(&self) -> String {
         con_origen(&self.sensor.nombre, self.origen.as_deref())
     }
+
+    pub fn nombre_en(&self, columnas: u16) -> String {
+        nombre_en(&self.sensor.nombre, self.origen.as_deref(), columnas)
+    }
 }
 
 /// El nombre de un Sensor y, si hace falta para distinguirlo, el de su Componente.
@@ -147,6 +151,23 @@ pub fn con_origen(nombre: &str, origen: Option<&str>) -> String {
         Some(origen) => format!("{nombre} ({origen})"),
         None => nombre.into(),
     }
+}
+
+/// Lo mismo, en esas columnas. Lo que distingue a dos módulos iguales está al final del nombre
+/// del Componente, así que esa parte es la última en salir.
+pub fn nombre_en(nombre: &str, origen: Option<&str>, columnas: u16) -> String {
+    let entero = con_origen(nombre, origen);
+    let Some(origen) = origen.filter(|_| ancho(&entero) > columnas) else {
+        return acortar(&entero, columnas);
+    };
+    let final_del_origen = origen.rsplit(' ').next().unwrap_or(origen);
+    let libres = columnas.saturating_sub(ancho(nombre) + 3);
+    let origen = nombre_corto(origen, libres.max(ancho(final_del_origen)));
+    // "(#2)" ya viene entre paréntesis.
+    let suelto = origen.strip_prefix('(').and_then(|o| o.strip_suffix(')'));
+    let origen = suelto.unwrap_or(&origen);
+    let nombre = acortar(nombre, columnas.saturating_sub(ancho(origen) + 3));
+    acortar(&con_origen(&nombre, Some(origen)), columnas)
 }
 
 /// Lo que una vista necesita para mostrar cualquier Componente con tarjeta.
@@ -348,10 +369,12 @@ impl<'a> Principales<'a> {
         let entera = area.width >= columna + 23;
         let vivo = renglon.sensor.and_then(|s| Some((s, s.lectura?)));
         let rotulo = renglon.rotulo.as_str();
+        // Si no entra, sale primero el Tipo, que ya lo dicen el color y la unidad.
+        let en_su_columna = nombre_corto(rotulo, columna.saturating_sub(1));
         let Some((sensor, lectura)) = vivo else {
             let motivo = renglon.motivo;
             if entera {
-                pon(buffer, area.x, y, rotulo, apoyo);
+                pon(buffer, area.x, y, &en_su_columna, apoyo);
                 pon_a_la_derecha(buffer, area.x + columna + 7, y, SIN_VALOR, ciego.bold());
                 let lugar = area.width - columna - 8;
                 pon(
@@ -380,7 +403,7 @@ impl<'a> Principales<'a> {
             .map_or(" ", |(marca, _)| marca);
         if entera {
             let x = area.x + columna;
-            pon(buffer, area.x, y, rotulo, apoyo);
+            pon(buffer, area.x, y, &en_su_columna, apoyo);
             pon_a_la_derecha(buffer, x + 7, y, &numero, valor);
             pon(buffer, x + 8, y, unidad, ciego);
             pon(buffer, x + 13, y, cambio, apoyo.bold());
