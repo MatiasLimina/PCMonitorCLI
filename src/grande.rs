@@ -21,11 +21,11 @@ use crate::principales::{
     Contexto, Eleccion, Principales, con_articulo, con_origen, papeles, sin_sensor,
 };
 use crate::tablero::Tablero;
-use crate::tarjetas::Tarjeta;
+use crate::tarjetas::{Tarjeta, nombre_corto};
 use crate::ventilador::Rotor;
 
-/// Con menos, la lista abierta ocupa toda la vista.
-const ANCHO_PARA_LOS_DOS: u16 = 72;
+/// Lo que necesita al lado de la lista abierta. Si no queda, la lista ocupa toda la vista.
+const ANCHO_DE_LA_CIFRA: u16 = 32;
 /// Lo que suma el renglón de la lista cerrada, que comparte un borde.
 const ALTO_DEL_RENGLON: u16 = 2;
 
@@ -207,10 +207,13 @@ impl Grande {
         rotor: &mut Rotor,
     ) {
         let tarjetas = contexto.tarjetas;
-        let marco = Marco::new(frame.area(), area, tarjetas);
+        let marco = Marco::new(frame.area(), area, tarjetas).con_tarjetas();
         let buffer = frame.buffer_mut();
-        if let Some(pie) = marco.pie {
-            let enfocada = self.sujeto.posicion();
+        let enfocada = self.sujeto.posicion();
+        if let Some(pie) = marco.pie.filter(|_| !marco.completo) {
+            let (instantanea, acumulado) = (contexto.instantanea, contexto.acumulado);
+            tarjetas.dibujar_en_un_renglon(buffer, pie, enfocada, true, instantanea, acumulado);
+        } else if let Some(pie) = marco.pie {
             let estado = |tarjeta| {
                 let textos: &[&str] = if enfocada == Some(tarjeta) {
                     &["en grande"]
@@ -242,8 +245,14 @@ impl Grande {
         let cifra = en_la_cifra(self.elecciones.get(&posicion), &principales);
         let margen = if zona.width >= 120 { 4 } else { 2 };
         if let Some(lista) = &mut self.lista {
-            let (izquierda, derecha) = if zona.width >= ANCHO_PARA_LOS_DOS {
-                partir(zona, true)
+            // En una ventana chica, el ancho que piden los nombres.
+            let ancho_de_la_lista = if marco.completo {
+                ancho_de_los_instrumentos(zona)
+            } else {
+                Desplegable::ancho(&principales).max(ancho_de_los_instrumentos(zona))
+            };
+            let (izquierda, derecha) = if ancho_de_la_lista + ANCHO_DE_LA_CIFRA <= zona.width {
+                partir(zona, ancho_de_la_lista)
             } else {
                 (Rect::default(), zona)
             };
@@ -259,13 +268,20 @@ impl Grande {
             return;
         }
 
-        let hay_lugar = marco.completo && zona.height >= instrumentos::ALTO_MINIMO;
+        let hay_lugar = zona.height >= instrumentos::ALTO_MINIMO;
         let instrumentos = if hay_lugar {
             instrumentos::elegir(&principales, cifra.sensor)
         } else {
             vec![]
         };
-        let (mut izquierda, mut derecha) = partir(zona, !instrumentos.is_empty());
+        let (mut izquierda, mut derecha) = partir(
+            zona,
+            if instrumentos.is_empty() {
+                1
+            } else {
+                ancho_de_los_instrumentos(zona)
+            },
+        );
         // Al pie de los instrumentos o, si no hay, de la cifra.
         let renglon = (zona.height >= instrumentos::ALTO_MINIMO + ALTO_DEL_RENGLON).then(|| {
             let arriba = if instrumentos.is_empty() {
@@ -385,7 +401,9 @@ fn titulo_de_la_cifra(
         titulo(buffer, lugar, &tarjeta.nombre, &[], enfocado);
         return;
     };
-    let texto = format!("{} {}", posicion + 1, tarjeta.nombre);
+    let numero = posicion + 1;
+    let caben = lugar.width.saturating_sub(7 + ancho(&numero.to_string()));
+    let texto = format!("{numero} {}", nombre_corto(&tarjeta.nombre, caben));
     let notas = if cifra.elegida {
         &["0 vuelve a los datos por defecto", "0 por defecto"][..]
     } else {
@@ -412,10 +430,14 @@ fn lista_cerrada(buffer: &mut Buffer, lugar: Rect, mas: usize) {
     pon(buffer, x, y, hace, Style::new().fg(TINTA_APOYO));
 }
 
-/// Separa la columna de los instrumentos de la de la cifra. Comparten el borde.
-fn partir(zona: Rect, con_instrumentos: bool) -> (Rect, Rect) {
+/// Lo que ocupa la columna de los instrumentos.
+fn ancho_de_los_instrumentos(zona: Rect) -> u16 {
     let tercio = (f64::from(zona.width) * 0.34).round() as u16;
-    let ancho = if con_instrumentos { tercio.max(37) } else { 1 };
+    tercio.max(37)
+}
+
+/// Separa de la cifra una columna de ese ancho. Comparten el borde.
+fn partir(zona: Rect, ancho: u16) -> (Rect, Rect) {
     let izquierda = Rect {
         width: zona.width - ancho + 1,
         ..zona
@@ -540,12 +562,14 @@ fn aviso_de_reemplazo(
     let motivo = principales.motivo(falta);
     let (falta, esta) = (con_articulo(falta), con_articulo(esta));
     let completo = format!("Falta {falta} ({motivo}): mientras tanto, la cifra muestra {esta}");
-    let corto = format!("Falta {falta} ({motivo})");
-    if ancho(&completo) <= columnas {
-        completo
-    } else {
-        acortar(&corto, columnas)
-    }
+    let corto = format!("Falta {falta}");
+    let opciones = [
+        completo,
+        format!("{corto} ({motivo})"),
+        format!("{corto}: va {esta}"),
+    ];
+    let entra = opciones.into_iter().find(|texto| ancho(texto) <= columnas);
+    entra.unwrap_or_else(|| acortar(&corto, columnas))
 }
 
 /// La Lectura en la talla más grande que entre. Devuelve las filas que ocupa.

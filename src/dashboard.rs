@@ -15,8 +15,8 @@ use crate::explorador::{Explorador, Pedido, Raiz};
 use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
 use crate::grande::{Grande, Sujeto};
 use crate::guardado::{Encontrado, Guardado, Recuerdo};
-use crate::lienzo::{ancho, pon, pon_a_la_derecha};
-use crate::marco::Marco;
+use crate::lienzo::{acortar, ancho, pon, pon_a_la_derecha};
+use crate::marco::{self, ALTO_COMPLETO, ALTO_MINIMO, ANCHO_COMPLETO, ANCHO_MINIMO, Marco};
 use crate::principales::{Contexto, Eleccion};
 use crate::tablero::Tablero;
 use crate::tarjetas::{Tarjeta, Tarjetas};
@@ -73,6 +73,8 @@ pub struct Dashboard {
     /// En la cabecera, hasta la próxima tecla o hasta que venza.
     aviso: Option<Aviso>,
     rotor: Rotor,
+    /// Si en el último dibujo la ventana no tenía el tamaño mínimo.
+    tapado: bool,
     recuerdo: Recuerdo,
     /// Qué pasó con lo guardado. Espera a la primera Instantánea, que puede tardar más de
     /// lo que dura un aviso.
@@ -116,6 +118,7 @@ impl Dashboard {
             explorador: Explorador::default(),
             aviso: None,
             rotor: Rotor::new(con_animaciones),
+            tapado: false,
             recuerdo,
             aviso_al_abrir: aviso,
             pedido_en_curso: None,
@@ -207,6 +210,15 @@ impl Dashboard {
         // Windows también avisa cuando se suelta una tecla.
         if tecla.is_release() {
             return Orden::Seguir;
+        }
+        if self.tapado {
+            // No se ve qué se estaría cambiando.
+            let ctrl = tecla.modifiers.contains(KeyModifiers::CONTROL);
+            return match tecla.code {
+                KeyCode::Char('q') => Orden::Salir,
+                KeyCode::Char('c' | 'C') if ctrl => Orden::Salir,
+                _ => Orden::Seguir,
+            };
         }
         self.aviso = None;
         let contexto = Contexto {
@@ -325,12 +337,12 @@ impl Dashboard {
         let fondo = Style::new().fg(TINTA_FRIA).bg(GRAFITO);
         frame.buffer_mut().set_style(ventana, fondo);
         let banda = Banda::new(&self.instantanea.limitaciones, ventana.width);
-        let [cabecera, area_de_la_banda, cuerpo] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Length(banda.alto()),
-            Constraint::Fill(1),
-        ])
-        .areas(ventana);
+        self.tapado = ventana.width < ANCHO_MINIMO || ventana.height < ALTO_MINIMO;
+        if self.tapado {
+            self.falta_ventana(frame, banda);
+            return;
+        }
+        let [cabecera, area_de_la_banda, cuerpo] = repartir(ventana, banda.alto());
         self.cabecera(frame.buffer_mut(), cabecera);
         banda.dibujar(frame.buffer_mut(), area_de_la_banda);
         if self.proximo_pedido.is_none() {
@@ -342,8 +354,16 @@ impl Dashboard {
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
         };
-        self.tablero
-            .medir(&Marco::new(ventana, cuerpo, &self.tarjetas));
+        let completa = marco::es_completa(ventana);
+        let marco = if completa {
+            Marco::new(ventana, cuerpo, &self.tarjetas)
+        } else {
+            let ventana = Rect::new(0, 0, ANCHO_COMPLETO, ALTO_COMPLETO);
+            let banda = Banda::new(&self.instantanea.limitaciones, ventana.width);
+            let [_, _, cuerpo] = repartir(ventana, banda.alto());
+            Marco::new(ventana, cuerpo, &self.tarjetas)
+        };
+        self.tablero.medir(completa, &marco);
         match self.vista {
             Vista::Tablero => {
                 self.tablero
@@ -364,6 +384,28 @@ impl Dashboard {
                     .dibujar(frame, cuerpo, &contexto, &self.tablero);
             }
         }
+    }
+
+    /// Lo que se ve si no entra ni la disposición de ventana chica. El mensaje va aunque las
+    /// Limitaciones no entren enteras.
+    fn falta_ventana(&self, frame: &mut Frame, banda: Banda) {
+        let ventana = frame.area();
+        let texto = format!(
+            "Agrandá la ventana a {ANCHO_MINIMO}x{ALTO_MINIMO} o más: ahora es de {}x{}. q cierra.",
+            ventana.width, ventana.height
+        );
+        let mensaje = Paragraph::new(texto).wrap(Wrap { trim: true });
+        let alto = mensaje.line_count(ventana.width) as u16;
+        let libre = ventana.height.saturating_sub(1 + alto);
+        let [cabecera, area_de_la_banda, cuerpo] = repartir(ventana, banda.alto().min(libre));
+        self.cabecera(frame.buffer_mut(), cabecera);
+        banda.dibujar(frame.buffer_mut(), area_de_la_banda);
+        let medio = Rect {
+            y: cuerpo.y + cuerpo.height.saturating_sub(alto) / 2,
+            height: alto,
+            ..cuerpo
+        };
+        frame.render_widget(mensaje.centered(), medio.intersection(cuerpo));
     }
 
     /// El escenario va primero para que se lea aunque la terminal sea angosta.
@@ -392,9 +434,10 @@ impl Dashboard {
                 pon(buffer, x, y, &format!("►{texto} "), estilo)
             } else {
                 pon(buffer, x, y, &format!(" {texto} "), chapa.fg(TINTA_APOYO))
-            } + 1;
+            } + u16::from(area.width >= ANCHO_COMPLETO);
         }
         if let Some(Aviso { texto: aviso, .. }) = &self.aviso {
+            let aviso = &acortar(aviso, area.width.saturating_sub(2));
             // Manda sobre las pestañas si la ventana es angosta.
             if x + ancho(aviso) + 2 > area.right() {
                 pon(buffer, area.x, y, &" ".repeat(area.width.into()), chapa);
@@ -423,6 +466,16 @@ impl Dashboard {
             leida,
         ]
     }
+}
+
+/// La cabecera, las Limitaciones y el resto.
+fn repartir(ventana: Rect, alto_de_la_banda: u16) -> [Rect; 3] {
+    let partes = [
+        Constraint::Length(1),
+        Constraint::Length(alto_de_la_banda),
+        Constraint::Fill(1),
+    ];
+    Layout::vertical(partes).areas(ventana)
 }
 
 /// Por qué no se fija un Sensor de un Componente de clase "Otro".

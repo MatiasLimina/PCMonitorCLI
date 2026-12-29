@@ -115,6 +115,7 @@ fn redibuja_mas_seguido_solo_si_hay_un_ventilador_girando_a_la_vista() {
     let en_grande = [Enter, Char('1')];
     assert_eq!(espera(girando(), &[], 150, 40), ms(100));
     assert_eq!(espera(girando(), &en_grande, 150, 40), ms(100));
+    assert_eq!(espera(girando(), &en_grande, 80, 24), ms(100));
     // El menú no lo tapa.
     assert_eq!(espera(girando(), &[Char('n')], 150, 40), ms(100));
     assert_eq!(espera(girando(), &[Enter, Char('3')], 150, 40), ms(1000));
@@ -129,7 +130,8 @@ fn redibuja_mas_seguido_solo_si_hay_un_ventilador_girando_a_la_vista() {
         ),
         ("en el explorador", girando(), &[Char('/')], 150, 40),
         ("en el panel no entra", girando(), &[Tab], 120, 34),
-        ("en grande no entra", girando(), &en_grande, 80, 24),
+        ("en una ventana chica no entra", girando(), &[], 80, 24),
+        ("con la ventana tapada", girando(), &en_grande, 79, 24),
         ("detenido", completa(Some(0.0)), &en_grande, 150, 40),
         (
             "se muestra como 0",

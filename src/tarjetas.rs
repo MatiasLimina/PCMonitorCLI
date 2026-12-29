@@ -8,7 +8,7 @@ use crate::acumulado::Acumulado;
 use crate::colores::{CHAPA, GRAFITO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Id, Instantanea, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, acortar, ancho, pon, pon_a_la_derecha};
-use crate::principales::{self, Principales, con_papel, papeles, sin_sensor};
+use crate::principales::{self, Dato, Principales, con_papel, papeles, sin_sensor};
 
 /// Las clases que llevan tarjeta, en el orden en que se numeran. "Otro" no lleva.
 const ORDEN: [ClaseDeComponente; 5] = [
@@ -237,6 +237,76 @@ impl Tarjetas {
         }
     }
 
+    /// En un renglón, para una ventana chica: el número, la clase y, si se pide, la Lectura
+    /// principal. La de la enfocada ya está a la vista. Si no entran todas, dice cuántas
+    /// quedan a cada lado.
+    pub fn dibujar_en_un_renglon(
+        &self,
+        buffer: &mut Buffer,
+        area: Rect,
+        enfocada: Option<usize>,
+        con_lectura: bool,
+        instantanea: &Instantanea,
+        acumulado: &Acumulado,
+    ) {
+        let textos: Vec<_> = (0..self.cantidad())
+            .map(|posicion| {
+                let tarjeta = &self.0[posicion];
+                let elegida = enfocada == Some(posicion);
+                let marca = if elegida { "►" } else { " " };
+                let mut texto = format!("{marca}{} {}", posicion + 1, tarjeta.clase.nombre());
+                if con_lectura && !elegida {
+                    let principales = Principales {
+                        tarjeta,
+                        instantanea,
+                        acumulado,
+                    };
+                    texto += &format!(" {}", lectura_corta(&principales));
+                }
+                texto + " "
+            })
+            .collect();
+        let (total, util) = (textos.len(), area.width - 2);
+        // Cuántas entran desde esa posición, con una columna de por medio.
+        let entran = |desde: usize, util: u16| {
+            let mut ocupado = 0;
+            let anchos = textos[desde..].iter().map(|texto| ancho(texto) + 1);
+            let entran = anchos.take_while(|ancho| {
+                ocupado += ancho;
+                ocupado <= util + 1
+            });
+            entran.count()
+        };
+        let (mut desde, mut caben, mut x) = (0, entran(0, util), area.x + 1);
+        if caben < total {
+            let util = util - 2 * ANCHO_DE_AVISO - 2;
+            x += ANCHO_DE_AVISO + 1;
+            // Se corre lo justo para que se vea la enfocada.
+            caben = entran(desde, util);
+            while desde + caben <= enfocada.unwrap_or(0) {
+                desde += 1;
+                caben = entran(desde, util);
+            }
+        }
+        let apoyo = Style::new().fg(TINTA_APOYO);
+        let despues = total - desde - caben;
+        if desde > 0 {
+            pon(buffer, area.x + 1, area.y, &format!("← {desde}"), apoyo);
+        }
+        if despues > 0 {
+            let texto = format!("{despues} →");
+            pon_a_la_derecha(buffer, area.right() - 1, area.y, &texto, apoyo);
+        }
+        for (texto, posicion) in textos[desde..desde + caben].iter().zip(desde..) {
+            let estilo = if enfocada == Some(posicion) {
+                Style::new().fg(GRAFITO).bg(TINTA_APOYO)
+            } else {
+                Style::new().fg(TINTA_FRIA).bg(CHAPA)
+            };
+            x = pon(buffer, x, area.y, texto, estilo.bold()) + 1;
+        }
+    }
+
     fn repartir(&self, area: Rect, enfocada: Option<usize>) -> Reparto {
         let total = self.cantidad();
         let util = area.width - 2;
@@ -276,6 +346,23 @@ struct Reparto {
     x: u16,
     ancho: u16,
     separacion: u16,
+}
+
+/// La Lectura principal, sin decimales. El ancho del número no depende del momento, para que
+/// las demás tarjetas no se corran.
+fn lectura_corta(principales: &Principales) -> String {
+    let Some((sensor, lectura)) = principales.principal_o_carga().and_then(Dato::vivo) else {
+        return SIN_VALOR.into();
+    };
+    let numero = |valor: f64| format!("{valor:.0}");
+    let extremos = principales.acumulado.min_max(&sensor.id);
+    let extremos = extremos.map_or([lectura; 2], |e| [e.min, e.max]);
+    let anchos = extremos.map(|valor| numero(valor).len());
+    let reservado = anchos[0].max(anchos[1]);
+    let cambio = principales.acumulado.cambio(sensor);
+    let cambio = cambio.map_or("", |(marca, _)| marca);
+    let unidad = sensor.tipo.unidad();
+    format!("{:>reservado$} {unidad}{cambio}", numero(lectura))
 }
 
 /// El ancho de cada una si `cantidad` se reparten `util` columnas.

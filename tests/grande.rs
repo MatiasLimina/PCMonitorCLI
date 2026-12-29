@@ -293,9 +293,14 @@ fn sin_lectura_ahora_lo_dice_y_la_linea_queda_cortada() {
 
 #[test]
 fn si_la_linea_no_entra_queda_la_regla_con_min_y_max() {
-    let mut d = con_historia([Some(30.0), Some(40.0), Some(35.0)]);
+    let guion = [30.0, 40.0, 35.0].map(|t| Instantanea {
+        componentes: vec![disco("Disco A", t)],
+        limitaciones: vec![larga(13)],
+    });
+    let mut d = recorrer(guion.into());
+    apretar(&mut d, [Char('1'), Char('1')]);
 
-    let filas = pantalla(&mut d, 80, 12).join("\n");
+    let filas = pantalla(&mut d, 80, 24).join("\n");
 
     assert!(!filas.contains("ahora"), "{filas}");
     assert!(filas.contains("Mín 30.0 ├"), "{filas}");
@@ -408,15 +413,31 @@ fn si_esta_pc_no_tiene_ese_dato_la_cifra_es_el_siguiente() {
     );
 }
 
+/// Una Limitación que ocupa esos renglones en 80 columnas.
+fn larga(renglones: usize) -> Limitacion {
+    Limitacion {
+        codigo: "larga".into(),
+        texto: format!("{} ", "palabra".repeat(7)).repeat(renglones),
+    }
+}
+
 #[test]
 fn con_poco_alto_min_y_max_se_leen_igual() {
-    let mut vivo = con_historia([Some(30.0), Some(40.0)]);
-    let mut ausente = con_historia([Some(30.0), Some(40.0), None]);
-    for alto in 8..=14 {
-        for d in [&mut vivo, &mut ausente] {
-            let filas = pantalla(d, 80, alto).join("\n");
-            assert!(filas.contains("Mín 30.0"), "{alto}: {filas}");
-            assert!(filas.contains("Máx 40.0"), "{alto}: {filas}");
+    for renglones in 8..=15 {
+        for ultima in [Some(40.0), None] {
+            let guion = [Some(30.0), Some(40.0), ultima].map(|lectura| {
+                let mut componente = disco("Disco A", 0.0);
+                componente.sensores[0].lectura = lectura;
+                Instantanea {
+                    componentes: vec![componente],
+                    limitaciones: vec![larga(renglones)],
+                }
+            });
+            let mut d = recorrer(guion.into());
+            apretar(&mut d, [Char('1'), Char('1')]);
+            let filas = pantalla(&mut d, 80, 24).join("\n");
+            assert!(filas.contains("Mín 30.0"), "{renglones}: {filas}");
+            assert!(filas.contains("Máx 40.0"), "{renglones}: {filas}");
         }
     }
 }

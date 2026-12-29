@@ -1,5 +1,6 @@
 mod acomodo;
 mod acumulado;
+mod chica;
 mod colores;
 pub mod dashboard;
 mod desplegable;

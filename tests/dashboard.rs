@@ -29,11 +29,14 @@ fn dashboard_con_demoras(
     d
 }
 
-/// Las filas de la tabla, sin los bordes ni la marca de los que están en su panel, en una
-/// terminal con lugar para `alto` filas.
+/// Las filas de la tabla que entran en 80x24.
+const ALTO_MINIMO: u16 = 17;
+
+/// Las filas de la tabla, sin los bordes, la regla ni la marca de los que están en su panel,
+/// en una terminal con lugar para `alto` filas o la más chica.
 fn tabla(d: &mut Dashboard, alto: u16) -> Vec<String> {
-    // Los demás renglones: cabecera, título, filtro, encabezado, borde y barra.
-    let filas = pantalla(d, 60, alto + 6);
+    // Los demás renglones: cabecera, título, filtro, encabezado, borde, tarjetas y barra.
+    let filas = pantalla(d, 80, alto.max(ALTO_MINIMO) + 7);
     let Some(encabezado) = filas.iter().position(|f| f.contains("Lectura")) else {
         return vec![];
     };
@@ -41,6 +44,9 @@ fn tabla(d: &mut Dashboard, alto: u16) -> Vec<String> {
     let filas = filas.take_while(|fila| !fila.starts_with('┗'));
     let sin_borde = |fila: &String| {
         let fila = fila.trim_matches(['┃', '█']).replace('■', " ");
+        let (antes, resto) = fila.split_once('├').unwrap_or((&fila, ""));
+        let despues = resto.split_once('┤').map_or("", |(_, despues)| despues);
+        let fila = format!("{antes}{despues}");
         fila.trim_end().to_string()
     };
     filas.map(sin_borde).filter(|f| !f.is_empty()).collect()
@@ -63,9 +69,9 @@ fn nombre(fila: &str) -> String {
     fila.split("  ").next().unwrap().to_string()
 }
 
-/// Un Componente "PC" con los Sensores T1 a T20, parado en el primero: 21 filas.
+/// Un Componente "PC" con los Sensores T1 a T40, parado en el primero: 41 filas.
 fn lista_larga() -> Dashboard {
-    let sensores = (1..=20)
+    let sensores = (1..=40)
         .map(|i| sensor(&format!("T{i}"), TipoDeSensor::Temperatura, Some(40.0)))
         .collect();
     let mut d = dashboard([Ok(instantanea(vec![componente("PC", sensores, vec![])]))]);
@@ -79,11 +85,11 @@ fn las_flechas_mueven_de_a_una_fila_sin_pasarse() {
     let mut d = lista_larga();
 
     apretar(&mut d, [KeyCode::Down, KeyCode::Down]);
-    assert_eq!(seleccion(&mut d, 30), "T3");
+    assert_eq!(seleccion(&mut d, 50), "T3");
     apretar(&mut d, [KeyCode::Up]);
-    assert_eq!(seleccion(&mut d, 30), "T2");
-    apretar(&mut d, [KeyCode::Down; 50]);
-    assert_eq!(seleccion(&mut d, 30), "T20");
+    assert_eq!(seleccion(&mut d, 50), "T2");
+    apretar(&mut d, [KeyCode::Down; 60]);
+    assert_eq!(seleccion(&mut d, 50), "T40");
 }
 
 #[test]
@@ -91,53 +97,61 @@ fn inicio_y_fin_van_a_los_extremos() {
     let mut d = lista_larga();
 
     apretar(&mut d, [KeyCode::End]);
-    assert_eq!(seleccion(&mut d, 5), "T20");
+    assert_eq!(seleccion(&mut d, ALTO_MINIMO), "T40");
     apretar(&mut d, [KeyCode::Home]);
-    assert_eq!(seleccion(&mut d, 5), "T1");
+    assert_eq!(seleccion(&mut d, ALTO_MINIMO), "T1");
 }
 
 #[test]
 fn la_seleccion_queda_siempre_a_la_vista() {
     let mut d = lista_larga();
-    for i in 2..=20 {
+    for i in 2..=40 {
         apretar(&mut d, [KeyCode::Down]);
-        assert_eq!(seleccion(&mut d, 5), format!("T{i}"));
-        assert_eq!(tabla(&mut d, 5).len(), 5, "no deja lugar vacío");
+        assert_eq!(seleccion(&mut d, ALTO_MINIMO), format!("T{i}"));
+        assert_eq!(
+            tabla(&mut d, ALTO_MINIMO).len(),
+            usize::from(ALTO_MINIMO),
+            "no deja lugar vacío"
+        );
     }
-    for i in (1..20).rev() {
+    for i in (1..40).rev() {
         apretar(&mut d, [KeyCode::Up]);
-        assert_eq!(seleccion(&mut d, 5), format!("T{i}"));
+        assert_eq!(seleccion(&mut d, ALTO_MINIMO), format!("T{i}"));
     }
 }
 
 #[test]
 fn re_pag_y_av_pag_avanzan_lo_que_entra_en_pantalla() {
     let mut d = lista_larga();
-    assert_eq!(seleccion(&mut d, 5), "T1");
+    assert_eq!(seleccion(&mut d, ALTO_MINIMO), "T1");
 
     apretar(&mut d, [KeyCode::PageDown]);
-    assert_eq!(seleccion(&mut d, 5), "T6");
+    assert_eq!(seleccion(&mut d, ALTO_MINIMO), "T18");
 
     apretar(&mut d, [KeyCode::PageDown; 9]);
-    assert_eq!(seleccion(&mut d, 5), "T20");
-    assert_eq!(tabla(&mut d, 5).len(), 5, "no deja lugar vacío al final");
+    assert_eq!(seleccion(&mut d, ALTO_MINIMO), "T40");
+    assert_eq!(
+        tabla(&mut d, ALTO_MINIMO).len(),
+        usize::from(ALTO_MINIMO),
+        "no deja lugar vacío al final"
+    );
 
     apretar(&mut d, [KeyCode::PageUp]);
-    assert_eq!(seleccion(&mut d, 5), "T15");
+    assert_eq!(seleccion(&mut d, ALTO_MINIMO), "T23");
 
     apretar(&mut d, [KeyCode::PageUp; 9]);
-    assert_eq!(seleccion(&mut d, 5), "T1");
+    assert_eq!(seleccion(&mut d, ALTO_MINIMO), "T1");
 }
 
 #[test]
 fn al_cambiar_el_alto_la_seleccion_sigue_visible_y_no_queda_lugar_vacio() {
     let mut d = lista_larga();
     apretar(&mut d, [KeyCode::End]);
-    assert_eq!(seleccion(&mut d, 30), "T20");
+    assert_eq!(seleccion(&mut d, 50), "T40");
 
-    assert_eq!(seleccion(&mut d, 5), "T20", "al achicar");
-    assert_eq!(tabla(&mut d, 5).len(), 5);
-    assert_eq!(tabla(&mut d, 30).len(), 21, "al agrandar");
+    assert_eq!(seleccion(&mut d, ALTO_MINIMO), "T40", "al achicar");
+    assert_eq!(tabla(&mut d, ALTO_MINIMO).len(), usize::from(ALTO_MINIMO));
+    assert_eq!(tabla(&mut d, 50).len(), 41, "al agrandar");
 }
 
 #[test]
@@ -161,9 +175,9 @@ fn moverse_sin_componentes_no_rompe_nada() {
     d.avanzar(Instant::now()).unwrap();
     apretar(&mut d, teclas);
 
-    assert_eq!(tabla(&mut d, 5), [""; 0]);
+    assert_eq!(tabla(&mut d, 20), [""; 0]);
     assert!(
-        pantalla(&mut d, 60, 12)
+        pantalla(&mut d, 80, 24)
             .join("\n")
             .contains("No hay Sensores")
     );
@@ -510,7 +524,7 @@ fn hasta_la_primera_respuesta_avisa_que_esta_leyendo() {
     let aviso = "Leyendo los Sensores...";
     let mut d = dashboard_con_demoras([None, Some(con_temperatura(41.0)), None]);
     let inicio = Instant::now();
-    let en_pantalla = |d: &mut Dashboard| pantalla(d, 60, 5).join("\n");
+    let en_pantalla = |d: &mut Dashboard| pantalla(d, 80, 24).join("\n");
 
     d.avanzar(inicio).unwrap();
     assert!(en_pantalla(&mut d).contains(aviso));
@@ -666,7 +680,7 @@ fn el_banner_muestra_una_linea_por_limitacion_con_sin_admin_primero() {
         d.avanzar(Instant::now()).unwrap();
 
         let esperado: Vec<_> = textos.iter().map(|texto| con_marca(texto)).collect();
-        assert_eq!(banner(&mut d, 200, 20), esperado);
+        assert_eq!(banner(&mut d, 200, 24), esperado);
     }
 }
 
@@ -709,10 +723,10 @@ fn si_falta_alto_la_vista_cede_lugar_y_el_titulo_sigue() {
     let mut d = dashboard([con_limitaciones(todas())]);
     d.avanzar(Instant::now()).unwrap();
 
-    let filas = pantalla(&mut d, 80, 8);
+    let filas = pantalla(&mut d, 80, 9);
     assert!(filas[0].contains("DATOS FALSOS: prueba"), "{filas:#?}");
     assert_eq!(
-        de_corrido(&filas[1..]),
+        de_corrido(&filas[1..8]),
         format!(
             "Limitación {SIN_ADMIN} Limitación {DRIVER_NO_INSTALADO} Limitación \
              {DRIVER_NO_RESPONDE}"
@@ -753,11 +767,11 @@ fn el_banner_no_se_puede_descartar_y_se_va_con_la_ultima_limitacion() {
             KeyCode::End,
         ],
     );
-    assert_eq!(banner(&mut d, 200, 20), visible);
+    assert_eq!(banner(&mut d, 200, 24), visible);
     d.avanzar(segundo(1)).unwrap();
-    assert_eq!(banner(&mut d, 200, 20), visible);
+    assert_eq!(banner(&mut d, 200, 24), visible);
     d.avanzar(segundo(2)).unwrap();
-    assert_eq!(banner(&mut d, 200, 20), [""; 0]);
+    assert_eq!(banner(&mut d, 200, 24), [""; 0]);
 }
 
 #[test]
@@ -770,7 +784,7 @@ fn el_dashboard_muestra_el_texto_de_la_fuente_aunque_no_conozca_el_codigo() {
     d.avanzar(Instant::now()).unwrap();
 
     assert_eq!(
-        banner(&mut d, 80, 20),
+        banner(&mut d, 80, 24),
         [con_marca("Un texto que solo conoce la Fuente.")]
     );
 }

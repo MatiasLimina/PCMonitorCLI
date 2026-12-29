@@ -55,7 +55,9 @@ Bajá la app solo de este repo. Si no confiás en el script, abrilo antes de cor
 
 ## Uso
 
-La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada por cada GPU, CPU, placa y disco, y una para toda la RAM. El número no cambia hasta cerrar la app. Las tarjetas se ven desde 120x34. El amarillo marca la cifra del panel elegido y las Limitaciones; los demás colores dicen qué mide cada Sensor. Ninguno indica peligro.
+La ventana tiene que ser de 80x24 (columnas por filas) o más. El tablero completo se ve desde 120x34; con menos, cambia como dice [Ventana chica](#ventana-chica).
+
+La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada por cada GPU, CPU, placa y disco, y una para toda la RAM. El número no cambia hasta cerrar la app. El amarillo marca la cifra del panel elegido y las Limitaciones; los demás colores dicen qué mide cada Sensor. Ninguno indica peligro.
 
 | Tecla | Qué hace |
 |---|---|
@@ -79,7 +81,7 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 
 En grande se ven una sola cifra, gigante, y la línea de sus últimas 60 Lecturas, entre el Mín y el Máx. Donde faltó la Lectura, la línea se corta. Ahí, `Tab`, `←` `→` y los números pasan a otro Componente sin volver al tablero. El historial no se guarda: se pierde al cerrar la app.
 
-Desde 120x34, al lado de la cifra están los otros datos principales:
+Al lado de la cifra están los otros datos principales, si hay lugar:
 
 | Componente | Qué muestra |
 |---|---|
@@ -106,7 +108,19 @@ El explorador muestra todos los Sensores, incluidos los que no tienen tarjeta, c
 
 Un Sensor fijado se suma al final de su panel; si el panel no está en el tablero, lo trae. Los datos principales van siempre, así que no se sueltan. `u` y `R` también alcanzan a los fijados. Los Sensores sin tarjeta no se pueden fijar.
 
-Los paneles se acomodan desde 120x34.
+### Ventana chica
+
+Entre 80x24 y 120x34, el tablero muestra un Componente arriba, con todos sus datos, y los demás en tiras de uno o dos renglones. Si las tiras no entran todas, dice cuántas faltan de cada lado.
+
+| Tecla | En el tablero de una ventana chica |
+|---|---|
+| `1` a `9` | Suben el Componente con ese número. Si ya está arriba, lo ponen en grande |
+| `Tab`, `↑` `↓` | Suben el siguiente o el anterior |
+| `Enter` | Pone en grande el de arriba |
+
+Las teclas que acomodan los paneles no cambian nada ahí: avisan que hace falta una ventana de 120x34. El acomodo se conserva y vuelve al agrandarla. `p` sí fija Sensores, sin sumar el panel al tablero.
+
+En grande y en el explorador, las tarjetas ocupan un solo renglón. Con menos de 80x24, la app muestra solo las Limitaciones y el tamaño que necesita; ahí funcionan nada más que `q` y `Ctrl+C`.
 
 ### Qué se guarda
 
