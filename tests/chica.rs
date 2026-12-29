@@ -635,7 +635,7 @@ fn en_grande_se_distinguen_los_ventiladores_de_la_placa() {
     use pcmonitor::fuente::{Papel, TipoDeSensor};
     let mut componentes = cinco();
     let super_io = &mut componentes[0].subcomponentes[0].sensores;
-    for (nombre, rpm) in [("System Fan #1", 1090.0), ("System Fan #2", 1210.0)] {
+    for (nombre, rpm) in [("System Fan #1", 1090.0), ("Chassis Fan #2", 1210.0)] {
         super_io.push(comun::principal(
             "placa",
             nombre,
@@ -649,7 +649,8 @@ fn en_grande_se_distinguen_los_ventiladores_de_la_placa() {
     apretar(&mut d, [Char('3'), Enter]);
     let filas = texto(&mut d);
     assert!(filas.contains("System Fan #1"), "{filas}");
-    assert!(filas.contains("System Fan #2"), "{filas}");
+    // Del más largo salen las primeras palabras.
+    assert!(filas.contains(" Fan #2 "), "{filas}");
 }
 
 /// Dos módulos con los mismos Sensores, como los entrega la Fuente.
@@ -720,4 +721,43 @@ fn el_explorador_dice_entero_por_que_falta_una_lectura() {
     let filas = texto(&mut d);
     assert!(filas.contains("PawnIO no responde"), "{filas}");
     assert!(!filas.contains("PawnIO no respon…"), "{filas}");
+}
+
+/// La memoria física y la virtual, con los nombres que les pone LibreHardwareMonitor.
+#[test]
+fn en_la_lista_se_distinguen_la_memoria_fisica_y_la_virtual() {
+    let mut componentes = cinco();
+    for componente in &mut componentes {
+        let nombre = match componente.nombre.as_str() {
+            "DDR4 32 GB" => "Total Memory",
+            "Memoria virtual" => "Virtual Memory",
+            _ => continue,
+        };
+        componente.nombre = nombre.into();
+        let id = pcmonitor::fuente::Id::new(format!("{nombre}/usada"));
+        let usada = comun::sensor(
+            "Memory Used",
+            pcmonitor::fuente::TipoDeSensor::Datos,
+            Some(9.0),
+        );
+        componente
+            .sensores
+            .push(pcmonitor::fuente::Sensor { id, ..usada });
+    }
+    let mut d = abrir([componentes]);
+    pantalla(&mut d, 120, 34);
+    apretar(&mut d, [Char('4'), Char('4'), Char('s'), End]);
+    let filas = pantalla(&mut d, 120, 34).join("\n");
+    for nombre in ["Memory Used (Tot", "Memory Used (Vir"] {
+        assert!(filas.contains(nombre), "falta {nombre}: {filas}");
+    }
+}
+
+#[test]
+fn al_achicar_despues_de_mirar_en_grande_uno_sin_panel_va_el_enfocado() {
+    let mut d = abrir([cinco()]);
+    pantalla(&mut d, 150, 40);
+    apretar(&mut d, [Char('1'), Enter, Char('5'), Esc]);
+    assert_eq!(paneles(&mut d)[0], "►1 NVIDIA GeForce GTX 1650");
+    assert_eq!(arriba(&mut d), "1 NVIDIA GeForce GTX 1650");
 }

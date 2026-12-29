@@ -185,7 +185,7 @@ impl Tablero {
     /// o no.
     pub fn enfocar(&mut self, tarjeta: usize) {
         self.acomodo.enfocar(tarjeta);
-        self.arriba = Some(tarjeta);
+        self.arriba = (!self.completo).then_some(tarjeta);
     }
 
     /// La que va arriba en una ventana chica. `None` si no hay tarjetas.

@@ -153,16 +153,22 @@ pub fn con_origen(nombre: &str, origen: Option<&str>) -> String {
     }
 }
 
-/// Lo mismo, en esas columnas. Lo que distingue a dos módulos iguales está al final del nombre
-/// del Componente, así que esa parte es la última en salir.
+/// Lo mismo, en esas columnas. A dos módulos iguales los distingue el número del final, "(#2)",
+/// así que es lo último en salir.
 pub fn nombre_en(nombre: &str, origen: Option<&str>, columnas: u16) -> String {
     let entero = con_origen(nombre, origen);
-    let Some(origen) = origen.filter(|_| ancho(&entero) > columnas) else {
+    if ancho(&entero) <= columnas {
+        return entero;
+    }
+    let con_numero = origen.and_then(|origen| {
+        let ultima = origen.rsplit(' ').next()?;
+        ultima.starts_with("(#").then_some((origen, ultima))
+    });
+    let Some((origen, numero)) = con_numero else {
         return acortar(&entero, columnas);
     };
-    let final_del_origen = origen.rsplit(' ').next().unwrap_or(origen);
     let libres = columnas.saturating_sub(ancho(nombre) + 3);
-    let origen = nombre_corto(origen, libres.max(ancho(final_del_origen)));
+    let origen = nombre_corto(origen, libres.max(ancho(numero)));
     // "(#2)" ya viene entre paréntesis.
     let suelto = origen.strip_prefix('(').and_then(|o| o.strip_suffix(')'));
     let origen = suelto.unwrap_or(&origen);
