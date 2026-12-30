@@ -436,6 +436,9 @@ function Ruta-ParaWindows([string]$ruta) {
     , $bytes
 }
 
+# Lo que identifica a un acceso de Windows.
+$firmaDelAcceso = ([guid]'00021401-0000-0000-C000-000000000046').ToByteArray()
+
 # El contenido del acceso, con el formato que publica Microsoft: [MS-SHLLINK].
 function Armar-Acceso([string]$ejecutable) {
     $unicode = [Text.Encoding]::Unicode
@@ -446,7 +449,7 @@ function Armar-Acceso([string]$ejecutable) {
     # `ForceNoLinkTrack` evita que Windows busque el ejecutable en otro lado si no lo encuentra.
     $partes = 0x1 -bor 0x2 -bor 0x10 -bor 0x20 -bor 0x40 -bor 0x80
     $salida.Write([int]0x4C)
-    $salida.Write(([guid]'00021401-0000-0000-C000-000000000046').ToByteArray())
+    $salida.Write($firmaDelAcceso)
     $salida.Write([int]($partes -bor 0x2000 -bor 0x40000))
     # Un archivo común, sin fechas ni tamaño, con el primer ícono.
     $salida.Write([int]0x20)
@@ -461,16 +464,21 @@ function Armar-Acceso([string]$ejecutable) {
     $salida.Write($lista)
 
     # El destino, como lo lee `Destino-DelAcceso`: dónde empieza cada parte y después las partes,
-    # que son un disco fijo sin datos, la ruta sin acentos y la ruta completa.
+    # que son el disco, la ruta sin acentos y la ruta completa.
     # La completa tiene que empezar en una posición par: si no, Windows la descarta al guardar.
     $sinAcentos = [Text.Encoding]::ASCII.GetBytes("$ejecutable`0$(if ($ejecutable.Length % 2 -eq 0) { "`0" })")
     $completa = $unicode.GetBytes("$ejecutable`0")
-    $inicioSinAcentos = 0x24 + 17
+    $encabezado = 0x24
+    $disco = 17
+    $inicioSinAcentos = $encabezado + $disco
     $inicioCompleta = $inicioSinAcentos + $sinAcentos.Length + 1
     $fin = $inicioCompleta + $completa.Length
-    foreach ($numero in ($fin + 2), 0x24, 1, 0x24, $inicioSinAcentos, 0, ($inicioCompleta - 1), $inicioCompleta, $fin, 17, 3, 0, 16) {
+    # El 1 dice que está en un disco de esta PC. `$inicioCompleta - 1` y `$fin` son textos vacíos.
+    foreach ($numero in ($fin + 2), $encabezado, 1, $encabezado, $inicioSinAcentos, 0, ($inicioCompleta - 1), $inicioCompleta, $fin) {
         $salida.Write([int]$numero)
     }
+    # El disco: tamaño, tipo (3 es fijo), número de serie y nombre, que está vacío.
+    foreach ($numero in $disco, 3, 0, 16) { $salida.Write([int]$numero) }
     $salida.Write([byte]0)
     $salida.Write($sinAcentos)
     $salida.Write([byte]0)
@@ -495,7 +503,7 @@ function Destino-DelAcceso([byte[]]$bytes) {
         $texto.Substring(0, $texto.IndexOf([char]0))
     }
     try {
-        if ((Numero 0) -ne 0x4C -or [BitConverter]::ToString($bytes, 4, 16) -ne '01-14-02-00-00-00-00-00-C0-00-00-00-00-00-00-46') { return }
+        if ((Numero 0) -ne 0x4C -or [BitConverter]::ToString($bytes, 4, 16) -ne [BitConverter]::ToString($firmaDelAcceso)) { return }
         $partes = Numero 20
         if (-not ($partes -band 0x2)) { return }
         $datos = 0x4C
@@ -543,7 +551,11 @@ function Poner-Acceso([string]$destino) {
             $contenido = Armar-Acceso $ejecutable
             $archivo = [IO.File]::Open($temporal, [IO.FileMode]::CreateNew)
             try { $archivo.Write($contenido, 0, $contenido.Length) } finally { $archivo.Dispose() }
-            if ($estadoActual -eq 'propio') { Insistir { [IO.File]::Replace($temporal, $ruta, [NullString]::Value) } }
+            if ($estadoActual -eq 'propio') {
+                # Si es de solo lectura, Windows no deja cambiarlo.
+                [IO.File]::SetAttributes($ruta, 'Normal')
+                Insistir { [IO.File]::Replace($temporal, $ruta, [NullString]::Value) }
+            }
             else { Insistir { [IO.File]::Move($temporal, $ruta) } }
         }
         finally { [IO.File]::Delete($temporal) }
@@ -556,14 +568,17 @@ function Poner-Acceso([string]$destino) {
 }
 
 function Quitar-Acceso([string]$destino) {
-    $ruta = Ruta-DelAcceso
     try {
+        $ruta = Ruta-DelAcceso
         switch (Estado-DelAcceso $ruta "$destino\pcmonitor.exe") {
-            'propio' { Insistir { [IO.File]::Delete($ruta) } }
+            'propio' {
+                [IO.File]::SetAttributes($ruta, 'Normal')
+                Insistir { [IO.File]::Delete($ruta) }
+            }
             'ajeno' { Avisar-AccesoAjeno $ruta }
         }
     }
-    catch { throw "No se pudo borrar $ruta. $($_.Exception.GetBaseException().Message) Volvé a correr el script para terminar." }
+    catch { throw "No se pudo borrar el acceso del menú Inicio $ruta. $($_.Exception.GetBaseException().Message) Volvé a correr el script para terminar." }
 }
 
 function Buscar-Instalada {

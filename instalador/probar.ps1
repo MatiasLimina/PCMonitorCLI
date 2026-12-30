@@ -653,9 +653,13 @@ try {
         # Otro nombre para el mismo archivo: si se escribiera en él, cambiaría también.
         $null = New-Item -ItemType HardLink "$base\otro-nombre.lnk" -Target $acceso
         $antes = (Get-FileHash "$base\otro-nombre.lnk").Hash
+        [IO.File]::SetAttributes($acceso, 'ReadOnly')
         Comprobar-Instalada (Instalar) $enProgramFiles
         Comprobar ((Get-FileHash "$base\otro-nombre.lnk").Hash -ceq $antes) 'no escribe a través del archivo que ya estaba'
-        Remove-Item "$base\otro-nombre.lnk"
+        Remove-Item "$base\otro-nombre.lnk" -Force
+
+        [IO.File]::SetAttributes($acceso, 'ReadOnly')
+        Comprobar-Desinstalada (Instalar -desinstalar) $enProgramFiles
     }
 
     Caso 'No pisa ni borra un PCMonitor ajeno, y avisa' {

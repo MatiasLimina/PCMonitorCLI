@@ -35,7 +35,7 @@ Para el zip es el mismo comando, con la ruta del zip. Si no coincide, `gh` da un
 
 ### Actualizar
 
-Bajá el `instalar.ps1` de la última versión y correlo igual que la primera vez. Encuentra la carpeta solo y no pregunta nada. Si la app está abierta, pide cerrarla antes de tocar algo. Si falta el acceso del menú Inicio, lo crea; si está cambiado, lo deja como al principio.
+Bajá el `instalar.ps1` de la última versión y correlo igual que la primera vez. Encuentra la carpeta solo y no pregunta nada. Si la app está abierta, pide cerrarla antes de tocar algo. Si falta el acceso del menú Inicio, lo crea; si le cambiaste algo en Propiedades, como el permiso de administrador, lo corrige.
 
 Si falla, queda la versión anterior. Si se cortó en el medio (por ejemplo, se apagó la PC) y `pcmonitor` no abre, corré el script de nuevo: termina lo que faltaba.
 
