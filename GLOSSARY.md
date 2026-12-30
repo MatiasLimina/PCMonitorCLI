@@ -69,11 +69,11 @@ El dibujo que acompaña a la cifra En grande con otro dato principal del Compone
 _Avoid_: Indicador, gauge, medidor
 
 **Datos por defecto**:
-Los datos principales que se ven En grande al entrar: el de la cifra y los de los Instrumentos. El usuario puede poner otro Sensor en la cifra y volver a ellos; la elección se olvida al salir de la vista.
+Los datos principales que se ven En grande al entrar: el de la cifra y los de los Instrumentos. El usuario puede dejar una Cifra elegida en su lugar y volver a ellos.
 _Avoid_: Valores iniciales, preferidos
 
 **Acomodo**:
-Qué Paneles hay en el Tablero, en qué orden, con qué ancho y qué Sensores tienen fijados. Lo cambia solo el usuario, nunca el tamaño de la ventana. El inicial es el que se ve al abrir la app mientras no se lo cambie; después, la app recuerda el último.
+Qué Paneles hay en el Tablero, en qué orden, con qué ancho, qué Sensores tienen fijados y cuál es la Cifra elegida de cada Componente. Lo cambia solo el usuario, nunca el tamaño de la ventana. El inicial es el que se ve al abrir la app mientras no se lo cambie; después, la app recuerda el último.
 _Avoid_: Disposición, layout, distribución
 
 **Nivel de caracteres**:
@@ -84,12 +84,16 @@ _Avoid_: Modo, tema, fuente
 Un Sensor que el usuario sumó al Panel de su Componente, además de los datos principales. Forma parte del Acomodo.
 _Avoid_: Favorito, anclado, marcado
 
+**Cifra elegida**:
+El Sensor que el usuario dejó como cifra principal de un Componente, en lugar del dato principal. Vale En grande, en su Panel y en su Tarjeta, tenga o no Panel, y ningún otro la reemplaza si le falta la Lectura. Forma parte del Acomodo.
+_Avoid_: Cifra fijada, Sensor preferido, favorito
+
 **Explorador**:
 La vista con todos los Sensores de la Instantánea, que se filtran por texto, por Tipo de sensor y por Componente.
 _Avoid_: Buscador, árbol, lista completa
 
 **Tarjeta**:
-El recuadro chico al pie del Tablero, con el número y la Lectura principal de un Componente. Está siempre, tenga o no Panel. Toda la RAM comparte una, y la clase "Otro" no tiene. En una Ventana chica van todas en un solo renglón, mientras haya lugar.
+El recuadro chico al pie del Tablero, con el número y la Lectura principal de un Componente, o la de su Cifra elegida. Está siempre, tenga o no Panel. Toda la RAM comparte una, y la clase "Otro" no tiene. En una Ventana chica van todas en un solo renglón, mientras haya lugar.
 _Avoid_: Placa, ficha
 
 **Ventana chica**:

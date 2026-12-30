@@ -15,7 +15,7 @@ use crate::colores::{
 };
 use crate::explorador::{Explorador, Pedido, Raiz};
 use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limitacion};
-use crate::grande::{Grande, Sujeto};
+use crate::grande::{self, Grande, Sujeto};
 use crate::guardado::{Encontrado, Guardado, Recuerdo};
 use crate::lienzo::{acortar, ancho, pon, pon_a_la_derecha};
 use crate::marco::{ANCHO_COMPLETO, ANCHO_MINIMO, Marco, entra_todo};
@@ -160,10 +160,12 @@ impl Dashboard {
             self.medida_desde = self.leida_a_las.clone();
         }
         self.instantanea = nueva;
+        let elegidas = self.tablero.elegidas().clone();
         let contexto = Contexto {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
+            elegidas: &elegidas,
             nivel: self.nivel,
         };
         self.grande.actualizar(contexto);
@@ -227,10 +229,12 @@ impl Dashboard {
             return Orden::Seguir;
         }
         self.aviso = None;
+        let elegidas = self.tablero.elegidas().clone();
         let contexto = Contexto {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
+            elegidas: &elegidas,
             nivel: self.nivel,
         };
         let escribiendo = self.vista == Vista::Explorador && self.explorador.escribiendo();
@@ -290,15 +294,19 @@ impl Dashboard {
                 }
             }
             otra => {
-                if let Some(eleccion) = self.grande.tecla(otra, contexto) {
-                    match &self.grande.sujeto {
-                        Sujeto::Tarjeta(tarjeta) => {
-                            self.tablero.fijar(*tarjeta, eleccion, &contexto);
-                        }
-                        Sujeto::SinTarjeta(tarjeta) => {
-                            let aviso = sin_panel(&tarjeta.nombre);
-                            self.avisar(aviso);
-                        }
+                let pedido = self.grande.tecla(otra, contexto);
+                match (pedido, &self.grande.sujeto) {
+                    (None, _) => {}
+                    (Some(grande::Pedido::Fijar(eleccion)), Sujeto::Tarjeta(tarjeta)) => {
+                        self.tablero.fijar(*tarjeta, eleccion, &contexto);
+                    }
+                    (Some(grande::Pedido::Cifra(elegida)), Sujeto::Tarjeta(tarjeta)) => {
+                        let tarjetas = contexto.tarjetas;
+                        self.tablero.elegir_cifra(*tarjeta, elegida, tarjetas);
+                    }
+                    (Some(_), Sujeto::SinTarjeta(tarjeta)) => {
+                        let aviso = sin_panel(&tarjeta.nombre);
+                        self.avisar(aviso);
                     }
                 }
             }
@@ -320,10 +328,12 @@ impl Dashboard {
     }
 
     fn explorar(&mut self, tecla: KeyEvent) {
+        let elegidas = self.tablero.elegidas().clone();
         let contexto = Contexto {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
+            elegidas: &elegidas,
             nivel: self.nivel,
         };
         let componente = |id| {
@@ -407,10 +417,12 @@ impl Dashboard {
 
     fn dibujar_vista(&mut self, frame: &mut Frame, cuerpo: Rect) {
         let ventana = frame.area();
+        let elegidas = self.tablero.elegidas().clone();
         let contexto = Contexto {
             tarjetas: &self.tarjetas,
             instantanea: &self.instantanea,
             acumulado: &self.acumulado,
+            elegidas: &elegidas,
             nivel: self.nivel,
         };
         self.tablero.medir(ventana, cuerpo, &self.tarjetas);

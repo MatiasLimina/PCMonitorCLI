@@ -10,8 +10,8 @@ use crate::lienzo::{ancho, pon};
 use crate::lista;
 use crate::marco;
 use crate::minimo::Minimo;
-use crate::principales::{Contexto, Principales, Renglon};
-use crate::tarjetas::nombre_corto;
+use crate::principales::{Contexto, Principales, Renglon, con_su_clase};
+use crate::tarjetas::{MARCA_DE_ELEGIDA, nombre_corto};
 
 /// Con menos, una tira es un nombre y una Lectura.
 const ANCHO_CON_DATOS: u16 = 66;
@@ -141,12 +141,25 @@ fn minimas(
         let (marca, estilo_de_la_marca) = marca(elegido);
         let datos = datos(&principales, renglones);
         let dato = datos.first();
+        // En el renglón del Componente no hay otro lugar para decir qué Sensor es.
+        let elegida = principales.cifra_elegida().map(|cifra| {
+            let clase = principales.tarjeta.clase;
+            let nombre = con_su_clase(clase, &cifra.nombre());
+            (nombre, format!("{}{MARCA_DE_ELEGIDA}", clase.nombre()))
+        });
+        let (nombre, corto) = match &elegida {
+            Some((nombre, corto)) => (nombre.as_str(), corto.as_str()),
+            None => {
+                let tarjeta = principales.tarjeta;
+                (tarjeta.nombre.as_str(), tarjeta.clase.nombre())
+            }
+        };
         let minimo = Minimo {
             marca: format!("{marca}{:<digitos$} ", tarjeta + 1),
             estilo_de_la_marca,
-            nombre: &principales.tarjeta.nombre,
+            nombre,
             acortar: nombre_corto,
-            corto: principales.tarjeta.clase.nombre(),
+            corto,
             estilo: Style::new().fg(TINTA_FRIA).bold(),
             sensor: dato.and_then(|dato| dato.sensor),
             motivo: dato.map_or("sin Lectura", |dato| dato.motivo),
@@ -181,16 +194,18 @@ fn marca(elegido: bool) -> (&'static str, Style) {
     }
 }
 
-/// Los primeros. Si va uno solo y no tiene Lectura, la Carga.
+/// Los primeros. Si va uno solo y no tiene Lectura, la Carga. A la cifra elegida no la
+/// reemplaza nadie.
 fn datos<'a>(principales: &Principales<'a>, cuantos: usize) -> Vec<Renglon<'a>> {
-    let mut datos = principales.datos();
-    if cuantos == 1 {
+    let elegida = principales.cifra_elegida();
+    let elegida = elegida.map(|cifra| principales.renglon_de(cifra));
+    let mut datos = principales.datos_sin_la_elegida();
+    if cuantos == 1 && elegida.is_none() {
         datos = Vec::from_iter(principales.principal_o_carga());
     }
-    let datos = datos.into_iter().take(cuantos);
-    let renglones = datos.map(|dato| {
+    let renglones = datos.into_iter().map(|dato| {
         let rotulo = dato.rotulo(principales.tarjeta.clase);
         dato.renglon(principales, rotulo)
     });
-    renglones.collect()
+    elegida.into_iter().chain(renglones).take(cuantos).collect()
 }

@@ -22,6 +22,8 @@ const ORDEN: [ClaseDeComponente; 5] = [
 const GRANDES: usize = 5;
 const SEPARACION_GRANDE: u16 = 2;
 const SEPARACION_CHICA: u16 = 1;
+/// Con menos lugar, el nombre de un Sensor no dice cuál es.
+const MINIMO_DEL_SENSOR: u16 = 4;
 /// La clave de la tarjeta que reúne toda la RAM.
 const CLAVE_DE_LA_RAM: &str = "ram";
 /// Con menos no se distingue un modelo de otro ni entra "— sin permisos". Se le suman
@@ -29,6 +31,11 @@ const CLAVE_DE_LA_RAM: &str = "ram";
 const ANCHO_MINIMO: u16 = 19;
 /// A cada lado, para decir cuántas no entraron.
 const ANCHO_DE_AVISO: u16 = 4;
+
+/// Lo que ocupa como mucho el nombre de un Sensor en el renglón de las tarjetas.
+const NOMBRE_EN_EL_RENGLON: u16 = 14;
+/// Va pegada a la clase si la Lectura es de la cifra elegida y no entra su nombre.
+pub const MARCA_DE_ELEGIDA: &str = "*";
 
 /// Qué Componentes reúne una tarjeta.
 #[derive(PartialEq)]
@@ -243,20 +250,36 @@ impl Tarjetas {
         con_lectura: bool,
         contexto: &Contexto,
     ) {
-        let textos: Vec<_> = (0..self.cantidad())
-            .map(|posicion| {
+        let armar = |con_nombre: bool| -> Vec<String> {
+            let posiciones = 0..self.cantidad();
+            let textos = posiciones.map(|posicion| {
                 let tarjeta = &self.0[posicion];
                 let elegida = enfocada == Some(posicion);
                 let marca = if elegida { "►" } else { " " };
                 let mut texto = format!("{marca}{} {}", posicion + 1, tarjeta.clase.nombre());
                 if con_lectura && !elegida {
                     let principales = contexto.principales(posicion);
+                    // Que no se confunda con la de siempre.
+                    if let Some(cifra) = principales.cifra_elegida() {
+                        texto += &if con_nombre {
+                            format!(" {}", cifra.nombre_corto(NOMBRE_EN_EL_RENGLON))
+                        } else {
+                            MARCA_DE_ELEGIDA.into()
+                        };
+                    }
                     texto += &format!(" {}", lectura_corta(&principales));
                 }
                 texto + " "
-            })
-            .collect();
-        let (total, util) = (textos.len(), area.width - 2);
+            });
+            textos.collect()
+        };
+        let util = area.width - 2;
+        let ocupan = |textos: &[String]| textos.iter().map(|t| ancho(t) + 1).sum::<u16>();
+        let mut textos = armar(true);
+        if ocupan(&textos) > util + 1 {
+            textos = armar(false);
+        }
+        let total = textos.len();
         // Cuántas entran desde esa posición, con una columna de por medio.
         let entran = |desde: usize, util: u16| {
             let mut ocupado = 0;
@@ -341,7 +364,11 @@ struct Reparto {
 /// La Lectura principal, sin decimales. El ancho del número no depende del momento, para que
 /// las demás tarjetas no se corran.
 fn lectura_corta(principales: &Principales) -> String {
-    let Some((sensor, lectura)) = principales.principal_o_carga().and_then(Dato::vivo) else {
+    let vivo = match principales.cifra_elegida() {
+        Some(cifra) => cifra.sensor.and_then(|s| Some((s, s.lectura?))),
+        None => principales.principal_o_carga().and_then(Dato::vivo),
+    };
+    let Some((sensor, lectura)) = vivo else {
         return SIN_VALOR.into();
     };
     let numero = |valor: f64| format!("{valor:.0}");
@@ -447,9 +474,21 @@ impl Cara<'_> {
 
     /// La Lectura principal o por qué no la hay. Devuelve la columna que sigue.
     fn lectura(&self, buffer: &mut Buffer, x: u16, y: u16, columnas: u16) -> u16 {
+        // La Lectura manda sobre el nombre.
+        let con_nombre = |texto: String| {
+            let lugar = columnas.saturating_sub(ancho(&texto) + 1);
+            match self.principales.cifra_elegida() {
+                Some(cifra) if lugar >= MINIMO_DEL_SENSOR => {
+                    format!("{} {texto}", cifra.nombre_corto(lugar))
+                }
+                Some(_) if lugar > 0 => format!("{MARCA_DE_ELEGIDA} {texto}"),
+                _ => texto,
+            }
+        };
         let Some((sensor, lectura, reemplaza)) = self.dato_vivo() else {
             let motivo = self.motivo();
-            let texto = acortar(&format!("{SIN_VALOR} {motivo}"), columnas);
+            let texto = con_nombre(format!("{SIN_VALOR} {motivo}"));
+            let texto = acortar(&texto, columnas);
             return pon(buffer, x, y, &texto, Style::new().fg(TINTA_APOYO));
         };
         let mut texto = sensor.tipo.formatear(lectura);
@@ -462,13 +501,17 @@ impl Cara<'_> {
             texto = format!("{texto} {cambio}");
         }
         let estilo = Style::new().fg(familia(sensor.tipo).vivo).bold();
-        pon(buffer, x, y, &acortar(&texto, columnas), estilo)
+        pon(buffer, x, y, &acortar(&con_nombre(texto), columnas), estilo)
     }
 
-    /// El dato principal o, si no tiene Lectura, la Carga. Los demás no dicen lo mismo:
+    /// El de la cifra elegida. Si no hay, el dato principal o, si no tiene Lectura, la Carga. Los demás no dicen lo mismo:
     /// la velocidad de un disco no reemplaza a su temperatura. Lo último es si es un
     /// reemplazo.
     fn dato_vivo(&self) -> Option<(&Sensor, f64, bool)> {
+        if let Some(cifra) = self.principales.cifra_elegida() {
+            let sensor = cifra.sensor?;
+            return Some((sensor, sensor.lectura?, false));
+        }
         let dato = self.principales.principal_o_carga()?;
         let (sensor, lectura) = dato.vivo()?;
         let principal = papeles(self.principales.tarjeta.clase).first();
@@ -476,6 +519,9 @@ impl Cara<'_> {
     }
 
     fn motivo(&self) -> &'static str {
+        if let Some(cifra) = self.principales.cifra_elegida() {
+            return cifra.motivo;
+        }
         let datos = self.principales.datos();
         datos.first().map_or("sin Lectura", |primero| {
             self.principales.motivo(primero.papel)

@@ -1,7 +1,5 @@
 //! Vista En grande: un Componente ocupa la pantalla, con su cifra y el historial.
 
-use std::collections::HashMap;
-
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
@@ -21,10 +19,11 @@ use crate::lienzo::{
 use crate::marco::{self, ANCHO_MINIMO, Ayuda, Marco, titulo, titulo_simple};
 use crate::minimo::{Minimo, lectura_en};
 use crate::principales::{
-    Contexto, Eleccion, Principales, con_articulo, con_origen, nombre_en, papeles, sin_sensor,
+    Contexto, Dato, Eleccion, Elegida, Principales, SIN_NOMBRE, con_articulo, con_origen,
+    con_su_clase, nombre_en, papeles, sin_sensor,
 };
 use crate::tablero::Tablero;
-use crate::tarjetas::{Tarjeta, nombre_corto};
+use crate::tarjetas::{MARCA_DE_ELEGIDA, Tarjeta, nombre_corto};
 use crate::ventilador::Rotor;
 
 /// Lo que necesita al lado de la lista abierta. Si no queda, la lista ocupa toda la vista.
@@ -36,6 +35,9 @@ const ANCHO_DE_UN_INSTRUMENTO: u16 = 38;
 /// En una ventana angosta, desde este alto los instrumentos van debajo de la cifra: los dos, el
 /// renglón de la lista y otro tanto para ella.
 const ALTO_APILADO: u16 = 28;
+
+/// Con menos alto, el principal que dejó la cifra queda solo en la lista.
+const ALTO_CON_EL_PRINCIPAL: u16 = 16;
 
 /// Qué Componente se ve.
 pub enum Sujeto {
@@ -60,6 +62,7 @@ impl Sujeto {
                 tarjeta,
                 instantanea: contexto.instantanea,
                 acumulado: contexto.acumulado,
+                elegida: None,
                 nivel: contexto.nivel,
             },
         }
@@ -68,20 +71,30 @@ impl Sujeto {
 
 pub struct Grande {
     pub sujeto: Sujeto,
-    /// Los Sensores que se pusieron en la cifra, por posición de la tarjeta. Se olvidan al
-    /// salir.
-    elecciones: HashMap<Option<usize>, Eleccion>,
+    /// El Sensor que se está mirando en la cifra de ese Componente, sin dejarlo puesto: el que
+    /// vino del explorador o el de uno sin tarjeta. Se olvida al salir.
+    de_paso: Option<(Option<usize>, Eleccion)>,
     /// La lista de Sensores, si está abierta.
     lista: Option<Desplegable>,
+}
+
+/// Lo que pide una tecla, siempre sobre el Componente que se ve.
+pub enum Pedido {
+    /// Fijar ese Sensor en su panel, o soltarlo.
+    Fijar(Eleccion),
+    /// Dejarlo en su cifra o, con `None`, volver a la de por defecto.
+    Cifra(Option<Elegida>),
 }
 
 /// Lo que se ve en la cifra.
 #[derive(Clone, Copy)]
 struct EnLaCifra<'a> {
-    /// `None` si es un dato principal que falta y nunca se vio.
+    /// `None` si falta y nunca se vio.
     sensor: Option<&'a Sensor>,
     papel: Option<Papel>,
     origen: Option<&'a str>,
+    /// Por qué no tiene Lectura, si le falta.
+    motivo: &'static str,
     /// Si la pidió el usuario. Si no, puede estar de reemplazo del dato principal.
     pedida: bool,
     /// Si la puso el usuario y hay otra a la que volver.
@@ -92,7 +105,7 @@ impl Grande {
     pub fn new(sujeto: Sujeto) -> Self {
         Self {
             sujeto,
-            elecciones: HashMap::new(),
+            de_paso: None,
             lista: None,
         }
     }
@@ -104,7 +117,7 @@ impl Grande {
         let clave = grande.sujeto.posicion();
         let principales = grande.sujeto.principales(contexto);
         let eleccion = Eleccion::new(&principales, sensor);
-        grande.elecciones.insert(clave, eleccion);
+        grande.de_paso = Some((clave, eleccion));
         grande
     }
 
@@ -123,8 +136,7 @@ impl Grande {
         }
     }
 
-    /// Devuelve el Sensor que hay que fijar en su panel o soltar, si la tecla lo pide.
-    pub fn tecla(&mut self, tecla: KeyCode, contexto: Contexto) -> Option<Eleccion> {
+    pub fn tecla(&mut self, tecla: KeyCode, contexto: Contexto) -> Option<Pedido> {
         let cantidad = contexto.tarjetas.cantidad();
         match tecla {
             KeyCode::Tab => self.ir_a_la_vecina(true, cantidad),
@@ -135,11 +147,11 @@ impl Grande {
                 }
             }
             KeyCode::Char('0') => {
-                // Sin tarjeta no hay datos por defecto.
-                if self.sujeto.posicion().is_some() {
-                    self.elecciones.remove(&self.sujeto.posicion());
-                }
                 self.lista = None;
+                // Sin tarjeta no hay datos por defecto.
+                self.sujeto.posicion()?;
+                self.de_paso = None;
+                return Some(Pedido::Cifra(None));
             }
             _ if self.eligiendo() => return self.tecla_de_la_lista(tecla, contexto),
             KeyCode::Right => self.ir_a_la_vecina(true, cantidad),
@@ -150,12 +162,17 @@ impl Grande {
                 self.lista = Some(Desplegable::new(&principales, cifra.sensor));
             }
             KeyCode::Char('p') => {
-                let elegida = self.eleccion().cloned();
-                return elegida.or_else(|| {
-                    let principales = self.sujeto.principales(contexto);
-                    let sensor = en_la_cifra(None, &principales).sensor?;
-                    Some(Eleccion::new(&principales, sensor))
-                });
+                let principales = self.sujeto.principales(contexto);
+                let eleccion = match (self.eleccion(), principales.elegida) {
+                    (Some(de_paso), _) => de_paso.clone(),
+                    // Del que nunca se vio no hay nada para mostrar en el panel.
+                    (None, Some(elegida)) => elegida.vista.clone()?,
+                    (None, None) => {
+                        let sensor = en_la_cifra(None, &principales).sensor?;
+                        Eleccion::new(&principales, sensor)
+                    }
+                };
+                return Some(Pedido::Fijar(eleccion));
             }
             _ => {}
         }
@@ -163,7 +180,7 @@ impl Grande {
     }
 
     fn eleccion(&self) -> Option<&Eleccion> {
-        self.elecciones.get(&self.sujeto.posicion())
+        de_paso(&self.de_paso, &self.sujeto)
     }
 
     /// Pasa a la tarjeta siguiente o a la anterior, dando la vuelta.
@@ -178,26 +195,45 @@ impl Grande {
         self.ir_a((actual + paso) % cantidad);
     }
 
-    /// Cambia de Componente. La elección de cada uno queda hasta salir de la vista.
+    /// Cambia de Componente.
     fn ir_a(&mut self, tarjeta: usize) {
         self.sujeto = Sujeto::Tarjeta(tarjeta);
         self.lista = None;
     }
 
-    fn tecla_de_la_lista(&mut self, tecla: KeyCode, contexto: Contexto) -> Option<Eleccion> {
+    fn tecla_de_la_lista(&mut self, tecla: KeyCode, contexto: Contexto) -> Option<Pedido> {
         let lista = self.lista.as_mut()?;
         let clave = self.sujeto.posicion();
         let principales = self.sujeto.principales(contexto);
         match tecla {
             KeyCode::Enter => {
-                if let Some(elegido) = lista.elegido(&principales) {
-                    elegir(&mut self.elecciones, clave, &principales, elegido);
-                }
+                let elegido = lista.elegido(&principales);
                 self.lista = None;
+                let elegido = elegido?;
+                let eleccion = Eleccion::new(&principales, elegido);
+                if clave.is_none() {
+                    self.de_paso = Some((clave, eleccion));
+                    return None;
+                }
+                let actual = en_la_cifra(de_paso(&self.de_paso, &self.sujeto), &principales);
+                let es_la_actual = actual.sensor.is_some_and(|s| s.id == elegido.id);
+                // Aceptar lo que ya va por defecto no es cambiar la cifra, aunque ahora esté de
+                // reemplazo.
+                if !actual.pedida && es_la_actual {
+                    return None;
+                }
+                self.de_paso = None;
+                // El principal es lo de siempre, salvo que ahora otro ocupe su lugar.
+                let vuelve = [principal(&principales), principales.en_grande()];
+                let vuelve = vuelve
+                    .iter()
+                    .all(|d| d.is_some_and(|d| d.es(Some(elegido))));
+                let elegida = (!vuelve).then(|| eleccion.into());
+                return Some(Pedido::Cifra(elegida));
             }
             KeyCode::Char('p') => {
                 let elegido = lista.elegido(&principales)?;
-                return Some(Eleccion::new(&principales, elegido));
+                return Some(Pedido::Fijar(Eleccion::new(&principales, elegido)));
             }
             KeyCode::Esc | KeyCode::Char('s') => self.lista = None,
             otra => lista.tecla(otra),
@@ -237,7 +273,7 @@ impl Grande {
         let zona = marco.zona;
         let principales = self.sujeto.principales(contexto);
         let posicion = self.sujeto.posicion();
-        let cifra = en_la_cifra(self.elecciones.get(&posicion), &principales);
+        let cifra = en_la_cifra(de_paso(&self.de_paso, &self.sujeto), &principales);
         if !marco::se_distingue(zona) {
             if let Some(lista) = &mut self.lista {
                 lista.dibujar_sin_marco(buffer, zona, &principales);
@@ -266,7 +302,8 @@ impl Grande {
             aclarar_borde(buffer, derecha, TINTA_APOYO);
             if !izquierda.is_empty() {
                 titulo_de_la_cifra(buffer, izquierda, posicion, &principales, cifra, false);
-                dibujar_cifra(buffer, adentro(izquierda, margen), &principales, cifra);
+                let area = adentro(izquierda, margen);
+                dibujar_cifra(buffer, area, &principales, cifra, None);
             }
             let en_su_panel = |sensor: &Sensor| tablero.en_su_panel(&principales, sensor);
             lista.dibujar(buffer, derecha, &principales, cifra.sensor, en_su_panel);
@@ -311,14 +348,27 @@ impl Grande {
         vigas(buffer, &bordes.chain([izquierda]).collect::<Vec<_>>());
         aclarar_borde(buffer, izquierda, TINTA_APOYO);
         titulo_de_la_cifra(buffer, izquierda, posicion, &principales, cifra, true);
-        dibujar_cifra(buffer, adentro(izquierda, margen), &principales, cifra);
+        // El principal que dejó la cifra, si no lo muestra un instrumento.
+        let en_los_instrumentos: Vec<_> = instrumentos.iter().flat_map(|i| &i.sensores).collect();
+        let desplazado = principal(&principales).filter(|dato| {
+            let a_la_vista = en_los_instrumentos.iter().any(|s| dato.es(Some(s)));
+            cifra.elegida
+                && izquierda.height >= ALTO_CON_EL_PRINCIPAL
+                && principales.existe(*dato)
+                && !dato.es(cifra.sensor)
+                && !a_la_vista
+        });
+        let area = adentro(izquierda, margen);
+        dibujar_cifra(buffer, area, &principales, cifra, desplazado);
         for (instrumento, lugar) in instrumentos.iter().zip(lugares) {
             let texto = instrumento.titulo(lugar.width.saturating_sub(6));
             titulo_simple(buffer, lugar, texto);
             instrumento.dibujar(buffer, lugar, &principales, rotor);
         }
-        let en_los_instrumentos = instrumentos.iter().flat_map(|i| &i.sensores);
-        let visibles: Vec<_> = en_los_instrumentos.copied().chain(cifra.sensor).collect();
+        let desplazado = desplazado.and_then(|dato| dato.sensor);
+        let en_la_cifra = cifra.sensor.into_iter().chain(desplazado);
+        let visibles = en_los_instrumentos.into_iter().copied();
+        let visibles: Vec<_> = visibles.chain(en_la_cifra).collect();
         let mut sensores = principales.sensores();
         sensores.retain(|(_, sensor)| visibles.iter().all(|visible| visible.id != sensor.id));
         if let Some(renglon) = renglon {
@@ -379,39 +429,52 @@ impl Grande {
     }
 }
 
-/// Pone un Sensor en la cifra de ese Componente.
-fn elegir(
-    elecciones: &mut HashMap<Option<usize>, Eleccion>,
-    clave: Option<usize>,
-    principales: &Principales,
-    sensor: &Sensor,
-) {
-    // Elegir lo que va por defecto no es cambiar la cifra.
-    let por_defecto = principales.en_grande();
-    if por_defecto.is_some_and(|dato| dato.es(Some(sensor))) {
-        elecciones.remove(&clave);
-    } else {
-        elecciones.insert(clave, Eleccion::new(principales, sensor));
-    }
+/// El que se está mirando de paso en ese Componente, si hay.
+fn de_paso<'a>(
+    de_paso: &'a Option<(Option<usize>, Eleccion)>,
+    sujeto: &Sujeto,
+) -> Option<&'a Eleccion> {
+    let (de, eleccion) = de_paso.as_ref()?;
+    (*de == sujeto.posicion()).then_some(eleccion)
 }
 
-/// La elegida o, si no hay, la de siempre.
-fn en_la_cifra<'a>(eleccion: Option<&'a Eleccion>, principales: &Principales<'a>) -> EnLaCifra<'a> {
+/// El dato que va en la cifra mientras no se elija otro.
+fn principal<'a>(principales: &Principales<'a>) -> Option<Dato<'a>> {
+    let papel = papeles(principales.tarjeta.clase).first()?;
+    Some(principales.dato_o_visto(*papel))
+}
+
+/// La que se mira de paso; si no hay, la que se dejó elegida, y si no, la de siempre.
+fn en_la_cifra<'a>(de_paso: Option<&'a Eleccion>, principales: &Principales<'a>) -> EnLaCifra<'a> {
     let dato = principales.en_grande();
-    if let Some(Eleccion { sensor, origen }) = eleccion {
+    if let Some(Eleccion { sensor, origen }) = de_paso {
         let por_defecto = dato.is_some_and(|dato| dato.es(Some(sensor)));
+        let con_datos_por_defecto = !papeles(principales.tarjeta.clase).is_empty();
         return EnLaCifra {
             sensor: Some(principales.sensor(&sensor.id).unwrap_or(sensor)),
             papel: sensor.papel,
             origen: origen.as_deref(),
+            motivo: principales.motivo_de(sensor),
             pedida: true,
-            elegida: !por_defecto && !papeles(principales.tarjeta.clase).is_empty(),
+            // `0` saca también la que se dejó elegida.
+            elegida: con_datos_por_defecto && (!por_defecto || principales.elegida.is_some()),
+        };
+    }
+    if let Some(cifra) = principales.cifra_elegida() {
+        return EnLaCifra {
+            sensor: cifra.sensor,
+            papel: cifra.sensor.and_then(|sensor| sensor.papel),
+            origen: cifra.origen,
+            motivo: cifra.motivo,
+            pedida: true,
+            elegida: true,
         };
     }
     EnLaCifra {
         sensor: dato.and_then(|dato| dato.sensor),
         papel: dato.map(|dato| dato.papel),
         origen: None,
+        motivo: dato.map_or("sin Lectura", |dato| principales.motivo(dato.papel)),
         pedida: false,
         elegida: false,
     }
@@ -538,12 +601,25 @@ fn sin_marco(
         ..zona
     };
     let fuerte = Style::new().fg(TINTA_FRIA).bold();
+    // En un solo renglón, el nombre dice qué Sensor es si no es el de siempre.
+    let clase = tarjeta.clase;
+    let elegida = en_la_cifra.elegida.then(|| {
+        let sensor = en_la_cifra.sensor.map_or(SIN_NOMBRE.into(), |sensor| {
+            con_origen(&sensor.nombre, en_la_cifra.origen)
+        });
+        let corto = format!("{}{MARCA_DE_ELEGIDA}", clase.nombre());
+        (con_su_clase(clase, &sensor), corto)
+    });
+    let (nombre, corto) = match &elegida {
+        Some((nombre, corto)) => (nombre.as_str(), corto.as_str()),
+        None => (tarjeta.nombre.as_str(), clase.nombre()),
+    };
     let del_componente = Minimo {
         marca: posicion.map_or("►".into(), |posicion| format!("►{} ", posicion + 1)),
         estilo_de_la_marca: invertido,
-        nombre: &tarjeta.nombre,
+        nombre,
         acortar: nombre_corto,
-        corto: tarjeta.clase.nombre(),
+        corto,
         estilo: fuerte,
         sensor: en_la_cifra.sensor,
         motivo: motivo(principales, en_la_cifra),
@@ -561,7 +637,7 @@ fn sin_marco(
             marca: String::new(),
             nombre: match en_la_cifra.sensor {
                 Some(sensor) => &sensor.nombre,
-                None => en_la_cifra.papel.map_or("", sin_sensor),
+                None => nombre_del_ausente(en_la_cifra),
             },
             acortar,
             corto: "",
@@ -569,8 +645,16 @@ fn sin_marco(
         };
         del_sensor.dibujar(buffer, resto, principales.acumulado);
     } else {
-        dibujar_cifra(buffer, resto, principales, en_la_cifra);
+        dibujar_cifra(buffer, resto, principales, en_la_cifra, None);
     }
+}
+
+/// Cómo se nombra lo que va en la cifra si nunca se vio su Sensor.
+fn nombre_del_ausente(en_la_cifra: EnLaCifra) -> &'static str {
+    if en_la_cifra.pedida {
+        return SIN_NOMBRE;
+    }
+    en_la_cifra.papel.map_or("", sin_sensor)
 }
 
 /// Por qué la cifra no tiene Lectura.
@@ -578,17 +662,17 @@ fn motivo(principales: &Principales, en_la_cifra: EnLaCifra) -> &'static str {
     if !principales.tarjeta.presente {
         return "Este Componente no está";
     }
-    let motivo = en_la_cifra.papel.map(|papel| principales.motivo(papel));
-    motivo.unwrap_or("sin Lectura")
+    en_la_cifra.motivo
 }
 
 /// La cifra gigante, con qué mide arriba y el historial abajo. `area` tiene al menos dos
-/// renglones.
+/// renglones. `desplazado` es el principal, si dejó su lugar y hay dónde ponerlo.
 fn dibujar_cifra(
     buffer: &mut Buffer,
     mut area: Rect,
     principales: &Principales,
     en_la_cifra: EnLaCifra,
+    desplazado: Option<Dato>,
 ) {
     // Con los bordes.
     let alto_del_panel = area.height + 2;
@@ -606,6 +690,19 @@ fn dibujar_cifra(
     {
         let aviso = aviso_de_reemplazo(principales, *falta, esta, area.width);
         pon(buffer, area.x, y, &aviso, Style::new().fg(TINTA_FRIA));
+        y += 1;
+    }
+    if let Some(dato) = desplazado {
+        let rotulo = dato.rotulo(principales.tarjeta.clase);
+        let columna = ancho(&rotulo) + 1;
+        let renglon = dato.renglon(principales, rotulo);
+        let color = dato.sensor.map_or(CIEGO, |s| familia(s.tipo).vivo);
+        let lugar = Rect {
+            y,
+            height: 1,
+            ..area
+        };
+        principales.fila(buffer, lugar, &renglon, columna, color);
         y += 1;
     }
     y += aire;
@@ -651,8 +748,7 @@ fn hasta_el_fondo(area: Rect, y: u16) -> Rect {
 /// Qué mide la cifra: el Tipo de sensor y el nombre.
 fn rotulo(buffer: &mut Buffer, area: Rect, en_la_cifra: EnLaCifra) {
     let Some(sensor) = en_la_cifra.sensor else {
-        let nombre = en_la_cifra.papel.map_or("", sin_sensor);
-        let nombre = acortar(nombre, area.width);
+        let nombre = acortar(nombre_del_ausente(en_la_cifra), area.width);
         pon(buffer, area.x, area.y, &nombre, Style::new().fg(TINTA_FRIA));
         return;
     };

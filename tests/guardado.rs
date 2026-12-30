@@ -205,6 +205,12 @@ fn un_tablero_vaciado_abre_vacio() {
     assert!(ver(&mut d).contains("El tablero está vacío"));
 }
 
+/// Lo mismo que `documento` sin paneles ni fijados, con estos Sensores en las cifras.
+fn con_cifras(cifras: &[(&str, &str)]) -> String {
+    let fijados = documento(&[], cifras);
+    fijados.replacen(r#""fijados":"#, r#""fijados":[],"cifras":"#, 1)
+}
+
 /// Un guardado con estos paneles, cada uno con su ancho, y estos fijados.
 fn documento(paneles: &[(&str, u16)], fijados: &[(&str, &str)]) -> String {
     let paneles = paneles
@@ -259,6 +265,19 @@ fn lo_que_no_sirve_abre_el_inicial_avisa_y_se_reemplaza_con_el_proximo_cambio() 
             "muchos fijados",
             documento(&[], &fijados(257).collect::<Vec<_>>()),
         ),
+        (
+            "cifras de otra forma",
+            con_cifras(&[]).replace("\"cifras\":[]", "\"cifras\":7"),
+        ),
+        ("cifra repetida", con_cifras(&[(GPU, "a"), (GPU, "b")])),
+        ("cifra vacía", con_cifras(&[(GPU, "")])),
+        ("cifra sin Componente", con_cifras(&[("", "a")])),
+        ("cifra larga", con_cifras(&[(GPU, &largo)])),
+        ("cifra con control", con_cifras(&[(GPU, r"\u001b[31m")])),
+        ("muchas cifras", {
+            let cifras = ids[..65].iter().map(|id| (id.as_str(), "a"));
+            con_cifras(&cifras.collect::<Vec<_>>())
+        }),
         ("grande", documento(&[(GPU, 12)], &[]) + &" ".repeat(32768)),
     ];
     for (caso, texto) in casos {
@@ -697,4 +716,109 @@ fn cambiar_solo_el_nivel_no_congela_el_acomodo_inicial() {
         assert_eq!(numeros(&mut d), "►1");
         apretar(&mut d, [Char('g'), Char('g'), Char('g')]);
     }
+}
+
+/// Pone el punto caliente en la cifra de la GPU, y vuelve al tablero.
+fn elegir_punto_caliente(d: &mut Dashboard) {
+    apretar(d, [Char('1'), Enter, Char('s')]);
+    apretar(d, [KeyCode::Down, KeyCode::Down, KeyCode::Down, Enter, Esc]);
+}
+
+fn sin_punto_caliente() -> Vec<Componente> {
+    let mut componentes = con_muchos(4);
+    componentes[2].sensores.remove(1);
+    componentes
+}
+
+#[test]
+fn recuerda_la_cifra_elegida_y_que_se_volvio_a_la_de_siempre() {
+    let guardado = EnMemoria::default();
+    let mut d = guardado.abrir([con_muchos(4)]);
+    elegir_punto_caliente(&mut d);
+    assert_eq!(guardado.escrituras(), 1);
+    let esperado = concat!(
+        r#""cifras":[{"componente":"NVIDIA GeForce GTX 1650","#,
+        r#""sensor":"Temperatura/Punto caliente"}],"nivel":"completo"}"#,
+    );
+    let texto = guardado.texto().unwrap();
+    assert!(texto.ends_with(esperado), "{texto}");
+
+    let mut d = guardado.abrir([con_muchos(4)]);
+    let pantalla = ver(&mut d);
+    assert!(
+        pantalla.contains("Temperatura Punto caliente"),
+        "{pantalla}"
+    );
+    apretar(&mut d, [Char('1'), Enter, Char('0')]);
+    assert!(!guardado.texto().unwrap().contains("cifras"));
+    assert!(!ver(&mut guardado.abrir([con_muchos(4)])).contains("Punto caliente"));
+}
+
+#[test]
+fn si_el_sensor_elegido_no_esta_al_abrir_se_ve_la_raya_hasta_que_vuelve() {
+    let guardado = EnMemoria::default();
+    elegir_punto_caliente(&mut guardado.abrir([con_muchos(4)]));
+
+    let mut d = guardado.abrir([sin_punto_caliente()]);
+    let filas = ver(&mut d);
+    assert!(filas.contains("Sensor elegido"), "{filas}");
+    assert!(filas.contains("—  sin Lectura"), "{filas}");
+    apretar(&mut d, [Char('1'), Enter]);
+    let filas = ver(&mut d);
+    assert!(filas.contains("Sensor elegido"), "{filas}");
+    assert!(filas.contains("—  sin Lectura"), "{filas}");
+    assert!(
+        filas.contains("0 vuelve a los datos por defecto"),
+        "{filas}"
+    );
+    // Todavía no se sabe qué fijar.
+    apretar(&mut d, [Char('p'), Esc]);
+    assert_eq!(guardado.escrituras(), 1);
+    for (ancho, alto) in [
+        (119, 34),
+        (80, 24),
+        (60, 12),
+        (34, 6),
+        (30, 2),
+        (30, 1),
+        (3, 1),
+    ] {
+        pantalla(&mut d, ancho, alto);
+    }
+
+    let mut d = guardado.abrir([sin_punto_caliente(), con_muchos(4)]);
+    let filas = ver(&mut d);
+    assert!(filas.contains("Temperatura Punto caliente"), "{filas}");
+}
+
+#[test]
+fn la_cifra_de_un_componente_que_no_esta_espera_y_se_conserva() {
+    let guardado = EnMemoria::default();
+    elegir_punto_caliente(&mut guardado.abrir([con_muchos(4)]));
+
+    let sin_gpu = || {
+        let mut componentes = con_muchos(4);
+        componentes.remove(2);
+        componentes
+    };
+    let mut d = guardado.abrir([sin_gpu()]);
+    apretar(&mut d, [Char('+')]);
+    assert!(guardado.texto().unwrap().contains("Punto caliente"));
+    let mut d = guardado.abrir([sin_gpu(), con_muchos(4)]);
+    let filas = ver(&mut d);
+    assert!(filas.contains("Temperatura Punto caliente"), "{filas}");
+
+    // `R` olvida también la que espera.
+    apretar(&mut guardado.abrir([sin_gpu()]), [Char('R')]);
+    assert!(!guardado.texto().unwrap().contains("Punto caliente"));
+}
+
+#[test]
+fn una_cifra_de_otro_componente_no_se_adivina() {
+    let texto = con_cifras(&[(CPU, "Temperatura/Punto caliente")]);
+    let mut d = EnMemoria::con(texto).abrir([con_muchos(4)]);
+    apretar(&mut d, [Char('2')]);
+    let filas = ver(&mut d);
+    assert!(filas.contains("Sensor elegido"), "{filas}");
+    assert!(!filas.contains("Punto caliente"), "{filas}");
 }

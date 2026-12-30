@@ -31,6 +31,11 @@ fn texto(d: &mut Dashboard) -> String {
     pantalla(d, 150, 40).join("\n")
 }
 
+/// Sin la cabecera, que avisa lo que se eligió.
+fn cuerpo(d: &mut Dashboard) -> String {
+    pantalla(d, 150, 40)[1..].join("\n")
+}
+
 #[test]
 fn empieza_cerrada_y_el_renglon_dice_cuantos_mas_hay() {
     // La GPU tiene seis y se ven tres; la RAM, cinco, y se ven tres.
@@ -194,10 +199,10 @@ fn cero_vuelve_a_los_datos_por_defecto_y_se_ve_como() {
                     .contains("por defecto")
             );
         }
-        let antes = texto(&mut d);
+        let antes = cuerpo(&mut d);
 
         apretar(&mut d, [Char('s'), End, Enter]);
-        assert_ne!(texto(&mut d), antes);
+        assert_ne!(cuerpo(&mut d), antes);
         assert!(texto(&mut d).contains("0 vuelve a los datos por defecto"));
         for (ancho, alto) in [(120, 34), (80, 24)] {
             let filas = pantalla(&mut d, ancho, alto);
@@ -207,20 +212,20 @@ fn cero_vuelve_a_los_datos_por_defecto_y_se_ve_como() {
         }
 
         apretar(&mut d, [Char('0')]);
-        assert_eq!(texto(&mut d), antes);
+        assert_eq!(cuerpo(&mut d), antes);
 
         // También con la lista abierta.
         apretar(&mut d, [Char('s'), End, Enter, Char('s'), Char('0')]);
-        assert_eq!(texto(&mut d), antes);
+        assert_eq!(cuerpo(&mut d), antes);
     }
 }
 
 #[test]
 fn elegir_el_principal_es_volver_a_los_datos_por_defecto() {
     let mut d = en_grande([cinco()], '1');
-    let antes = texto(&mut d);
+    let antes = cuerpo(&mut d);
     apretar(&mut d, [Char('s'), End, Enter, Char('s'), Home, Enter]);
-    assert_eq!(texto(&mut d), antes);
+    assert_eq!(cuerpo(&mut d), antes);
 }
 
 #[test]
@@ -350,7 +355,7 @@ fn la_ram_incluye_los_modulos_y_la_memoria_virtual() {
 }
 
 #[test]
-fn la_eleccion_dura_al_cambiar_de_componente_y_se_olvida_al_salir() {
+fn la_eleccion_dura_al_cambiar_de_componente_y_al_salir() {
     let mut d = en_grande([cinco()], '1');
     apretar(&mut d, [Char('s'), End, Enter]);
 
@@ -360,11 +365,9 @@ fn la_eleccion_dura_al_cambiar_de_componente_y_se_olvida_al_salir() {
     assert_eq!(rotulo(&mut d), "Datos  VRAM usada");
 
     for salida in [&[Esc][..], &[Char('/'), Esc]] {
-        apretar(&mut d, [Char('s'), End, Enter]);
-        assert_eq!(rotulo(&mut d), "Datos  VRAM usada");
         apretar(&mut d, salida.iter().copied());
         apretar(&mut d, [Enter, Char('1')]);
-        assert_eq!(rotulo(&mut d), "Temperatura  Núcleo");
+        assert_eq!(rotulo(&mut d), "Datos  VRAM usada");
     }
 }
 

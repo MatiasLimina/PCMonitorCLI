@@ -51,8 +51,8 @@ const DERECHA: &[Grupo] = &[
         &[
             ("1-9 Tab ← →", "otro Componente (flechas)"),
             ("s, flecha ↓", "abrir la lista de Sensores"),
-            ("Enter", "en la lista, a la cifra"),
-            ("0", "datos por defecto"),
+            ("Enter", "en la lista, queda de cifra"),
+            ("0", "cifra y datos por defecto"),
             ("p", "fijar en su panel o soltar"),
             ("v", "frenar el ventilador"),
         ],

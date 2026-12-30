@@ -12,11 +12,15 @@ use crate::caracteres::Nivel;
 use crate::colores::{CHAPA, CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia};
 use crate::fuente::{Papel, Sensor};
 use crate::guardado::AcomodoGuardado;
-use crate::lienzo::{Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas};
+use crate::lienzo::{
+    SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
+};
 use crate::marco::{self, ANCHO_COMPLETO, Ayuda, Marco, titulo};
 use crate::menu::Menu;
 use crate::plano::{ANCHO_APAISADO, Plano, columnas_minimas, redondear};
-use crate::principales::{Contexto, Eleccion, Principales, Renglon, con_articulo, primero_vivo};
+use crate::principales::{
+    Contexto, Eleccion, Elegida, Elegidas, Principales, Renglon, con_articulo, primero_vivo,
+};
 use crate::tarjetas::{Tarjetas, nombre_corto};
 use crate::tiras;
 use crate::ventilador::Rotor;
@@ -212,7 +216,42 @@ impl Tablero {
 
     /// Si ese Sensor va en el panel de su Componente, esté o no en el tablero.
     pub fn en_su_panel(&self, principales: &Principales, sensor: &Sensor) -> bool {
-        principales.es_principal(sensor) || self.acomodo.esta_fijado(&sensor.id)
+        principales.es_principal(sensor)
+            || principales.es_la_elegida(sensor)
+            || self.acomodo.esta_fijado(&sensor.id)
+    }
+
+    /// Los Sensores que el usuario dejó en las cifras.
+    pub fn elegidas(&self) -> &Elegidas {
+        self.acomodo.elegidas()
+    }
+
+    /// Deja ese Sensor en la cifra de esa tarjeta, en todas las vistas. Con `None`, vuelve a
+    /// la de por defecto. No trae su panel.
+    pub fn elegir_cifra(&mut self, tarjeta: usize, elegida: Option<Elegida>, tarjetas: &Tarjetas) {
+        let antes = self.elegidas().de(tarjeta).map(|elegida| &elegida.id);
+        if antes == elegida.as_ref().map(|elegida| &elegida.id) {
+            return;
+        }
+        let panel = nombre(tarjetas, tarjeta);
+        let vista = elegida.as_ref().and_then(|elegida| elegida.vista.as_ref());
+        let formas = match vista {
+            Some(eleccion) => {
+                let sensor = eleccion.nombre_en(NOMBRE_EN_AVISO);
+                [
+                    format!("\"{sensor}\" queda en la cifra de {panel}"),
+                    format!("\"{sensor}\" queda en la cifra"),
+                    "Queda en la cifra".into(),
+                ]
+            }
+            None => [
+                format!("{panel} vuelve a los datos por defecto"),
+                "Vuelve a los datos por defecto".into(),
+                "Datos por defecto".into(),
+            ],
+        };
+        self.aplicar(self.acomodo.con_cifra(tarjeta, elegida));
+        self.avisar_lo_que_entra(formas);
     }
 
     /// Fija un Sensor en el panel de esa tarjeta, o lo suelta si ya estaba. Si el panel no
@@ -242,6 +281,10 @@ impl Tablero {
         let con_panel = self.acomodo.tiene(tarjeta);
         if con_panel && principales.es_principal(&eleccion.sensor) {
             self.avisar(decir(format!(" siempre está {en_el_panel}")));
+            return;
+        }
+        if con_panel && principales.es_la_elegida(&eleccion.sensor) {
+            self.avisar(decir(format!(" ya es la cifra {en_el_panel}")));
             return;
         }
         if con_panel && ya_estaba {
@@ -669,8 +712,8 @@ struct Cifra<'a> {
     renglon: Renglon<'a>,
     /// El dato principal que tendría que ir ahí, si es otro.
     falta: Option<Papel>,
-    sensor: &'a Sensor,
-    lectura: f64,
+    /// `None` si es la elegida y no tiene Lectura: en su lugar va la causa.
+    vivo: Option<(&'a Sensor, f64)>,
 }
 
 /// Un panel por dentro, con lo que hace falta para dibujarlo.
@@ -681,23 +724,29 @@ struct Interior<'a> {
 }
 
 impl<'a> Interior<'a> {
-    /// Un renglón por dato principal y, después, por fijado.
+    /// La cifra elegida, si hay; un renglón por dato principal y, después, por fijado. Ningún
+    /// Sensor va dos veces.
     fn renglones(&self) -> Vec<Renglon<'a>> {
         let principales = &self.principales;
-        let datos = principales.datos().into_iter();
+        let elegida = principales.cifra_elegida();
+        let elegida = elegida.map(|cifra| principales.renglon_de(cifra));
+        let datos = principales.datos_sin_la_elegida().into_iter();
         let datos = datos.map(|dato| {
             let rotulo = dato.rotulo(principales.tarjeta.clase);
             dato.renglon(principales, rotulo)
         });
         // En la placa, un fijado puede pasar a principal si se va el que lo era.
         let fijados = self.fijados.iter();
-        let fijados = fijados.filter(|fijado| !principales.es_principal(&fijado.sensor));
+        let fijados = fijados.filter(|fijado| {
+            let sensor = &fijado.sensor;
+            !principales.es_principal(sensor) && !principales.es_la_elegida(sensor)
+        });
         let fijados = fijados.map(|fijado| Renglon {
             rotulo: fijado.nombre(),
             sensor: principales.sensor(&fijado.sensor.id),
             motivo: principales.motivo_de(&fijado.sensor),
         });
-        datos.chain(fijados).collect()
+        elegida.into_iter().chain(datos).chain(fijados).collect()
     }
 
     /// El diseño depende del tamaño, nunca del foco: al enfocar cambia solo la luz.
@@ -707,11 +756,8 @@ impl<'a> Interior<'a> {
             self.sin_cifra(buffer, area);
             return;
         };
-        let Cifra {
-            sensor, lectura, ..
-        } = cifra;
         let aire = u16::from(area.height >= 14);
-        let reservado = |talla: Talla| self.principales.ancho_reservado(sensor, lectura, talla) + 8;
+        let reservado = |talla: Talla| self.reservado(&cifra, talla);
         let filas = renglones.len() as u16;
         // Hasta la regla inclusive.
         let alto_mediano = aire + 1 + Talla::MEDIANA.alto() + aire + 1;
@@ -722,8 +768,9 @@ impl<'a> Interior<'a> {
             } else if reservado(Talla::CHICA) <= area.width && alto_chico + filas <= area.height {
                 (Talla::CHICA, alto_chico)
             } else {
+                let encendido = cifra.renglon.sensor;
                 renglones.insert(0, cifra.renglon);
-                self.filas_o_cuantas_faltan(buffer, area, &renglones, Some(sensor));
+                self.filas_o_cuantas_faltan(buffer, area, &renglones, encendido);
                 return;
             };
 
@@ -756,16 +803,34 @@ impl<'a> Interior<'a> {
         self.filas(buffer, resto, &renglones, None);
     }
 
-    /// Lo que va en la cifra y las demás filas. `None` si no hay ninguna Lectura.
+    /// Las columnas que ocupan la cifra, su unidad y el cambio.
+    fn reservado(&self, cifra: &Cifra, talla: Talla) -> u16 {
+        let numero = cifra.vivo.map_or(0, |(sensor, lectura)| {
+            self.principales.ancho_reservado(sensor, lectura, talla)
+        });
+        numero + 8
+    }
+
+    /// Lo que va en la cifra y las demás filas. `None` si no hay ninguna Lectura ni una cifra
+    /// elegida, o si el Componente no está.
     fn separar_la_cifra(&self) -> Option<(Cifra<'a>, Vec<Renglon<'a>>)> {
+        if let Some(elegida) = self.principales.cifra_elegida() {
+            let mut renglones = self.renglones();
+            let cifra = Cifra {
+                renglon: renglones.remove(0),
+                falta: None,
+                vivo: elegida.sensor.and_then(|s| Some((s, s.lectura?))),
+            };
+            let presente = self.principales.tarjeta.presente;
+            return presente.then_some((cifra, renglones));
+        }
         let datos = self.principales.datos();
         let (lugar, sensor, lectura) = primero_vivo(&datos)?;
         let mut renglones = self.renglones();
         let cifra = Cifra {
             renglon: renglones.remove(lugar),
             falta: (lugar > 0).then(|| datos[0].papel),
-            sensor,
-            lectura,
+            vivo: Some((sensor, lectura)),
         };
         Some((cifra, renglones))
     }
@@ -794,18 +859,17 @@ impl<'a> Interior<'a> {
         };
         let filas = renglones.len() as u16;
         let entra = |talla: Talla, abajo: u16| {
-            let principales = &self.principales;
-            principales.ancho_reservado(cifra.sensor, cifra.lectura, talla) + 8 <= area.width
-                && talla.alto() + 1 + abajo <= area.height
+            self.reservado(&cifra, talla) <= area.width && talla.alto() + 1 + abajo <= area.height
         };
         let talla = if entra(Talla::MEDIANA, filas + 1) {
             Talla::MEDIANA
         } else if entra(Talla::CHICA, 0) {
             Talla::CHICA
         } else {
+            let encendido = cifra.renglon.sensor;
             let mut todas = vec![cifra.renglon];
             todas.extend(renglones);
-            self.filas_o_cuantas_faltan(buffer, area, &todas, Some(cifra.sensor));
+            self.filas_o_cuantas_faltan(buffer, area, &todas, encendido);
             return;
         };
         // El rótulo va arriba de la cifra.
@@ -856,18 +920,16 @@ impl<'a> Interior<'a> {
             return;
         };
         let columna = redondear(area.width * 21, 50).max(36);
-        let reservado = |talla| {
-            let principales = &self.principales;
-            principales.ancho_reservado(cifra.sensor, cifra.lectura, talla) + 8
-        };
+        let reservado = |talla| self.reservado(&cifra, talla);
         let talla = if area.height >= 7 && reservado(Talla::MEDIANA) <= columna {
             Talla::MEDIANA
         } else if area.height >= 4 && reservado(Talla::CHICA) <= columna {
             Talla::CHICA
         } else {
+            let encendido = cifra.renglon.sensor;
             let mut todas = vec![cifra.renglon];
             todas.extend(renglones);
-            self.filas_o_cuantas_faltan(buffer, area, &todas, Some(cifra.sensor));
+            self.filas_o_cuantas_faltan(buffer, area, &todas, encendido);
             return;
         };
         let y = area.y + u16::from(area.height >= 9);
@@ -934,9 +996,6 @@ impl<'a> Interior<'a> {
         rotor: &mut Rotor,
     ) {
         let y = area.y;
-        let Cifra {
-            sensor, lectura, ..
-        } = *cifra;
         let mut rotulo = cifra.renglon.rotulo.clone();
         if let Some(falta) = cifra.falta {
             let completo = format!("{rotulo}, falta {}", con_articulo(falta));
@@ -952,6 +1011,12 @@ impl<'a> Interior<'a> {
         };
         let rotulo = acortar(&rotulo, area.width);
         pon(buffer, area.x, y, &rotulo, Style::new().fg(tinta));
+        let Some((sensor, lectura)) = cifra.vivo else {
+            let texto = format!("{SIN_VALOR}  {}", cifra.renglon.motivo);
+            let texto = acortar(&texto, area.width);
+            pon(buffer, area.x, y + 1, &texto, Style::new().fg(TINTA_FRIA));
+            return;
+        };
         let tonos = familia(sensor.tipo);
         let color = if self.enfocado {
             FOSFORO_VIVO
@@ -996,16 +1061,16 @@ impl<'a> Interior<'a> {
 
     /// La de la cifra, con su Mín y su Máx.
     fn regla(&self, buffer: &mut Buffer, area: Rect, cifra: &Cifra) {
-        let Cifra {
-            sensor, lectura, ..
-        } = *cifra;
+        let Some(sensor) = cifra.renglon.sensor else {
+            return;
+        };
         let color = if self.enfocado {
             FOSFORO_VIVO
         } else {
             familia(sensor.tipo).vivo
         };
         self.principales
-            .regla_larga(buffer, area, sensor, Some(lectura), color);
+            .regla_larga(buffer, area, sensor, sensor.lectura, color);
     }
 
     /// Una fila por renglón. `encendido` es el Sensor que ocupa el lugar de la cifra

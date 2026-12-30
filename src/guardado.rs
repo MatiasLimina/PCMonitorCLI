@@ -14,6 +14,7 @@ const VERSION: u32 = 1;
 pub const TAMANO_MAXIMO: usize = 64 * 1024;
 const PANELES_MAXIMOS: usize = 64;
 const FIJADOS_MAXIMOS: usize = 256;
+const CIFRAS_MAXIMAS: usize = 64;
 const LARGO_DE_ID: usize = 256;
 
 /// Dónde se guarda. No interpreta el texto.
@@ -54,8 +55,8 @@ pub(crate) struct PanelGuardado {
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct FijadoGuardado {
-    /// La clave de la tarjeta de su panel.
+pub(crate) struct SensorGuardado {
+    /// La clave de la tarjeta donde va.
     pub componente: String,
     pub sensor: String,
 }
@@ -66,7 +67,11 @@ pub(crate) struct FijadoGuardado {
 pub(crate) struct AcomodoGuardado {
     version: u32,
     pub paneles: Vec<PanelGuardado>,
-    pub fijados: Vec<FijadoGuardado>,
+    pub fijados: Vec<SensorGuardado>,
+    /// El Sensor de la cifra de cada Componente, si no es el de por defecto. Los primeros
+    /// guardados no lo tienen.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cifras: Vec<SensorGuardado>,
     /// No es parte del Acomodo. Los primeros guardados no lo tienen.
     #[serde(default)]
     pub nivel: Nivel,
@@ -82,11 +87,17 @@ struct SoloLaVersion {
 }
 
 impl AcomodoGuardado {
-    pub fn new(paneles: Vec<PanelGuardado>, fijados: Vec<FijadoGuardado>, nivel: Nivel) -> Self {
+    pub fn new(
+        paneles: Vec<PanelGuardado>,
+        fijados: Vec<SensorGuardado>,
+        cifras: Vec<SensorGuardado>,
+        nivel: Nivel,
+    ) -> Self {
         Self {
             version: VERSION,
             paneles,
             fijados,
+            cifras,
             nivel,
             inicial: false,
         }
@@ -124,15 +135,18 @@ impl AcomodoGuardado {
             version,
             paneles,
             fijados,
+            cifras,
             // Uno que no existe no se llega a leer.
             nivel: _,
             inicial: _,
         } = self;
         let mut componentes = HashSet::new();
         let mut sensores = HashSet::new();
+        let mut con_cifra = HashSet::new();
         *version == VERSION
             && paneles.len() <= PANELES_MAXIMOS
             && fijados.len() <= FIJADOS_MAXIMOS
+            && cifras.len() <= CIFRAS_MAXIMAS
             && paneles.iter().all(|panel| {
                 es_id(&panel.componente)
                     && ANCHOS.contains(&panel.columnas)
@@ -142,6 +156,11 @@ impl AcomodoGuardado {
                 es_id(&fijado.componente)
                     && es_id(&fijado.sensor)
                     && sensores.insert(&fijado.sensor)
+            })
+            && cifras.iter().all(|cifra| {
+                es_id(&cifra.componente)
+                    && es_id(&cifra.sensor)
+                    && con_cifra.insert(&cifra.componente)
             })
     }
 }

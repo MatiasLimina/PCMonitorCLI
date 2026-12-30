@@ -74,7 +74,7 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 | `p` | En el explorador y en grande, fija el Sensor en el panel de su Componente, o lo suelta |
 | `v` | En el tablero y en grande, frena el ventilador o lo suelta |
 | `s`, `↓` | En grande, abren la lista de Sensores |
-| `0` | En grande, vuelve a los datos por defecto |
+| `0` | En grande, vuelve a los datos por defecto, también en el tablero y la tarjeta |
 | `Esc` | Cierra la lista de Sensores, si está abierta; si no, vuelve a la vista anterior |
 | `r` | Reinicia Mín, Máx y el historial |
 | `g` | Cambia los [caracteres](#caracteres) con los que se dibuja |
@@ -94,7 +94,16 @@ Al lado de la cifra están los otros datos principales, si hay lugar:
 | RAM | Los GB ocupados y libres, en bloques de 1 GB. Si no entran, cada bloque vale más y lo dice |
 | Disco | La lectura y la escritura, de 0 a su Máx |
 
-Abajo dice cuántos Sensores más tiene ese Componente. `s` abre la lista: primero los datos por defecto y después el resto, por Tipo de sensor. Se recorre con las flechas, `RePág`, `AvPág`, `Inicio` y `Fin`; `Enter` pone el Sensor elegido en la cifra y `Esc` cierra sin cambiar nada. La lista de la RAM incluye los módulos y la memoria virtual. Lo que elegiste se olvida al volver al tablero.
+Abajo dice cuántos Sensores más tiene ese Componente. `s` abre la lista: primero los datos por defecto y después el resto, por Tipo de sensor. Se recorre con las flechas, `RePág`, `AvPág`, `Inicio` y `Fin`; `Enter` deja el Sensor elegido en la cifra y `Esc` cierra sin cambiar nada. La lista de la RAM incluye los módulos y la memoria virtual.
+
+El Sensor que dejaste en la cifra es la cifra de ese Componente en todas las vistas: en grande, en su panel y en su tarjeta, y la app lo recuerda. Por ejemplo, para seguir "GPU Hot Spot" en vez de la temperatura común:
+
+- **Se ve cuál es:** el panel y la tarjeta dicen su nombre. Si en una ventana chica no entra, la clase lleva un `*`, como `GPU*`.
+- **La temperatura común no se pierde:** pasa a los datos de abajo, si hay lugar.
+- **Si falta su Lectura,** la cifra muestra "—" con la causa. Ningún otro Sensor ocupa su lugar, y cuando la Lectura vuelve, se ve de nuevo.
+- **Para volver a la de siempre:** `0` en grande. En el tablero, `u` deshace la elección y `R` olvida todas.
+
+`Enter` en el explorador, en cambio, pone el Sensor en grande solo hasta que salís de esa vista.
 
 El ventilador del CPU lo mide la placa; si su nombre no se reconoce, no se muestra y otro dato toma su lugar. En 0 RPM dice "detenido". Un dato que no se puede leer se ve como "—", con la causa: "falta PawnIO", por ejemplo.
 
@@ -146,9 +155,9 @@ En ASCII, un símbolo raro en el nombre de un Sensor puede verse como `?`.
 
 ### Qué se guarda
 
-La app recuerda qué paneles hay, su orden, su ancho, los Sensores fijados y el nivel de caracteres. Los guarda después de cada cambio, en el registro de Windows de tu usuario. Si para dar el permiso de administrador usás otra cuenta, el acomodo es el de esa cuenta. Las Lecturas nunca se guardan.
+La app recuerda qué paneles hay, su orden, su ancho, los Sensores fijados, los que dejaste en las cifras y el nivel de caracteres. Los guarda después de cada cambio, en el registro de Windows de tu usuario. Si para dar el permiso de administrador usás otra cuenta, el acomodo es el de esa cuenta. Las Lecturas nunca se guardan.
 
-Si un Componente o un Sensor guardado no está al abrir, no ocupa lugar, y vuelve al suyo cuando aparece. `R` olvida también los que no están, pero no cambia el nivel de caracteres.
+Si un Componente o un Sensor guardado no está al abrir, no ocupa lugar, y vuelve al suyo cuando aparece. La excepción es el Sensor de una cifra: si está su Componente pero él no, se ve "Sensor elegido" con "—". `R` olvida también los que no están, pero no cambia el nivel de caracteres.
 
 Si lo guardado está dañado, la app avisa y abre con el acomodo inicial; tu próximo cambio lo reemplaza. Si no lo puede leer o es de una versión más nueva, tampoco lo usa, y no guarda nada hasta que la vuelvas a abrir.
 

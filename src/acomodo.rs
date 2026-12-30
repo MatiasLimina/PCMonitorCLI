@@ -1,9 +1,12 @@
-//! Qué paneles hay en el tablero, en qué orden, con qué ancho y qué Sensores se les fijaron.
+//! Qué paneles hay en el tablero, en qué orden, con qué ancho, qué Sensores se les fijaron y
+//! cuáles van en la cifra de cada Componente.
+
+use std::collections::HashSet;
 
 use crate::caracteres::Nivel;
 use crate::fuente::{ClaseDeComponente, Id};
-use crate::guardado::{AcomodoGuardado, FijadoGuardado, PanelGuardado};
-use crate::principales::{Contexto, Eleccion};
+use crate::guardado::{AcomodoGuardado, PanelGuardado, SensorGuardado};
+use crate::principales::{Contexto, Eleccion, Elegida, Elegidas};
 use crate::tarjetas::Tarjetas;
 
 /// El tablero se reparte en estas columnas.
@@ -107,13 +110,17 @@ pub struct Acomodo {
     paneles: Vec<Panel>,
     /// Siguen acá aunque se quite su panel, para cuando vuelva.
     fijados: Vec<Fijado>,
+    /// Los Sensores que van en la cifra, también los de Componentes sin panel.
+    elegidas: Elegidas,
     /// Posición en `paneles`.
     foco: usize,
     /// Lo que falta del acomodo inicial porque su Componente todavía no apareció.
     por_ubicar: Vec<(ClaseDeComponente, u16)>,
     /// Lo guardado que no está en esta PC.
     paneles_en_espera: EnEspera<PanelGuardado>,
-    fijados_en_espera: EnEspera<FijadoGuardado>,
+    fijados_en_espera: EnEspera<SensorGuardado>,
+    /// Las cifras de los Componentes que no están. No tienen orden.
+    cifras_en_espera: Vec<SensorGuardado>,
 }
 
 impl Default for Acomodo {
@@ -122,10 +129,12 @@ impl Default for Acomodo {
         Self {
             paneles: Vec::new(),
             fijados: Vec::new(),
+            elegidas: Elegidas::default(),
             foco: 0,
             por_ubicar: INICIAL.into(),
             paneles_en_espera: EnEspera(Vec::new()),
             fijados_en_espera: EnEspera(Vec::new()),
+            cifras_en_espera: Vec::new(),
         }
     }
 }
@@ -137,6 +146,7 @@ impl From<AcomodoGuardado> for Acomodo {
             por_ubicar: Vec::new(),
             paneles_en_espera: EnEspera::todos(guardado.paneles),
             fijados_en_espera: EnEspera::todos(guardado.fijados),
+            cifras_en_espera: guardado.cifras,
             ..Self::default()
         }
     }
@@ -151,6 +161,7 @@ impl Acomodo {
         let ubico = self.ubicar_iniciales(tarjetas);
         self.recuperar_paneles(tarjetas);
         self.recuperar_fijados(contexto);
+        self.recuperar_cifras(contexto);
         if estaba_vacio {
             let cpu = |p: &Panel| tarjetas.tarjeta(p.tarjeta).clase == ClaseDeComponente::Cpu;
             self.foco = self.paneles.iter().position(cpu).unwrap_or(0);
@@ -201,6 +212,20 @@ impl Acomodo {
         self.fijados_en_espera.0 = siguen;
     }
 
+    /// Alcanza con que esté el Componente: si falta el Sensor, la cifra lo dice.
+    fn recuperar_cifras(&mut self, contexto: &Contexto) {
+        let elegidas = &mut self.elegidas;
+        self.cifras_en_espera.retain(|guardada| {
+            let tarjeta = contexto.tarjetas.con_clave(&guardada.componente);
+            if let Some(tarjeta) = tarjeta {
+                let id = Id::new(guardada.sensor.as_str());
+                elegidas.poner(tarjeta, Some(Elegida { id, vista: None }));
+            }
+            tarjeta.is_none()
+        });
+        elegidas.completar(contexto);
+    }
+
     /// Con lo que espera, cada cosa en su lugar.
     pub fn para_guardar(&self, tarjetas: &Tarjetas, nivel: Nivel) -> AcomodoGuardado {
         let clave = |tarjeta| tarjetas.tarjeta(tarjeta).clave().to_string();
@@ -208,13 +233,23 @@ impl Acomodo {
             componente: clave(panel.tarjeta),
             columnas: panel.columnas,
         });
-        let fijados = self.fijados.iter().map(|fijado| FijadoGuardado {
+        let fijados = self.fijados.iter().map(|fijado| SensorGuardado {
             componente: clave(fijado.tarjeta),
             sensor: fijado.eleccion.sensor.id.como_texto().into(),
         });
+        let cifras = self
+            .elegidas
+            .iter()
+            .map(|(tarjeta, elegida)| SensorGuardado {
+                componente: clave(tarjeta),
+                sensor: elegida.id.como_texto().into(),
+            });
         AcomodoGuardado::new(
             self.paneles_en_espera.orden_completo(paneles.collect()),
             self.fijados_en_espera.orden_completo(fijados.collect()),
+            cifras
+                .chain(self.cifras_en_espera.iter().cloned())
+                .collect(),
             nivel,
         )
     }
@@ -261,18 +296,30 @@ impl Acomodo {
         self.fijados.iter().any(|f| f.eleccion.sensor.id == *sensor)
     }
 
+    pub fn elegidas(&self) -> &Elegidas {
+        &self.elegidas
+    }
+
     /// Si se ve igual que otro, sin contar el foco.
     pub fn se_ve_como(&self, otro: &Self) -> bool {
         let fijados = |acomodo: &Self| -> Vec<_> {
             let fijados = acomodo.fijados.iter();
             fijados.map(|f| f.eleccion.sensor.id.clone()).collect()
         };
-        self.paneles == otro.paneles && fijados(self) == fijados(otro)
+        let cifras = |acomodo: &Self| -> HashSet<_> {
+            let elegidas = acomodo.elegidas.iter();
+            elegidas.map(|(de, e)| (de, e.id.clone())).collect()
+        };
+        self.paneles == otro.paneles
+            && fijados(self) == fijados(otro)
+            && cifras(self) == cifras(otro)
     }
 
     /// Si guarda lugar para algo que ahora no se ve.
     pub fn espera_algo(&self) -> bool {
-        !self.paneles_en_espera.0.is_empty() || !self.fijados_en_espera.0.is_empty()
+        !self.paneles_en_espera.0.is_empty()
+            || !self.fijados_en_espera.0.is_empty()
+            || !self.cifras_en_espera.is_empty()
     }
 
     /// Lleva el foco al panel de esa tarjeta. Dice si lo encontró.
@@ -369,6 +416,13 @@ impl Acomodo {
         nuevo
     }
 
+    /// Con ese Sensor en la cifra de esa tarjeta o, con `None`, con la de por defecto.
+    pub fn con_cifra(&self, tarjeta: usize, elegida: Option<Elegida>) -> Self {
+        let mut nuevo = self.clone();
+        nuevo.elegidas.poner(tarjeta, elegida);
+        nuevo
+    }
+
     /// Sin el enfocado. El foco pasa al que ocupa su lugar.
     pub fn sin_el_enfocado(&self) -> Self {
         let mut nuevo = self.clone();
@@ -405,7 +459,7 @@ impl Acomodo {
 }
 
 /// El Sensor de ese fijado, si ahora está en su Componente.
-fn encontrar(guardado: &FijadoGuardado, contexto: &Contexto) -> Option<Fijado> {
+fn encontrar(guardado: &SensorGuardado, contexto: &Contexto) -> Option<Fijado> {
     let tarjeta = contexto.tarjetas.con_clave(&guardado.componente)?;
     let principales = contexto.principales(tarjeta);
     let sensores = principales.sensores();
