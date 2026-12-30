@@ -415,89 +415,44 @@ fn el_que_vuelve_no_se_lleva_el_foco() {
 }
 
 #[test]
-fn el_que_vuelve_sin_que_haya_alto_espera_a_que_haya() {
-    let discos: Vec<_> = (4..=12).map(|n| format!("Disco {n}")).collect();
-    let mut paneles: Vec<_> = discos.iter().map(|id| (id.as_str(), 12)).collect();
-    paneles.truncate(4);
-    paneles.insert(0, ("USB", 12));
-    let guardado = EnMemoria::con(documento(&paneles, &[]));
-    let sin = con_muchos(12);
-    let mut con = sin.clone();
-    con.push(disco("USB", 30.0));
-
-    let mut d = guardado.lanzar(None, [sin, con.clone(), con].map(Some));
-    let inicio = Instant::now();
-    let en = |segundo| inicio + Duration::from_secs(segundo);
-    d.avanzar(en(0)).unwrap();
-    pantalla(&mut d, 150, 34);
-    d.avanzar(en(1)).unwrap();
-    let filas = pantalla(&mut d, 150, 34).join("\n");
-    assert!(filas.contains("►4 Disco 4") && !filas.contains("Falta lugar"));
-    // Sigue guardado.
-    apretar(&mut d, [Char('>')]);
-    assert!(
-        guardado
-            .texto()
-            .unwrap()
-            .contains(r#"[{"componente":"USB""#)
-    );
-
-    // Con más alto, entra solo.
-    pantalla(&mut d, 150, 60);
-    d.avanzar(en(2)).unwrap();
-    let filas = pantalla(&mut d, 150, 60).join("\n");
-    assert!(filas.contains("━ 13 USB"), "{filas}");
-}
-
-#[test]
-fn si_lo_traen_a_mano_antes_de_que_entre_no_queda_dos_veces() {
+fn el_que_vuelve_sin_que_haya_alto_recupera_su_lugar_igual() {
     let discos: Vec<_> = (4..=7).map(|n| format!("Disco {n}")).collect();
     let mut paneles: Vec<_> = discos.iter().map(|id| (id.as_str(), 12)).collect();
-    paneles.push(("USB", 12));
+    paneles.insert(0, ("USB", 12));
     let guardado = EnMemoria::con(documento(&paneles, &[]));
     let sin = con_muchos(7);
     let mut con = sin.clone();
     con.push(disco("USB", 30.0));
+
     let mut d = guardado.lanzar(None, [sin, con].map(Some));
     let inicio = Instant::now();
     d.avanzar(inicio).unwrap();
-    pantalla(&mut d, 150, 34);
+    pantalla(&mut d, 80, 24);
     d.avanzar(inicio + Duration::from_secs(1)).unwrap();
-    pantalla(&mut d, 150, 60);
-    apretar(&mut d, [Char('8')]);
-
-    assert!(cabecera(&mut d).contains("USB entró al tablero"));
-    let texto = guardado.texto().unwrap();
-    assert_eq!(texto.matches("USB").count(), 1, "{texto}");
+    // El foco no se mueve.
+    let filas = pantalla(&mut d, 80, 24).join("\n");
+    assert!(filas.contains("►4 Disco 4"), "{filas}");
+    apretar(&mut d, [KeyCode::Up]);
+    let filas = pantalla(&mut d, 80, 24).join("\n");
+    assert!(filas.contains("►8 USB"), "{filas}");
+    assert_eq!(guardado.escrituras(), 0);
 }
 
+/// Lo guardado puede tener un Sensor en el panel de otro Componente: ahí no aparece nunca.
 #[test]
-fn si_fijan_a_mano_uno_que_esperaba_alto_no_queda_dos_veces() {
-    let nombres: Vec<_> = ('a'..='j').map(|letra| format!("extra {letra}")).collect();
-    let ids: Vec<_> = nombres.iter().map(|n| format!("Otro/{n}")).collect();
-    let fijados: Vec<_> = ids.iter().map(|id| (GPU, id.as_str())).collect();
-    let paneles = [(GPU, 12), ("Disco 4", 12), ("Disco 5", 12), ("Disco 6", 12)];
-    let guardado = EnMemoria::con(documento(&paneles, &fijados));
-    let sin = con_muchos(6);
-    let mut con = sin.clone();
-    let gpu = con.iter_mut().find(|c| c.nombre == GPU).unwrap();
-    let extras = nombres.iter();
-    let extras = extras.map(|nombre| sensor(nombre, TipoDeSensor::Otro, Some(1.0)));
-    gpu.sensores.extend(extras);
-    let mut d = guardado.lanzar(None, [sin, con].map(Some));
-    let inicio = Instant::now();
-    d.avanzar(inicio).unwrap();
-    pantalla(&mut d, 150, 34);
-    // Aparecen los diez, pero no entran todos.
-    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
-    let filas = pantalla(&mut d, 150, 80).join("\n");
-    assert!(filas.contains("extra a") && !filas.contains("extra j"));
+fn si_fijan_a_mano_uno_que_esperaba_en_otro_panel_no_queda_dos_veces() {
+    let texto = documento(&[(GPU, 12)], &[("Disco 4", "Otro/extra")]);
+    let guardado = EnMemoria::con(texto);
+    let mut componentes = con_muchos(4);
+    let gpu = componentes.iter_mut().find(|c| c.nombre == GPU).unwrap();
+    let extra = sensor("extra", TipoDeSensor::Otro, Some(1.0));
+    gpu.sensores.push(extra);
+    let mut d = guardado.abrir([componentes]);
 
-    fijar(&mut d, "extra j");
+    fijar(&mut d, "extra");
 
-    let filas = pantalla(&mut d, 150, 80).join("\n");
-    assert!(filas.contains("extra j"));
-    assert_eq!(guardado.escrituras(), 1);
+    let queda = documento(&[(GPU, 12)], &[(GPU, "Otro/extra")]);
+    assert_eq!(guardado.texto().unwrap(), queda);
 }
 
 #[test]
@@ -600,31 +555,36 @@ fn hasta_la_primera_instantanea_no_se_acomoda_nada() {
 }
 
 #[test]
-fn un_fijado_que_no_necesita_mas_alto_vuelve_aunque_ya_falte_lugar() {
-    // Su panel no está en el tablero.
-    let paneles: Vec<_> = (4..=8).map(|n| format!("Disco {n}")).collect();
-    let paneles: Vec<_> = paneles.iter().map(|id| (id.as_str(), 12)).collect();
-    let fijado = [(GPU, "Temperatura/Punto caliente")];
-    let guardado = EnMemoria::con(documento(&paneles, &fijado));
-    let mut sin_gpu = con_muchos(8);
-    sin_gpu.retain(|componente| componente.nombre != GPU);
-    let mut d = guardado.lanzar(None, [sin_gpu, con_muchos(8)].map(Some));
+fn un_acomodo_que_no_entra_abre_completo_y_el_tamano_no_cambia_lo_guardado() {
+    let discos: Vec<_> = (4..=12).map(|n| format!("Disco {n}")).collect();
+    let paneles: Vec<_> = discos.iter().map(|id| (id.as_str(), 4)).collect();
+    let texto = documento(&paneles, &[]);
+    let guardado = EnMemoria::con(texto.clone());
+    let mut d = guardado.lanzar(None, [con_muchos(12), con_muchos(12)].map(Some));
     let inicio = Instant::now();
+    // La ventana ya es chica antes de la primera Instantánea.
+    pantalla(&mut d, 40, 12);
     d.avanzar(inicio).unwrap();
-    assert!(pantalla(&mut d, 150, 34).join("\n").contains("Falta lugar"));
+    for (ancho, alto) in [(40, 12), (80, 24), (20, 5), (1, 1), (120, 34)] {
+        pantalla(&mut d, ancho, alto);
+        apretar(&mut d, [KeyCode::Tab]);
+    }
+    pantalla(&mut d, 40, 12);
     d.avanzar(inicio + Duration::from_secs(1)).unwrap();
 
-    apretar(&mut d, [Char('/')]);
-    apretar(&mut d, "caliente".chars().map(Char));
-    apretar(&mut d, [Enter]);
-    pantalla(&mut d, 150, 80);
-    // Ya estaba fijado: solo trae el panel.
-    apretar(&mut d, [Char('p')]);
-    assert!(
-        cabecera(&mut d).contains("ya estaba"),
-        "{}",
-        cabecera(&mut d)
-    );
+    let esperado: Vec<_> = discos.iter().map(String::as_str).collect();
+    assert_eq!(nombres(&mut d), esperado);
+    assert_eq!(guardado.escrituras(), 0);
+
+    // El primer cambio en una ventana chica guarda los anchos elegidos, no los dibujados.
+    pantalla(&mut d, 40, 12);
+    apretar(&mut d, [Char('d')]);
+    let queda: Vec<_> = paneles
+        .iter()
+        .copied()
+        .filter(|p| p.0 != "Disco 9")
+        .collect();
+    assert_eq!(guardado.texto().unwrap(), documento(&queda, &[]));
 }
 
 /// En qué nivel de caracteres está, por la viga de arriba del tablero.

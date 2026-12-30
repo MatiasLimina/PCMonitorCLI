@@ -64,7 +64,7 @@ fn vista(d: &mut Dashboard) -> Vec<String> {
 /// Cada grupo con sus teclas y qué hacen, como se leen en la pantalla.
 const GRUPOS: [(&str, &[&str]); 5] = [
     (
-        "Tablero (se acomoda desde 120x34)",
+        "Tablero",
         &[
             "1 a 9       traer, elegir o agrandar",
             "Tab flechas elegir un panel",

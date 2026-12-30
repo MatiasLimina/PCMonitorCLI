@@ -9,11 +9,11 @@ use crate::colores::{CHAPA, GRAFITO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO};
 use crate::lienzo::{acortar, ancho, pon, pon_a_la_derecha};
 use crate::tarjetas::Tarjetas;
 
-/// Desde este tamaño entra la disposición completa, con las tarjetas al pie.
+/// Desde este tamaño entran las tarjetas completas al pie. Con menos, la ventana es chica.
 pub const ANCHO_COMPLETO: u16 = 120;
 pub const ALTO_COMPLETO: u16 = 34;
 
-/// Desde este entra la de ventana chica, con todo. Con menos, cada vista suelta primero lo
+/// Desde este entra todo en una ventana chica. Con menos, cada vista suelta primero lo
 /// secundario.
 pub const ANCHO_MINIMO: u16 = 80;
 pub const ALTO_MINIMO: u16 = 24;
@@ -40,7 +40,7 @@ pub fn se_distingue(zona: Rect) -> bool {
 
 /// Cómo se reparte la pantalla debajo de la cabecera y las Limitaciones.
 pub struct Marco {
-    /// Si la ventana tiene lugar para la disposición completa.
+    /// Si la ventana no es chica.
     pub completo: bool,
     /// Lo que queda para la vista.
     pub zona: Rect,

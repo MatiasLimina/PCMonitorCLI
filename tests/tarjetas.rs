@@ -215,37 +215,30 @@ fn desde_la_decima_no_hay_tecla() {
 }
 
 #[test]
-fn el_que_no_entra_no_se_suma_y_lo_avisa() {
-    let mut d = abrir([con_muchos(9)]);
-    // En 120x34 entran cuatro filas: la primera es la GPU y el CPU.
+fn el_que_no_entra_se_suma_igual_y_se_ve() {
+    let mut d = abrir([con_muchos(18)]);
+    // En 120x34 entran cuatro filas: la primera es la GPU y el CPU; después, tres por fila.
     pantalla(&mut d, 120, 34);
     apretar(&mut d, ('3'..='9').map(Char));
+    apretar(&mut d, [Char('n'), KeyCode::Enter].repeat(2));
     let filas = pantalla(&mut d, 120, 34);
     assert!(filas[1].contains("1 NVIDIA"), "{filas:#?}");
-    for n in 4..=9 {
+    for n in 4..=11 {
         assert!(filas[1..28].join("\n").contains(&format!("{n} Disco {n}")));
     }
 
-    // En 80x24 no van los paneles. Al volver a agrandar, está todo como antes.
-    assert!(!pantalla(&mut d, 80, 24)[0].contains("Falta lugar"));
-    assert_eq!(pantalla(&mut d, 120, 34), filas);
-
-    let mut d = abrir([con_muchos(18)]);
-    pantalla(&mut d, 120, 34);
-    // Después de la primera fila, van tres por fila.
-    apretar(&mut d, ('3'..='9').map(Char));
-    for _ in 0..4 {
-        apretar(&mut d, [Char('n'), KeyCode::Enter]);
-    }
+    apretar(&mut d, [Char('n'), KeyCode::Enter]);
     let filas = pantalla(&mut d, 120, 34);
-    let aviso = "No entra otro panel: agrandá la ventana";
+    let aviso = "Disco 12 entró al tablero";
     assert!(filas[0].contains(aviso), "{}", filas[0]);
-    let paneles = filas[1..].join("\n");
-    assert!(paneles.contains("►11 Disco 11"), "{paneles}");
-    assert!(!paneles.contains("━ 12 Disco 12"), "{paneles}");
+    let paneles = filas[1..29].join("\n");
+    assert!(paneles.contains("►12 Disco 12"), "{paneles}");
+    assert!(paneles.contains("↑ 2 más"), "{paneles}");
 
     apretar(&mut d, [Tab]);
-    assert!(!pantalla(&mut d, 120, 34)[0].contains(aviso));
+    let filas = pantalla(&mut d, 120, 34);
+    assert!(!filas[0].contains(aviso));
+    assert!(filas[1].contains("►1 NVIDIA"), "{filas:#?}");
 }
 
 /// Cada panel muestra todos sus datos aunque haya varias filas.

@@ -12,7 +12,7 @@ Diseño de la interfaz de PCMonitorCLI, aprobado el 2026-12-27. Es una maqueta: 
 | `lista.png` | Lista de Sensores abierta |
 | `explorador.png` | Todos los Sensores |
 | `limitacion.png` | Sin PawnIO |
-| `80x24.png` | Ventana chica |
+| `80x24.png` | Ventana chica. El tablero ya no es así: ver "Tablero" |
 | `tokens.css` | Colores, medidas y tiempos exactos |
 | `taste/` | Análisis de las dos referencias visuales |
 
@@ -70,7 +70,10 @@ El color dice qué Tipo de sensor es. Nunca indica peligro, y la ayuda (`?`) lo 
 - Abre como el boceto: GPU en un tercio, CPU en la mitad, y el resto libre.
 - El diseño de un panel depende de su tamaño, nunca del foco. Al enfocar se enciende la cifra y aparece el ventilador chico, si hay lugar; ninguna fila se mueve.
 - El foco se ve por el título invertido con `►`, la viga más clara y la cifra encendida.
-- Por debajo de 120x34 se usa la forma de 80x24: un Componente arriba y los otros cuatro en tiras. Ahí no se acomodan paneles, y la app lo avisa.
+- Los paneles se acomodan en cualquier tamaño, y ningún cambio se rechaza por falta de lugar (#75). Reemplaza a la forma de `80x24.png`, con un Componente arriba y los otros en tiras.
+  - **A lo alto:** se ven las filas que entran enteras. El tablero se desplaza por tandas para mostrar la del elegido, así los paneles no se corren con cada cambio de foco. La viga de abajo dice cuántos quedan: `↑ 2 más   ↓ 4 más`.
+  - **A lo ancho:** un panel ocupa al menos 36 columnas. Si con su ancho no llega, se dibuja más ancho; si al lado no entra otro, ocupa toda la fila. El ancho elegido no cambia.
+  - **Por debajo de 120x34:** cada panel conserva su cifra dibujada, y por eso entran menos a la vez. Las tarjetas van en un renglón.
 
 ## Por debajo de 80x24
 
@@ -78,7 +81,7 @@ La maqueta no llega a estos tamaños; la app sí. Ninguna vista pide agrandar la
 
 - **Orden al achicar:** primero se van las reglas, los gráficos y el ventilador dibujado; después, los datos que no son la cifra principal; al final, la cifra gigante pasa a texto. Lo último que queda es el nombre corto, la Lectura y su unidad.
 - **Lecturas:** nunca cortadas. Si una no entra entera, no se muestra o pasa a una forma más corta.
-- **Tablero:** con 36 columnas o más, un panel con su cifra y los demás en tiras. Con menos ancho o muy poco alto, un renglón por Componente.
+- **Tablero:** con 36 columnas o más, los paneles que entren, al menos el elegido. Con menos ancho o muy poco alto, un renglón por panel.
 - **En grande:** en una ventana angosta y alta, los instrumentos van debajo de la cifra.
 - **Listas y ayuda:** dicen cuánto falta de cada lado y se recorren.
 - **Limitaciones:** completas si dejan lugar para las Lecturas; si no, en un renglón. Si la ventana tiene un renglón solo, un `!` al lado de la Lectura.
@@ -161,7 +164,7 @@ La maqueta se probó en Chrome con teclas reales. El script de prueba no se guar
 
 - **Tokens:** la app no tiene design system. `tokens.css` es la fuente de los valores; en ratatui pasan a constantes RGB. Los del marco de ventana no se construyen.
 - **Tipografía:** la pone la terminal. No depender de ligaduras ni de braille. Los tamaños grandes son cifras dibujadas con bloques; la negrita marca títulos y valores.
-- **Tamaños:** disposición completa desde 120x34; por debajo, la de 80x24, y desde ahí se va achicando. La celda no es siempre 8x16, así que el ventilador puede verse algo ovalado en otras fuentes.
+- **Tamaños:** tarjetas completas desde 120x34; por debajo, en un renglón. Desde 80x24 para abajo se van soltando cosas. La celda no es siempre 8x16, así que el ventilador puede verse algo ovalado en otras fuentes.
 - **Color:** la paleta pide color de 24 bits. Falta definir qué pasa en una terminal con menos colores.
 - **Foco:** siempre visible sin depender del color: título invertido y `►`.
 - **Movimiento:** un solo ventilador por pantalla. `v` lo frena. Falta definir cómo lee la app la preferencia de movimiento reducido de Windows, que en la maqueta sale del navegador.

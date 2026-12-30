@@ -55,34 +55,30 @@ const EXPLORADOR: &[KeyCode] = &[Char('/')];
 const VISTAS: [&[KeyCode]; 4] = [TABLERO, EN_GRANDE, LISTA, EXPLORADOR];
 
 #[test]
-fn en_71x34_un_componente_va_con_su_cifra_y_los_demas_en_tiras() {
+fn en_71x34_los_paneles_van_con_su_cifra_y_las_tarjetas_muestran_los_demas() {
     let mut d = en(vec![], TABLERO, (71, 34));
     let filas = pantalla(&mut d, 71, 34);
     assert!(filas[1].starts_with("┏━►1 NVIDIA GeForce GTX 1650 ━"));
+    assert!(filas[1].contains("┳━ 2 AMD Ryzen 7 5700X ━"));
     let texto = filas.join("\n");
-    assert!(texto.contains('█') && texto.contains("Mín 73.4"), "{texto}");
-    let abajo = texto.split_once('┗').unwrap().1;
-    for datos in [
-        ["Ryzen 7 5700X", "88.7 °C"],
-        ["Placa madre", "987 RPM"],
-        ["DDR4 32 GB", "54.0 %"],
-        ["NVMe 1 TB", "37.2 °C"],
-    ] {
-        let tira = abajo.lines().find(|fila| fila.contains(datos[0]));
-        assert!(tira.is_some_and(|t| t.contains(datos[1])), "{texto}");
+    assert!(texto.contains('█') && texto.contains("73.4 ├"), "{texto}");
+    for tarjeta in ["►1 GPU", "2 CPU 89 °C", "3 Placa 987 RPM", "4 RAM 54 %"] {
+        assert!(filas[32].contains(tarjeta), "falta {tarjeta}: {texto}");
     }
 }
 
 #[test]
 fn una_ventana_angosta_y_alta_aprovecha_el_alto() {
-    // La cifra más grande, con todos sus datos y dos renglones por tira.
+    // Los dos paneles, uno debajo del otro, con la cifra más grande y todos sus datos.
     let mut d = en(vec![], TABLERO, (50, 40));
     let angosta = texto(&mut d, (50, 40));
-    for dato in ["▄████▄", "VRAM usada", "Mín 73.4", "88.7 °C", "37.2 °C"] {
-        assert!(angosta.contains(dato), "falta {dato}: {angosta}");
-    }
-    // Las tiras, con dos datos.
-    for dato in ["Carga Total", "Usada", "Leído"] {
+    for dato in [
+        "▄████▄",
+        "VRAM usada",
+        "Mín 73.4",
+        "Mín 88.7",
+        "Reloj Núcleo #1",
+    ] {
         assert!(angosta.contains(dato), "falta {dato}: {angosta}");
     }
     // En grande, los instrumentos van debajo de la cifra.
@@ -119,31 +115,35 @@ fn el_tablero_suelta_primero_lo_secundario() {
 }
 
 #[test]
-fn sin_lugar_para_un_panel_queda_un_renglon_por_componente() {
+fn sin_lugar_para_un_recuadro_queda_un_renglon_por_panel() {
     let mut d = en(vec![], TABLERO, (30, 12));
+    apretar(&mut d, ('3'..='5').map(Char));
     let filas = pantalla(&mut d, 30, 12);
     for (fila, datos) in filas[1..6].iter().zip([
-        ["►1 ", "GTX 1650", "73.4 °C"],
+        [" 1 ", "GTX 1650", "73.4 °C"],
         [" 2 ", "Ryzen 7 5700X", "88.7 °C"],
         [" 3 ", "Placa madre B550", "987 RPM"],
         [" 4 ", "DDR4 32 GB", "54.0 %"],
-        [" 5 ", "NVMe 1 TB", "37.2 °C"],
+        ["►5 ", "NVMe 1 TB", "37.2 °C"],
     ]) {
         assert!(datos.iter().all(|dato| fila.contains(dato)), "{filas:#?}");
     }
-    // Las teclas siguen eligiendo, y `Enter` lo pone en grande.
-    apretar(&mut d, [Down, Down]);
-    assert!(pantalla(&mut d, 30, 12)[3].starts_with("►3 "));
+    // Las teclas siguen andando, y `Enter` lo pone en grande.
+    apretar(&mut d, [Char('<'), Up, Char('d')]);
+    let filas = pantalla(&mut d, 30, 12);
+    assert!(filas[3].starts_with("►5 "), "{filas:#?}");
+    assert!(filas[4].starts_with(" 4 "), "{filas:#?}");
     apretar(&mut d, [Enter]);
-    assert!(texto(&mut d, (30, 12)).contains("RPM"));
+    assert!(texto(&mut d, (30, 12)).contains("NVMe 1 TB"));
 }
 
 #[test]
 fn si_la_lista_no_entra_dice_cuantos_faltan() {
     let mut d = con(con_muchos(25), vec![]);
     pantalla(&mut d, 30, 10);
-    for elegido in (3..=25).chain([1, 2]) {
-        apretar(&mut d, [Down]);
+    apretar(&mut d, [Char('n'), Enter].repeat(23));
+    for elegido in (1..=25).chain([1, 2]) {
+        apretar(&mut d, [Tab]);
         let filas = pantalla(&mut d, 30, 10);
         let numero = |fila: &String| {
             let numero = fila.trim_start_matches('►').split_whitespace().next()?;
@@ -201,7 +201,7 @@ fn en_grande_el_grafico_no_queda_con_la_cifra_en_texto() {
 
 #[test]
 fn una_ventana_muy_angosta_y_alta_muestra_dos_datos_por_componente() {
-    let mut d = en(vec![], TABLERO, (30, 45));
+    let mut d = en(vec![], &[Char('5')], (30, 45));
     let filas = texto(&mut d, (30, 45));
     for dato in ["73.4 °C", "Carga Total", "37.2 °C", "Leído"] {
         assert!(filas.contains(dato), "falta {dato}: {filas}");
@@ -293,8 +293,9 @@ fn en_20x5_se_ve_una_lectura_con_su_unidad_en_todas_las_vistas() {
 #[test]
 fn todas_las_teclas_andan_en_una_ventana_minima() {
     for tamano in [(60, 12), (20, 5), (1, 1)] {
-        let mut d = en(vec![], &[Char('3')], tamano);
-        assert_eq!(paneles(&mut d).len(), 2);
+        let mut d = en(vec![], &[Char('3'), Char('<'), Char('+')], tamano);
+        assert_eq!(paneles(&mut d).len(), 3);
+        assert!(paneles(&mut d)[1].starts_with("►3 "));
         pantalla(&mut d, tamano.0, tamano.1);
         apretar(
             &mut d,
@@ -328,13 +329,22 @@ fn los_avisos_dicen_que_paso_aunque_la_ventana_sea_angosta() {
         let cabecera = pantalla(&mut d, 40, 12)[0].clone();
         assert!(cabecera.contains(aviso), "{cabecera}");
     }
-    apretar(&mut d, [Esc, Esc, Char('n')]);
-    let cabecera = pantalla(&mut d, 40, 12)[0].clone();
-    assert!(cabecera.contains("Se acomoda desde 120x34"), "{cabecera}");
+    apretar(&mut d, [Esc, Esc]);
+    for (codigo, aviso) in [
+        (Char('<'), "Lugar 2 de 3. u deshace"),
+        (Char('+'), "Queda en la mitad. u deshace"),
+        (Char('d'), "Salió del tablero. u deshace"),
+        (Char('u'), "Último cambio deshecho"),
+    ] {
+        pantalla(&mut d, 30, 12);
+        apretar(&mut d, [codigo]);
+        let cabecera = pantalla(&mut d, 30, 12)[0].clone();
+        assert!(cabecera.contains(aviso), "{cabecera}");
+    }
 }
 
 #[test]
-fn si_un_fijado_no_entra_no_pide_agrandar_la_ventana() {
+fn se_fijan_mas_de_los_que_entran_y_el_panel_lo_dice() {
     let mut componentes = cinco();
     for i in 0..60 {
         let extra = comun::sensor(
@@ -349,12 +359,15 @@ fn si_un_fijado_no_entra_no_pide_agrandar_la_ventana() {
     apretar(&mut d, [Char('/')]);
     apretar(&mut d, "Extra".chars().map(Char));
     apretar(&mut d, [Enter]);
-    for _ in 0..59 {
-        apretar(&mut d, [Char('p'), Down]);
-    }
+    apretar(&mut d, [Char('p'), Down].repeat(59));
     apretar(&mut d, [Char('p')]);
     let cabecera = pantalla(&mut d, 60, 12)[0].clone();
-    assert!(cabecera.contains("No entran más"), "{cabecera}");
+    assert!(cabecera.contains("quedó en su panel"), "{cabecera}");
+    apretar(&mut d, [Esc, Char('1')]);
+    for tamano in [(60, 12), (80, 24), (71, 34), (119, 20), (120, 34), (40, 8)] {
+        let filas = texto(&mut d, tamano);
+        assert!(filas.contains("más: Enter"), "{tamano:?}: {filas}");
+    }
 }
 
 #[test]

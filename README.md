@@ -55,7 +55,7 @@ Bajá la app solo de este repo. Si no confiás en el script, abrilo antes de cor
 
 ## Uso
 
-Anda en una ventana de cualquier tamaño. El tablero completo se ve desde 120x34 (columnas por filas); con menos, cambia como dice [Ventana chica](#ventana-chica).
+Anda en una ventana de cualquier tamaño. Las tarjetas completas se ven desde 120x34 (columnas por filas); con menos, cambia como dice [Ventana chica](#ventana-chica).
 
 La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada por cada GPU, CPU, placa y disco, y una para toda la RAM. El número no cambia hasta cerrar la app. El amarillo marca la cifra del panel elegido y las Limitaciones; los demás colores dicen qué mide cada Sensor. Ninguno indica peligro.
 
@@ -114,17 +114,15 @@ Un Sensor fijado se suma al final de su panel; si el panel no está en el tabler
 
 ### Ventana chica
 
-Con menos de 120x34, el tablero muestra un Componente arriba, con todos sus datos, y los demás en tiras de uno o dos renglones. Si las tiras no entran todas, dice cuántas faltan de cada lado.
+Los paneles se acomodan con las mismas teclas en cualquier tamaño, y ningún cambio se rechaza por falta de lugar:
 
-| Tecla | En el tablero de una ventana chica |
-|---|---|
-| `1` a `9` | Suben el Componente con ese número. Si ya está arriba, lo ponen en grande |
-| `Tab`, `↑` `↓` | Suben el siguiente o el anterior |
-| `Enter` | Pone en grande el de arriba |
+- **Si no entran a lo alto,** el tablero se desplaza para mostrar el elegido. Abajo a la derecha dice cuántos quedan de cada lado, como `↑ 2 más   ↓ 4 más`.
+- **Si uno no entra con su ancho,** se dibuja más ancho, hasta ocupar toda la fila. El ancho que elegiste no cambia: vuelve al agrandar la ventana. Si por eso no se ve lo que hacen `+` y `-`, el aviso dice igual qué ancho quedó.
+- **Si un panel tiene más Sensores fijados de los que entran,** dice cuántos faltan. `Enter` lo pone en grande, y ahí la lista los tiene todos.
 
-Las teclas que acomodan los paneles no cambian nada ahí: avisan que hace falta una ventana de 120x34. El acomodo se conserva y vuelve al agrandarla. `p` sí fija Sensores, sin sumar el panel al tablero.
+Cambiar el tamaño de la ventana nunca modifica el acomodo ni lo guardado.
 
-En grande y en el explorador, las tarjetas ocupan un solo renglón.
+Con menos de 120x34, las tarjetas ocupan un solo renglón en todas las vistas, mientras haya lugar. Si ni un panel entra (menos de 36 columnas o muy poco alto), cada uno ocupa uno o dos renglones, en el mismo orden.
 
 Con menos de 80x24, todas las teclas siguen andando y se muestra lo que entra. A medida que la ventana se achica:
 

@@ -20,7 +20,7 @@ type Grupo = (&'static str, &'static [(&'static str, &'static str)]);
 // En ASCII, `← →` se ve igual que `< >`, que es otra tecla: por eso aclara "flechas".
 const IZQUIERDA: &[Grupo] = &[
     (
-        "Tablero (se acomoda desde 120x34)",
+        "Tablero",
         &[
             ("1 a 9", "traer, elegir o agrandar"),
             ("Tab flechas", "elegir un panel"),
