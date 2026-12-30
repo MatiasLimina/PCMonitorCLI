@@ -23,10 +23,10 @@ mod plano;
 mod principales;
 mod principales_lhm;
 pub mod registro;
-mod renglones;
 pub mod sistema;
 mod tablero;
 mod tarjetas;
+mod tiras;
 mod ventilador;
 
 // Los datos falsos existen solo al desarrollar: con `--release` no se compilan.

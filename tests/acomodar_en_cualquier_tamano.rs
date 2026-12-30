@@ -296,3 +296,29 @@ fn en_ningun_tamano_se_pierde_el_elegido() {
         }
     }
 }
+
+/// Sin recuadros se ven uno debajo del otro, aunque a lo ancho entrarían dos.
+#[test]
+fn en_la_lista_de_tiras_las_flechas_van_al_de_arriba_y_al_de_abajo() {
+    let mut d = abrir([con_muchos(5)]);
+    pantalla(&mut d, 80, 7);
+    apretar(&mut d, ('3'..='5').map(Char));
+    for (codigo, esperado) in [(Up, '4'), (Up, '3'), (Up, '2'), (Down, '3'), (Down, '4')] {
+        apretar(&mut d, [codigo]);
+        let filas = texto(&mut d, (80, 7));
+        assert!(filas.contains(&format!("►{esperado} ")), "{filas}");
+    }
+}
+
+#[test]
+fn con_un_solo_renglon_tambien_dice_cuantos_quedan() {
+    let mut d = abrir([con_muchos(5)]);
+    pantalla(&mut d, 20, 2);
+    apretar(&mut d, ('3'..='5').map(Char));
+    apretar(&mut d, [Tab, Tab]);
+    let fila = pantalla(&mut d, 20, 2)[1].clone();
+    assert!(
+        fila.contains("CPU 50.0 °C") && fila.ends_with("↑1 ↓3"),
+        "{fila}"
+    );
+}

@@ -21,8 +21,8 @@ const NOMBRE: u16 = 20;
 const ROTULO: u16 = 23;
 /// Lo que siguen al rótulo de un dato la Lectura, el cambio y la regla más corta.
 const DESPUES_DEL_ROTULO: u16 = 23;
-/// Lo que necesitan un número, un nombre corto y una Lectura.
-const ANCHO_DE_LA_LECTURA: u16 = 16;
+/// Lo que necesitan un nombre corto y una Lectura.
+const ANCHO_DE_LA_LECTURA: u16 = 13;
 
 /// Las de esas tarjetas, con uno o dos datos según el lugar. `foco` es la posición de la elegida
 /// en `paneles`. Si no entran, van las más cercanas a ella y cuántas faltan a cada lado.

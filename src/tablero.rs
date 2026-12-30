@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
-use crate::acomodo::{Acomodo, Direccion};
+use crate::acomodo::{Acomodo, COLUMNAS, Direccion};
 use crate::caracteres::Nivel;
 use crate::colores::{CHAPA, CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia};
 use crate::fuente::{Papel, Sensor};
@@ -17,8 +17,8 @@ use crate::marco::{self, ANCHO_COMPLETO, Ayuda, Marco, titulo};
 use crate::menu::Menu;
 use crate::plano::{ANCHO_APAISADO, Plano, columnas_minimas, redondear};
 use crate::principales::{Contexto, Eleccion, Principales, Renglon, con_articulo, primero_vivo};
-use crate::renglones;
 use crate::tarjetas::{Tarjetas, nombre_corto};
+use crate::tiras;
 use crate::ventilador::Rotor;
 
 /// Cuántos cambios se pueden deshacer.
@@ -422,8 +422,14 @@ impl Tablero {
 
     /// Se fija cómo es la ventana. Hace falta también desde las otras vistas, que pueden fijar
     /// un Sensor.
-    pub fn medir(&mut self, ventana: Rect) {
-        self.columnas_minimas = columnas_minimas(ventana.width);
+    pub fn medir(&mut self, ventana: Rect, area: Rect, tarjetas: &Tarjetas) {
+        let zona = Marco::new(ventana, area, tarjetas).con_tarjetas().zona;
+        self.columnas_minimas = if con_recuadros(zona) {
+            columnas_minimas(zona.width)
+        } else {
+            // Cada uno en su renglón.
+            COLUMNAS
+        };
         self.ancho_del_aviso = if marco::es_completa(ventana) {
             ANCHO_COMPLETO
         } else {
@@ -450,7 +456,7 @@ impl Tablero {
             };
             tarjetas.dibujar(buffer, pie, enfocada, estado, &contexto);
         }
-        if zona.width >= marco::ANCHO_DE_UN_PANEL && zona.height >= ALTO_DE_UN_PANEL {
+        if con_recuadros(zona) {
             self.dibujar_paneles(buffer, zona, marco.completo, contexto, rotor);
         } else if self.acomodo.paneles().is_empty() {
             let [titulo, ayuda] = self.vacio(tarjetas.cantidad());
@@ -460,7 +466,7 @@ impl Tablero {
         } else {
             let paneles = self.acomodo.paneles().iter().map(|panel| panel.tarjeta);
             let paneles: Vec<_> = paneles.collect();
-            renglones::dibujar(buffer, zona, &paneles, self.acomodo.foco(), contexto);
+            tiras::dibujar(buffer, zona, &paneles, self.acomodo.foco(), contexto);
         }
         if let Some(menu) = &self.menu {
             menu.dibujar(buffer, zona, tarjetas, |t| self.acomodo.tiene(t));
@@ -475,7 +481,7 @@ impl Tablero {
         contexto: Contexto,
         rotor: &mut Rotor,
     ) {
-        let plano = Plano::new(&self.acomodo, zona, completo);
+        let plano = Plano::new(&self.acomodo, zona, !completo);
         let bordes: Vec<_> = std::iter::once(zona)
             .chain(plano.lugares.iter().copied())
             .collect();
@@ -629,6 +635,11 @@ fn decir_ancho(columnas: u16) -> &'static str {
         8 => "dos tercios",
         _ => "todo el ancho",
     }
+}
+
+/// Si entra el recuadro de un panel con su cifra. Si no, los paneles van en Tiras.
+fn con_recuadros(zona: Rect) -> bool {
+    zona.width >= marco::ANCHO_DE_UN_PANEL && zona.height >= ALTO_DE_UN_PANEL
 }
 
 /// En la viga de abajo, cuántos paneles no se ven a cada lado.

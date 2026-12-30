@@ -47,9 +47,9 @@ pub struct Plano {
 }
 
 impl Plano {
-    /// Las filas que entran enteras, con la del panel elegido entre ellas. Con `apretado`, un
-    /// panel puede llevar la cifra como texto para que entren más.
-    pub fn new(acomodo: &Acomodo, zona: Rect, apretado: bool) -> Self {
+    /// Las filas que entran enteras, con la del panel elegido entre ellas. Con `con_cifra`,
+    /// una fila entra solo si sus paneles muestran la cifra dibujada; si no, puede ir como texto.
+    pub fn new(acomodo: &Acomodo, zona: Rect, con_cifra: bool) -> Self {
         let reparto = acomodo.lugares(columnas_minimas(zona.width));
         let columna = |n: u16| zona.x + redondear(n * (zona.width - 1), COLUMNAS);
         let ancho = |lugar: &Lugar| columna(lugar.hasta) - columna(lugar.desde) + 1;
@@ -61,7 +61,7 @@ impl Plano {
         let mut altos = vec![ALTO_DE_FILA; cantidad];
         for (panel, lugar) in acomodo.paneles().iter().zip(&reparto) {
             let mut necesita = ALTO_DE_FILA + acomodo.fijados_en(panel.tarjeta).count() as u16;
-            if !apretado && ancho(lugar) < ANCHO_APAISADO {
+            if con_cifra && ancho(lugar) < ANCHO_APAISADO {
                 necesita += ALTO_DE_LA_CIFRA;
             }
             let alto = &mut altos[usize::from(lugar.fila)];

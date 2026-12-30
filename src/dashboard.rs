@@ -413,7 +413,7 @@ impl Dashboard {
             acumulado: &self.acumulado,
             nivel: self.nivel,
         };
-        self.tablero.medir(ventana);
+        self.tablero.medir(ventana, cuerpo, &self.tarjetas);
         match self.vista {
             Vista::Tablero => {
                 self.tablero
