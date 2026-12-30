@@ -97,7 +97,7 @@ La maqueta no llega a estos tamaños; la app sí. Ninguna vista pide agrandar la
 | Disco | Temperatura | Throughput de lectura y de escritura |
 
 - **Lista:** cerrada al entrar, en el renglón `▸ 94 Sensores más`. `s` o `↓` la abre sobre los instrumentos. `Enter` pone el Sensor en la cifra; `Esc` cierra sin cambiar nada.
-- **Volver a los datos por defecto:** `0`, escrito en la viga apenas la cifra cambia. También encabezan la lista. Al salir de la vista, la elección se olvida, porque se agranda algo para mirarlo en el momento.
+- **Volver a los datos por defecto:** `0`, escrito en la viga apenas la cifra cambia. También encabezan la lista. La elección queda puesta también en el tablero y en la tarjeta, y se guarda (#78; antes se olvidaba al salir).
 - **Ventilador:** 10 cuadros por segundo y 2,4 radianes por segundo a 1900 RPM, proporcional. En 0 queda quieto y dice "detenido". Sin Lectura no hay aspas: hay "—". `v` lo frena, y con movimiento reducido no gira.
 - **Historial de la cifra:** una línea con sombra, de izquierda a derecha, entre el Mín y el Máx de la sesión; muestra hasta 60 Lecturas. El usuario la eligió en lugar de la cascada vertical, que no le gustó. Reemplaza también la regla en esa vista, porque ya rotula Mín y Máx. Si no hay lugar, queda la regla sola. Una Lectura ausente corta la línea.
 - **Gráfico:** una columna por segundo, y rotula las que dibuja ("últimos 41 s"). Los porcentajes van de 0 a 100; el resto, de 0 a su Máx.
