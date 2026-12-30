@@ -626,12 +626,14 @@ fn dibujar_cifra(
     let Some(sensor) = en_la_cifra.sensor else {
         return;
     };
+    // La línea y la regla salen antes que la cifra: si ya es texto, no van.
+    if vivo.is_some() && alto == 1 {
+        return;
+    }
     let separacion = u16::from(alto_del_panel >= 20);
     let abajo = hasta_el_fondo(area, y + alto + separacion);
-    // La regla sale antes que la cifra: si la cifra ya es texto, no va.
-    let con_regla = vivo.is_none() || alto > 1;
     // La línea ya dice el Mín y el Máx. Si no entra, quedan en la regla.
-    if !historial::dibujar(buffer, abajo, sensor, principales) && con_regla && abajo.height > 0 {
+    if !historial::dibujar(buffer, abajo, sensor, principales) && abajo.height > 0 {
         let regla = Rect { height: 1, ..abajo };
         principales.regla_larga(buffer, regla, sensor, sensor.lectura, FOSFORO_VIVO);
     }

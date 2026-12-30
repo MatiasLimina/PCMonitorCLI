@@ -186,6 +186,19 @@ fn en_grande_la_regla_no_queda_con_la_cifra_en_texto() {
     }
 }
 
+/// Una Lectura larga pasa a texto en anchos en los que el gráfico todavía entraría.
+#[test]
+fn en_grande_el_grafico_no_queda_con_la_cifra_en_texto() {
+    for ancho in 20..60 {
+        let mut d = comun::abrir([comun::ram(100.0).into()]);
+        pantalla(&mut d, ancho, 40);
+        apretar(&mut d, [Enter]);
+        let filas = texto(&mut d, (ancho, 40));
+        let en_texto = filas.contains("100.0 %");
+        assert!(!(en_texto && filas.contains("ahora")), "{ancho}: {filas}");
+    }
+}
+
 #[test]
 fn una_ventana_muy_angosta_y_alta_muestra_dos_datos_por_componente() {
     let mut d = en(vec![], TABLERO, (30, 45));
