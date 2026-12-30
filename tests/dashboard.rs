@@ -719,27 +719,18 @@ fn el_texto_del_banner_se_lee_completo_en_una_terminal_angosta() {
 }
 
 #[test]
-fn si_falta_alto_la_vista_cede_lugar_y_el_titulo_sigue() {
+fn si_falta_alto_las_limitaciones_se_resumen_y_el_titulo_sigue() {
     let mut d = dashboard([con_limitaciones(todas())]);
     d.avanzar(Instant::now()).unwrap();
 
     let filas = pantalla(&mut d, 80, 9);
     assert!(filas[0].contains("DATOS FALSOS: prueba"), "{filas:#?}");
-    assert_eq!(
-        de_corrido(&filas[1..8]),
-        format!(
-            "Limitación {SIN_ADMIN} Limitación {DRIVER_NO_INSTALADO} Limitación \
-             {DRIVER_NO_RESPONDE}"
-        )
-    );
+    let resumen = " ! Limitaciones: sin permisos, falta PawnIO, PawnIO no responde";
+    assert_eq!(filas[1], resumen);
 
-    // Ni siquiera entra el banner: el título sigue y nada se rompe.
     let filas = pantalla(&mut d, 80, 3);
     assert!(filas[0].contains("DATOS FALSOS: prueba"), "{filas:#?}");
-    assert!(
-        filas[1].starts_with("  Limitación  Sin permisos"),
-        "{filas:#?}"
-    );
+    assert_eq!(filas[1], resumen);
     pantalla(&mut d, 1, 1);
 }
 

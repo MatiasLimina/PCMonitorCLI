@@ -13,19 +13,29 @@ use crate::tarjetas::Tarjetas;
 pub const ANCHO_COMPLETO: u16 = 120;
 pub const ALTO_COMPLETO: u16 = 34;
 
-/// Desde este entra la de ventana chica. Con menos, solo un mensaje.
+/// Desde este entra la de ventana chica, con todo. Con menos, cada vista suelta primero lo
+/// secundario.
 pub const ANCHO_MINIMO: u16 = 80;
 pub const ALTO_MINIMO: u16 = 24;
 /// Con menos alto, las tarjetas de una ventana chica le dejan su renglón a la vista.
 const ALTO_CON_TARJETAS: u16 = 15;
+/// Con menos alto, el renglón de las teclas es para las Lecturas.
+const ALTO_CON_BARRA: u16 = 6;
+/// Con menos ancho no se distingue un panel.
+pub const ANCHO_DE_UN_PANEL: u16 = 36;
 
 pub fn es_completa(ventana: Rect) -> bool {
     ventana.width >= ANCHO_COMPLETO && ventana.height >= ALTO_COMPLETO
 }
 
+/// Si entra todo lo de una ventana chica.
+pub fn entra_todo(ventana: Rect) -> bool {
+    ventana.width >= ANCHO_MINIMO && ventana.height >= ALTO_MINIMO
+}
+
 /// Si en ese lugar se llega a distinguir un panel.
 pub fn se_distingue(zona: Rect) -> bool {
-    zona.width >= 36 && zona.height >= 5
+    zona.width >= ANCHO_DE_UN_PANEL && zona.height >= 5
 }
 
 /// Cómo se reparte la pantalla debajo de la cabecera y las Limitaciones.
@@ -45,8 +55,9 @@ impl Marco {
     pub fn new(ventana: Rect, area: Rect, tarjetas: &Tarjetas) -> Self {
         let completo = es_completa(ventana);
         let alto = if completo { tarjetas.alto() } else { 0 };
+        let con_barra = area.height > 1 && ventana.height >= ALTO_CON_BARRA;
         let zona = Rect {
-            height: area.height.saturating_sub(1 + alto),
+            height: area.height.saturating_sub(u16::from(con_barra) + alto),
             ..area
         };
         let pie = Rect {
@@ -63,13 +74,14 @@ impl Marco {
             completo,
             zona,
             pie: (completo && area.height > alto).then_some(pie),
-            renglon: (area.height > 1).then_some(renglon),
+            renglon: con_barra.then_some(renglon),
         }
     }
 
     /// En una ventana chica, deja un renglón al pie para las tarjetas.
     pub fn con_tarjetas(mut self) -> Self {
-        if !self.completo && self.zona.height >= ALTO_CON_TARJETAS {
+        let entran = self.zona.height >= ALTO_CON_TARJETAS && self.zona.width >= ANCHO_DE_UN_PANEL;
+        if !self.completo && entran {
             self.zona.height -= 1;
             self.pie = Some(Rect {
                 y: self.zona.bottom(),
@@ -94,6 +106,9 @@ impl Marco {
         {
             ayudas.retain(|ayuda| ayuda.prescindible != sale);
         }
+        if area.width < ANCHO_MINIMO {
+            dejar_las_que_entran(&mut ayudas, area.width);
+        }
 
         let y = area.y;
         let mut x = area.x + 1;
@@ -107,6 +122,17 @@ impl Marco {
             let apoyo = Style::new().fg(TINTA_APOYO);
             x = pon(buffer, x + 1, y, ayuda.hace, apoyo) + 2;
         }
+    }
+}
+
+/// Salen las últimas. `?`, que dice las que faltan, sale al final, y `Esc`, justo antes.
+fn dejar_las_que_entran(ayudas: &mut Vec<Ayuda>, columnas: u16) {
+    // El margen de la izquierda, sin la separación de la última.
+    while ayudas.iter().map(Ayuda::ancho).sum::<u16>() > columnas + 1 {
+        let es_comun = |ayuda: &Ayuda| !matches!(ayuda.tecla.as_str(), "?" | "Esc");
+        let sale = ayudas.iter().rposition(es_comun);
+        let sale = sale.or_else(|| ayudas.iter().position(|ayuda| ayuda.tecla == "Esc"));
+        ayudas.remove(sale.unwrap_or(0));
     }
 }
 

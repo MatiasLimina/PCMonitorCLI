@@ -20,6 +20,6 @@ Valen para toda la interfaz de PCMonitorCLI. El diseño aprobado está en `docs/
 
 ## Movimiento
 
-- **En la vista en grande, cada dato principal lleva su cifra y un dibujo que se mueve con la Lectura: ventilador que gira para las RPM, gráfico para el uso. Nunca solo texto. Los dibujos usan los mismos caracteres y colores que el resto.**
+- **En la vista en grande, cada dato principal lleva su cifra y un dibujo que se mueve con la Lectura: ventilador que gira para las RPM, gráfico para el uso. Nunca solo texto. Los dibujos usan los mismos caracteres y colores que el resto. Única excepción: por debajo de 80x24, si no hay lugar, se van los dibujos y al final la cifra pasa a texto.**
   Por qué: el dibujo es lo que hace que parezca un tablero de nave y no una tabla.
   <!-- 2026-12-27: "Un ventilador que gira y los rpsm + otro panel cn el usage y algun grafico que siga la tematica" -->

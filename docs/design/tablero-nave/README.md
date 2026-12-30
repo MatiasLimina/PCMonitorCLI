@@ -2,7 +2,7 @@
 
 Diseño de la interfaz de PCMonitorCLI, aprobado el 2026-12-27. Es una maqueta: la app todavía no se ve así.
 
-- **Medio:** aplicación de terminal, dibujada solo con caracteres. Tamaño de referencia, 150x40; mínimo, 80x24.
+- **Medio:** aplicación de terminal, dibujada solo con caracteres. Tamaño de referencia, 150x40; anda en cualquiera, y por debajo de 80x24 muestra menos (ver "Por debajo de 80x24").
 - **Para verla:** abrir `opcion.html` en el navegador. Responde a las teclas. Vistas directas: `#tablero`, `#grande`, `#grande-ram`, `#lista`, `#explorador`, `#limitacion` y `#80x24`.
 
 | Archivo | Muestra |
@@ -71,6 +71,17 @@ El color dice qué Tipo de sensor es. Nunca indica peligro, y la ayuda (`?`) lo 
 - El diseño de un panel depende de su tamaño, nunca del foco. Al enfocar se enciende la cifra y aparece el ventilador chico, si hay lugar; ninguna fila se mueve.
 - El foco se ve por el título invertido con `►`, la viga más clara y la cifra encendida.
 - Por debajo de 120x34 se usa la forma de 80x24: un Componente arriba y los otros cuatro en tiras. Ahí no se acomodan paneles, y la app lo avisa.
+
+## Por debajo de 80x24
+
+La maqueta no llega a estos tamaños; la app sí. Ninguna vista pide agrandar la ventana y todas las teclas andan. El ancho y el alto se resuelven por separado: una ventana angosta y alta aprovecha el alto.
+
+- **Orden al achicar:** primero se van las reglas, los gráficos y el ventilador dibujado; después, los datos que no son la cifra principal; al final, la cifra gigante pasa a texto. Lo último que queda es el nombre corto, la Lectura y su unidad.
+- **Lecturas:** nunca cortadas. Si una no entra entera, no se muestra o pasa a una forma más corta.
+- **Tablero:** con 36 columnas o más, un panel con su cifra y los demás en tiras. Con menos ancho o muy poco alto, un renglón por Componente.
+- **En grande:** en una ventana angosta y alta, los instrumentos van debajo de la cifra.
+- **Listas y ayuda:** dicen cuánto falta de cada lado y se recorren.
+- **Limitaciones:** completas si dejan lugar para las Lecturas; si no, en un renglón. Si la ventana tiene un renglón solo, un `!` al lado de la Lectura.
 
 ## En grande
 
@@ -150,7 +161,7 @@ La maqueta se probó en Chrome con teclas reales. El script de prueba no se guar
 
 - **Tokens:** la app no tiene design system. `tokens.css` es la fuente de los valores; en ratatui pasan a constantes RGB. Los del marco de ventana no se construyen.
 - **Tipografía:** la pone la terminal. No depender de ligaduras ni de braille. Los tamaños grandes son cifras dibujadas con bloques; la negrita marca títulos y valores.
-- **Tamaños:** disposición completa desde 120x34; por debajo, la de 80x24. La celda no es siempre 8x16, así que el ventilador puede verse algo ovalado en otras fuentes.
+- **Tamaños:** disposición completa desde 120x34; por debajo, la de 80x24, y desde ahí se va achicando. La celda no es siempre 8x16, así que el ventilador puede verse algo ovalado en otras fuentes.
 - **Color:** la paleta pide color de 24 bits. Falta definir qué pasa en una terminal con menos colores.
 - **Foco:** siempre visible sin depender del color: título invertido y `►`.
 - **Movimiento:** un solo ventilador por pantalla. `v` lo frena. Falta definir cómo lee la app la preferencia de movimiento reducido de Windows, que en la maqueta sale del navegador.

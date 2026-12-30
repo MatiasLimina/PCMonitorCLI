@@ -18,7 +18,7 @@ use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limit
 use crate::grande::{Grande, Sujeto};
 use crate::guardado::{Encontrado, Guardado, Recuerdo};
 use crate::lienzo::{acortar, ancho, pon, pon_a_la_derecha};
-use crate::marco::{self, ALTO_COMPLETO, ALTO_MINIMO, ANCHO_COMPLETO, ANCHO_MINIMO, Marco};
+use crate::marco::{ALTO_COMPLETO, ANCHO_COMPLETO, ANCHO_MINIMO, Marco, entra_todo, es_completa};
 use crate::principales::{Contexto, Eleccion};
 use crate::tablero::Tablero;
 use crate::tarjetas::{Tarjeta, Tarjetas};
@@ -31,6 +31,15 @@ const SONDEO: Duration = Duration::from_millis(50);
 
 /// Lo que dura un aviso si no se toca ninguna tecla.
 const DURACION_DEL_AVISO: Duration = Duration::from_millis(3500);
+
+/// Con menos alto, el renglón de la cabecera es para una Lectura.
+const ALTO_CON_CABECERA: u16 = 3;
+/// Lo que las Limitaciones completas le tienen que dejar al resto. Si no, se resumen.
+const ALTO_DEL_CUERPO: u16 = 14;
+/// Lo mismo desde 80x24: un panel, las teclas y las tarjetas.
+const ALTO_MINIMO_DEL_CUERPO: u16 = 7;
+/// Con menos ancho, la marca de las Limitaciones no va al lado de la Lectura.
+const ANCHO_CON_MARCA: u16 = 12;
 
 /// Qué tiene que hacer la app después de una tecla.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,14 +81,12 @@ pub struct Dashboard {
     /// Desde dónde se abrió la vista en grande: ahí vuelve `Esc`.
     vista_anterior: Vista,
     explorador: Explorador,
-    /// Si está abierta la ayuda, que tapa la vista.
-    con_ayuda: bool,
+    /// La ayuda, si está abierta. Tapa la vista.
+    ayuda: Option<ayuda::Abierta>,
     /// En la cabecera, hasta la próxima tecla o hasta que venza.
     aviso: Option<Aviso>,
     rotor: Rotor,
     nivel: Nivel,
-    /// Si en el último dibujo la ventana no tenía el tamaño mínimo.
-    tapado: bool,
     recuerdo: Recuerdo,
     /// Qué pasó con lo guardado. Espera a la primera Instantánea, que puede tardar más de
     /// lo que dura un aviso.
@@ -122,11 +129,10 @@ impl Dashboard {
             grande: Grande::new(Sujeto::Tarjeta(0)),
             vista_anterior: Vista::Tablero,
             explorador: Explorador::default(),
-            con_ayuda: false,
+            ayuda: None,
             aviso: None,
             rotor: Rotor::new(con_animaciones),
             nivel,
-            tapado: false,
             recuerdo,
             aviso_al_abrir: aviso,
             pedido_en_curso: None,
@@ -220,15 +226,6 @@ impl Dashboard {
         if tecla.is_release() {
             return Orden::Seguir;
         }
-        if self.tapado {
-            // No se ve qué se estaría cambiando.
-            let ctrl = tecla.modifiers.contains(KeyModifiers::CONTROL);
-            return match tecla.code {
-                KeyCode::Char('q') => Orden::Salir,
-                KeyCode::Char('c' | 'C') if ctrl => Orden::Salir,
-                _ => Orden::Seguir,
-            };
-        }
         self.aviso = None;
         let contexto = Contexto {
             tarjetas: &self.tarjetas,
@@ -247,11 +244,14 @@ impl Dashboard {
                 self.tablero.tecla(tecla, &contexto);
             }
             // Lo que hay detrás no cambia. `g` sí: acá la descubre quien ve cuadraditos.
-            otra if self.con_ayuda && otra != KeyCode::Char('g') => {
-                let cierra = matches!(otra, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?'));
-                self.con_ayuda = !cierra;
+            otra if self.ayuda.is_some() && otra != KeyCode::Char('g') => {
+                if matches!(otra, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?')) {
+                    self.ayuda = None;
+                } else if let Some(ayuda) = &mut self.ayuda {
+                    ayuda.tecla(otra);
+                }
             }
-            KeyCode::Char('?') => self.con_ayuda = true,
+            KeyCode::Char('?') => self.ayuda = Some(ayuda::Abierta::default()),
             KeyCode::Char('r') => {
                 self.acumulado.reiniciar();
                 self.medida_desde = (self.hora)();
@@ -366,25 +366,42 @@ impl Dashboard {
         let ventana = frame.area();
         let fondo = Style::new().fg(TINTA_FRIA).bg(GRAFITO);
         frame.buffer_mut().set_style(ventana, fondo);
-        let banda = Banda::new(&self.instantanea.limitaciones, ventana.width);
-        self.tapado = ventana.width < ANCHO_MINIMO || ventana.height < ALTO_MINIMO;
-        if self.tapado {
-            self.falta_ventana(frame, banda);
-            return;
+        // Que los datos son falsos se dice siempre.
+        let con_cabecera = ventana.height >= ALTO_CON_CABECERA || self.escenario.is_some();
+        let alto_de_la_cabecera = u16::from(con_cabecera);
+        let libre = ventana.height.saturating_sub(alto_de_la_cabecera);
+        let limitaciones = &self.instantanea.limitaciones;
+        let mut banda = Banda::new(limitaciones, ventana.width);
+        let del_cuerpo = if entra_todo(ventana) {
+            ALTO_MINIMO_DEL_CUERPO
+        } else {
+            ALTO_DEL_CUERPO
+        };
+        if libre < banda.alto().saturating_add(del_cuerpo) {
+            banda = Banda::resumida(limitaciones, ventana.width);
         }
-        let [cabecera, area_de_la_banda, cuerpo] = repartir(ventana, banda.alto());
+        // Si queda un solo renglón, es para la Lectura.
+        let alto_de_la_banda = if libre > 1 { banda.alto() } else { 0 };
+        let [cabecera, area_de_la_banda, mut cuerpo] =
+            repartir(ventana, alto_de_la_cabecera, alto_de_la_banda);
         self.cabecera(frame.buffer_mut(), cabecera);
+        let sin_banda = !limitaciones.is_empty() && alto_de_la_banda == 0;
         banda.dibujar(frame.buffer_mut(), area_de_la_banda);
+        if sin_banda && cuerpo.height > 0 && cuerpo.width >= ANCHO_CON_MARCA {
+            pon(frame.buffer_mut(), cuerpo.x, cuerpo.y, "!", Banda::marca());
+            cuerpo.x += 2;
+            cuerpo.width -= 2;
+        }
         if self.proximo_pedido.is_none() {
             frame.render_widget("Leyendo los Sensores...", cuerpo);
         } else {
             self.dibujar_vista(frame, cuerpo);
         }
-        if self.con_ayuda {
+        if let Some(ayuda) = &mut self.ayuda {
             // El ventilador puede quedar tapado, así que no se anima.
             self.rotor.olvidar();
             let marco = Marco::new(ventana, cuerpo, &self.tarjetas);
-            ayuda::dibujar(frame.buffer_mut(), cuerpo, &marco);
+            ayuda.dibujar(frame.buffer_mut(), cabecera.bottom(), cuerpo, &marco);
         }
     }
 
@@ -396,16 +413,15 @@ impl Dashboard {
             acumulado: &self.acumulado,
             nivel: self.nivel,
         };
-        let completa = marco::es_completa(ventana);
-        let marco = if completa {
+        let marco = if es_completa(ventana) {
             Marco::new(ventana, cuerpo, &self.tarjetas)
         } else {
             let ventana = Rect::new(0, 0, ANCHO_COMPLETO, ALTO_COMPLETO);
             let banda = Banda::new(&self.instantanea.limitaciones, ventana.width);
-            let [_, _, cuerpo] = repartir(ventana, banda.alto());
+            let [_, _, cuerpo] = repartir(ventana, 1, banda.alto());
             Marco::new(ventana, cuerpo, &self.tarjetas)
         };
-        self.tablero.medir(completa, &marco);
+        self.tablero.medir(ventana, &marco);
         match self.vista {
             Vista::Tablero => {
                 self.tablero
@@ -428,28 +444,6 @@ impl Dashboard {
         }
     }
 
-    /// Lo que se ve si no entra ni la disposición de ventana chica. El mensaje va aunque las
-    /// Limitaciones no entren enteras.
-    fn falta_ventana(&self, frame: &mut Frame, banda: Banda) {
-        let ventana = frame.area();
-        let texto = format!(
-            "Agrandá la ventana a {ANCHO_MINIMO}x{ALTO_MINIMO} o más: ahora es de {}x{}. q cierra.",
-            ventana.width, ventana.height
-        );
-        let mensaje = Paragraph::new(texto).wrap(Wrap { trim: true });
-        let alto = mensaje.line_count(ventana.width) as u16;
-        let libre = ventana.height.saturating_sub(1 + alto);
-        let [cabecera, area_de_la_banda, cuerpo] = repartir(ventana, banda.alto().min(libre));
-        self.cabecera(frame.buffer_mut(), cabecera);
-        banda.dibujar(frame.buffer_mut(), area_de_la_banda);
-        let medio = Rect {
-            y: cuerpo.y + cuerpo.height.saturating_sub(alto) / 2,
-            height: alto,
-            ..cuerpo
-        };
-        frame.render_widget(mensaje.centered(), medio.intersection(cuerpo));
-    }
-
     /// El escenario va primero para que se lea aunque la terminal sea angosta.
     fn cabecera(&self, buffer: &mut Buffer, area: Rect) {
         if area.is_empty() {
@@ -465,12 +459,21 @@ impl Dashboard {
             let estilo = Style::new().fg(GRAFITO).bg(TINTA_MANDO).bold();
             x = pon(buffer, x, y, &texto, estilo) + 1;
         }
-        x = pon(buffer, x, y, "PCMonitor", nombre) + 2;
-        for (vista, texto) in [
+        let mut vistas = vec![
             (Vista::Tablero, "Tablero"),
             (Vista::EnGrande, "En grande"),
             (Vista::Explorador, "Explorador"),
-        ] {
+        ];
+        let pestanas: u16 = vistas.iter().map(|(_, texto)| ancho(texto) + 2).sum();
+        let titulo = ancho("PCMonitor") + 2;
+        if area.width >= ANCHO_MINIMO || x + titulo + pestanas <= area.right() {
+            x = pon(buffer, x, y, "PCMonitor", nombre) + 2;
+        } else {
+            // Queda la de la vista en la que se está, si entra.
+            let entra = |texto: &str| x + ancho(texto) + 2 <= area.right();
+            vistas.retain(|(vista, texto)| *vista == self.vista && entra(texto));
+        }
+        for (vista, texto) in vistas {
             x = if vista == self.vista {
                 let estilo = Style::new().fg(TINTA_FRIA).bg(GRAFITO).bold();
                 pon(buffer, x, y, &format!("►{texto} "), estilo)
@@ -511,9 +514,9 @@ impl Dashboard {
 }
 
 /// La cabecera, las Limitaciones y el resto.
-fn repartir(ventana: Rect, alto_de_la_banda: u16) -> [Rect; 3] {
+fn repartir(ventana: Rect, alto_de_la_cabecera: u16, alto_de_la_banda: u16) -> [Rect; 3] {
     let partes = [
-        Constraint::Length(1),
+        Constraint::Length(alto_de_la_cabecera),
         Constraint::Length(alto_de_la_banda),
         Constraint::Fill(1),
     ];
@@ -563,13 +566,48 @@ impl Banda {
         }
     }
 
+    /// Todas en un renglón: el texto más completo que entre.
+    fn resumida(limitaciones: &[Limitacion], columnas: u16) -> Self {
+        let sangria = 3;
+        let mut resumen = Self {
+            textos: vec![],
+            marca: "!",
+            sangria,
+        };
+        if limitaciones.is_empty() {
+            return resumen;
+        }
+        let nombre = if limitaciones.len() == 1 {
+            "Limitación"
+        } else {
+            "Limitaciones"
+        };
+        let codigos = limitaciones.iter().map(|l| l.codigo.as_str());
+        let mut codigos: Vec<_> = codigos.collect();
+        codigos.sort_by_key(|codigo| *codigo != Limitacion::SIN_ADMIN);
+        let causas = codigos.into_iter().map(Limitacion::resumen_de);
+        // Si no conoce alguna, solo las cuenta.
+        let causas = causas.collect::<Option<Vec<_>>>().map(|c| c.join(", "));
+        let mut opciones = Vec::from_iter(causas.clone().map(|c| format!("{nombre}: {c}")));
+        opciones.extend(causas);
+        opciones.push(format!("{} {nombre}", limitaciones.len()));
+        opciones.push(limitaciones.len().to_string());
+        let entra = |texto: &String| ancho(texto) + sangria < columnas;
+        let texto = opciones.into_iter().find(entra).unwrap_or_default();
+        resumen.textos = vec![(Paragraph::new(texto), 1)];
+        resumen
+    }
+
+    fn marca() -> Style {
+        Style::new().fg(GRAFITO).bg(FOSFORO_VIVO).bold()
+    }
+
     fn alto(&self) -> u16 {
         self.textos.iter().map(|(_, alto)| alto).sum()
     }
 
     fn dibujar(self, buffer: &mut Buffer, area: Rect) {
         buffer.set_style(area, Style::new().fg(TINTA_MANDO).bg(PISTA_CALOR));
-        let marca = Style::new().fg(GRAFITO).bg(FOSFORO_VIVO).bold();
         let mut y = area.y;
         for (texto, alto) in self.textos {
             let renglones = Rect {
@@ -579,10 +617,10 @@ impl Banda {
                 height: alto,
             };
             let renglones = renglones.intersection(area);
-            if renglones.is_empty() {
+            if y >= area.bottom() {
                 return;
             }
-            pon(buffer, area.x + 1, y, self.marca, marca);
+            pon(buffer, area.x + 1, y, self.marca, Self::marca());
             texto.render(renglones, buffer);
             y += alto;
         }

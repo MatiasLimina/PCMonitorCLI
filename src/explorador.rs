@@ -16,13 +16,20 @@ use crate::fuente::{ClaseDeComponente, Componente, Id, Sensor, TipoDeSensor};
 use crate::lienzo::{SIN_VALOR, acortar, ancho, pon, pon_a_la_derecha, vigas};
 use crate::lista::{self, Lista};
 use crate::marco::{self, Ayuda, Marco, titulo};
-use crate::principales::{Contexto, regla};
+use crate::minimo::{Minimo, encabezado};
+use crate::principales::{Contexto, Principales, regla};
 use crate::tablero::Tablero;
 use crate::tarjetas::nombre_corto;
 
 /// Desde este ancho, los Componentes y los Tipos van en una columna al costado.
 const ANCHO_CON_COSTADO: u16 = 110;
 const COSTADO: u16 = 33;
+/// Con menos ancho, el Tipo y el Componente del filtro no entran al lado de lo escrito.
+const ANCHO_CON_ELEGIDOS: u16 = 64;
+/// Lo que ocupan en la viga "94/240", las separaciones y los bordes.
+const ANCHO_DEL_TITULO: u16 = 17;
+/// Sin marco, lo que ocupan la barra, el cursor y por cuál Sensor va.
+const ANCHO_DE_LA_CUENTA: u16 = 12;
 /// Lo que se puede escribir en el filtro.
 const LETRAS: usize = 38;
 /// Lo que ocupan los Tipos de sensor con "Todos" y los bordes.
@@ -84,6 +91,14 @@ impl<'a> Grupo<'a> {
         }
         for subcomponente in &componente.subcomponentes {
             Self::agregar(grupos, de, clase, &hijos, subcomponente);
+        }
+    }
+
+    /// `None` si no tiene tarjeta.
+    fn principales<'c>(&self, contexto: &Contexto<'c>) -> Option<Principales<'c>> {
+        match self.de {
+            Raiz::Tarjeta(posicion) => Some(contexto.principales(posicion)),
+            Raiz::SinTarjeta(_) => None,
         }
     }
 
@@ -401,8 +416,7 @@ impl Explorador {
         }
         let zona = marco.zona;
         if !marco::se_distingue(zona) {
-            let aviso = "Falta lugar: agrandá la ventana";
-            pon(buffer, zona.x, zona.y, aviso, Style::new().fg(TINTA_FRIA));
+            self.sin_marco(buffer, zona, contexto, &grupos, &filas);
             return;
         }
         let con_costado = zona.width >= ANCHO_CON_COSTADO;
@@ -424,8 +438,15 @@ impl Explorador {
 
         let total = filas.len();
         let filas: Vec<_> = filas.into_iter().filter(Fila::coincide).collect();
-        let texto = format!("{} de {total} Sensores", filas.len());
-        titulo(buffer, derecha, &texto, &[EN_SU_PANEL], false);
+        let elegidos = self.tipo_y_componente(derecha.width);
+        // Sin lugar al lado de lo escrito, van en la viga.
+        if let Some(elegidos) = elegidos.filter(|_| derecha.width < ANCHO_CON_ELEGIDOS) {
+            let texto = format!("{}/{total}", filas.len());
+            titulo(buffer, derecha, &texto, &[&elegidos], false);
+        } else {
+            let texto = format!("{} de {total} Sensores", filas.len());
+            titulo(buffer, derecha, &texto, &[EN_SU_PANEL], false);
+        }
         self.renglon_del_filtro(buffer, derecha, con_costado);
         let resto = Rect {
             y: derecha.y + 2,
@@ -447,6 +468,77 @@ impl Explorador {
             return;
         }
         self.tabla(buffer, resto, contexto, &grupos, &filas, tablero);
+    }
+
+    /// El Tipo y el Componente por los que se filtra, para la viga de un panel de ese ancho.
+    /// `None` si no se filtra por ninguno.
+    fn tipo_y_componente(&self, columnas: u16) -> Option<String> {
+        let tipo = self.filtro.tipo.map(TipoDeSensor::nombre);
+        let nombre = self.filtro.componente.as_ref().map(|(_, nombre)| nombre);
+        let caben = columnas.saturating_sub(ANCHO_DEL_TITULO);
+        match (tipo, nombre) {
+            (None, None) => None,
+            (Some(tipo), None) => Some(acortar(tipo, caben)),
+            (None, Some(nombre)) => Some(nombre_corto(nombre, caben)),
+            (Some(tipo), Some(nombre)) => {
+                // Se reparten el lugar.
+                let nombre = nombre_corto(nombre, caben.saturating_sub(ancho(tipo) + 2).max(8));
+                let tipo = acortar(tipo, caben.saturating_sub(ancho(&nombre) + 2));
+                Some(format!("{tipo}, {nombre}"))
+            }
+        }
+    }
+
+    /// Donde no se distingue un panel: lo escrito y un renglón por Sensor. Con uno solo, el
+    /// Sensor elegido.
+    fn sin_marco(
+        &mut self,
+        buffer: &mut Buffer,
+        zona: Rect,
+        contexto: &Contexto,
+        grupos: &[Grupo],
+        filas: &[Fila],
+    ) {
+        let filas: Vec<_> = filas.iter().filter(|fila| fila.coincide()).collect();
+        let elegido = self.lista.posicion(&self.hallados);
+        let mut area = zona;
+        if area.height > 1 {
+            // Si no entra todo, se ve lo último que se escribió.
+            let caben = usize::from(area.width.saturating_sub(ANCHO_DE_LA_CUENTA));
+            let escrito = &self.filtro.texto;
+            let sobran = escrito.chars().count().saturating_sub(caben);
+            let escrito: String = escrito.chars().skip(sobran).collect();
+            let cursor = if self.escribiendo { "█" } else { "" };
+            let mut texto = format!("/ {escrito}{cursor}");
+            let lugar = area
+                .width
+                .saturating_sub(ancho(&texto) + ANCHO_DE_LA_CUENTA);
+            if let Some(elegidos) = self.tipo_y_componente(lugar + ANCHO_DEL_TITULO)
+                && lugar >= 8
+            {
+                texto += &format!(" {elegidos}");
+            }
+            encabezado(buffer, area, &texto, elegido, filas.len());
+            area.y += 1;
+            area.height -= 1;
+        }
+        self.lista.medir(area.height);
+        if filas.is_empty() {
+            let aviso = Paragraph::new(self.filtro.sin_resultados());
+            aviso
+                .style(Style::new().fg(TINTA_FRIA))
+                .wrap(Wrap { trim: true })
+                .render(area, buffer);
+            return;
+        }
+        let desde = lista::desde(elegido, filas.len(), area.height);
+        for ((i, fila), lugar) in filas.iter().enumerate().skip(desde).zip(area.rows()) {
+            let sensor = fila.sensor;
+            let principales = grupos[fila.grupo].principales(contexto);
+            let motivo = principales.map_or("sin Lectura", |p| p.motivo_de(sensor));
+            let minimo = Minimo::de_una_lista(&sensor.nombre, sensor, motivo, elegido == Some(i));
+            minimo.dibujar(buffer, lugar, contexto.acumulado);
+        }
     }
 
     /// Lo escrito. Sin la columna del costado, dice también el Tipo y el Componente.
@@ -481,7 +573,7 @@ impl Explorador {
             pon(buffer, x + 4, y, &ayuda, base.fg(TINTA_APOYO));
         }
         let x = x + columnas + 2;
-        if con_costado || x >= fin {
+        if con_costado || x >= fin || lugar.width < ANCHO_CON_ELEGIDOS {
             return;
         }
         let tipo = self
@@ -673,14 +765,9 @@ impl Explorador {
                 pon(buffer, fila.x + 1, fila.y, &titulo, estilo);
                 continue;
             };
-            let (motivo, fijo) = match grupo.de {
-                Raiz::Tarjeta(posicion) => {
-                    let principales = contexto.principales(posicion);
-                    let fijo = tablero.en_su_panel(&principales, sensor);
-                    (principales.motivo_de(sensor), fijo)
-                }
-                Raiz::SinTarjeta(_) => ("sin Lectura", false),
-            };
+            let principales = grupo.principales(contexto);
+            let motivo = principales.map_or("sin Lectura", |p| p.motivo_de(sensor));
+            let fijo = principales.is_some_and(|p| tablero.en_su_panel(&p, sensor));
             let elegido = es_el_elegido(sensor);
             if elegido {
                 buffer.set_style(fila, Style::new().bg(FILA_ACTIVA));
@@ -812,13 +899,20 @@ impl Columnas {
         let tipo = sensor.tipo;
         let (numero, color) = match sensor.lectura {
             Some(lectura) => (tipo.numero(lectura), familia(tipo).vivo),
+            // Sin la columna del Mín, la causa va pegada y le saca lugar al nombre.
+            None if self.min.is_none() => (format!("{SIN_VALOR} {motivo}"), CIEGO),
             None => (SIN_VALOR.into(), CIEGO),
         };
         let estilo = Style::new().fg(color).bold();
-        pon_a_la_derecha(buffer, self.lectura, y, &numero, estilo);
+        let corrida = if sensor.lectura.is_none() && self.min.is_none() {
+            8
+        } else {
+            0
+        };
+        pon_a_la_derecha(buffer, self.lectura + corrida, y, &numero, estilo);
 
         // Una Lectura muy larga le saca lugar al nombre.
-        let fin = self.lectura.saturating_sub(ancho(&numero) + 1);
+        let fin = (self.lectura + corrida).saturating_sub(ancho(&numero) + 1);
         let fin = self.tipo.map_or(fin, |tipo| tipo - 1);
         let nombre = acortar(&sensor.nombre, fin.saturating_sub(self.nombre));
         let estilo = if elegido {
@@ -836,10 +930,9 @@ impl Columnas {
             pon(buffer, self.lectura + 1, y, tipo.unidad(), ciego);
             let cambio = acumulado.cambio(sensor).map_or("", |(marca, _)| marca);
             pon(buffer, self.lectura + 6, y, cambio, apoyo.bold());
-        } else if extremos.is_none() {
+        } else if extremos.is_none() && self.min.is_some() {
             // Ocupa también el lugar del Mín y el Máx.
-            let fin = self.min.map_or(self.lectura + 8, |_| self.max + 9);
-            let motivo = acortar(motivo, fin - self.lectura - 1);
+            let motivo = acortar(motivo, self.max + 8 - self.lectura);
             pon(buffer, self.lectura + 1, y, &motivo, ciego);
         }
         let Some((extremos, min)) = extremos.zip(self.min) else {
