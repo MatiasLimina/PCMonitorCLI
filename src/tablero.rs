@@ -24,6 +24,11 @@ const DESHACER_HASTA: usize = 50;
 /// Lo que ocupa como mucho el nombre de un Componente en un aviso.
 const NOMBRE_EN_AVISO: u16 = 24;
 
+/// El rótulo y la cifra mediana.
+const ALTO_MEDIANO: u16 = 6;
+/// Los renglones de aire de un panel angosto: antes de la cifra y a los lados de la regla.
+const AIRE_DEL_ANGOSTO: u16 = 3;
+
 /// Lo que cambia los paneles, que necesita la ventana completa.
 enum Cambio {
     Mover { adelante: bool },
@@ -68,6 +73,10 @@ pub struct Tablero {
     /// El alto que hay para los paneles, sin el borde de abajo. En una ventana chica, el que
     /// habría en la completa más chica.
     alto: u16,
+    /// Las columnas que hay para un aviso.
+    ancho_del_aviso: u16,
+    /// Si la ventana del último dibujo tenía menos de 80x24.
+    minima: bool,
     /// Qué pasó con la última tecla, si nadie lo mostró todavía.
     aviso: Option<String>,
     /// Si el usuario cambió algo desde que se abrió la app.
@@ -88,6 +97,8 @@ impl Default for Tablero {
             arriba: None,
             completo: true,
             alto: u16::MAX,
+            ancho_del_aviso: ANCHO_COMPLETO,
+            minima: false,
             aviso: None,
             tocado: false,
             acomodado: false,
@@ -221,27 +232,33 @@ impl Tablero {
         let id = eleccion.sensor.id.clone();
         let elegido = eleccion.clone();
         // Lo que se acorta es el nombre del Sensor, no qué pasó con él.
-        let columnas = if self.completo {
-            ANCHO_COMPLETO
-        } else {
-            marco::ANCHO_MINIMO
-        };
+        let columnas = self.ancho_del_aviso;
         let decir = |que_paso: String| {
             let caben = columnas.saturating_sub(ancho(&que_paso) + 4);
+            if caben == 0 {
+                return que_paso.trim_start().into();
+            }
             format!("\"{}\"{que_paso}", elegido.nombre_en(caben))
         };
         let panel = nombre(contexto.tarjetas, tarjeta);
+        // En una ventana angosta, el nombre del Sensor dice más que el del panel.
+        let angosta = columnas < marco::ANCHO_MINIMO;
+        let (en_el_panel, del_panel) = if angosta {
+            ("en su panel".to_string(), "de su panel".to_string())
+        } else {
+            (format!("en el panel {panel}"), format!("del panel {panel}"))
+        };
         let principales = contexto.principales(tarjeta);
         let ya_estaba = self.en_su_panel(&principales, &eleccion.sensor);
         // En una ventana chica el panel se ve arriba, aunque no esté en el tablero.
         let con_panel = self.acomodo.tiene(tarjeta) || !self.completo;
         if con_panel && principales.es_principal(&eleccion.sensor) {
-            self.avisar(decir(format!(" siempre está en el panel {panel}")));
+            self.avisar(decir(format!(" siempre está {en_el_panel}")));
             return;
         }
         if con_panel && ya_estaba {
             self.aplicar(self.acomodo.sin_fijado(&id));
-            self.avisar(decir(format!(" salió del panel {panel}")));
+            self.avisar(decir(format!(" salió {del_panel}")));
             return;
         }
         let mut nuevo = if con_panel {
@@ -256,10 +273,12 @@ impl Tablero {
         if self.entra(&nuevo) && nuevo.alto_del_panel(tarjeta) <= self.alto {
             self.aplicar(nuevo);
             self.avisar(decir(match (con_panel, ya_estaba) {
-                (true, _) => format!(" quedó en el panel {panel}"),
+                (true, _) => format!(" quedó {en_el_panel}"),
                 (false, true) => format!(" ya estaba. {panel} entró al tablero"),
                 (false, false) => format!(" fijado. {panel} entró al tablero"),
             }));
+        } else if self.minima {
+            self.avisar("No entran más en su panel");
         } else if con_panel {
             self.avisar("No hay alto para fijarlo: agrandá la ventana");
         } else {
@@ -283,9 +302,14 @@ impl Tablero {
             if self.completo {
                 self.cambiar(cambio, contexto);
             } else {
-                self.avisar(format!(
-                    "Para acomodar paneles, la ventana necesita {ANCHO_COMPLETO}x{ALTO_COMPLETO}"
-                ));
+                let tamano = format!("{ANCHO_COMPLETO}x{ALTO_COMPLETO}");
+                let largo = format!("Para acomodar paneles, la ventana necesita {tamano}");
+                let entra = ancho(&largo) + 2 <= self.ancho_del_aviso;
+                self.avisar(if entra {
+                    largo
+                } else {
+                    format!("Se acomoda desde {tamano}")
+                });
             }
             return None;
         }
@@ -459,10 +483,13 @@ impl Tablero {
 
     /// Se fija cuánto lugar hay para los paneles. Hace falta también desde las otras vistas,
     /// que pueden fijar un Sensor. `marco` es el de la ventana completa.
-    pub fn medir(&mut self, completo: bool, marco: &Marco) {
-        self.completo = completo;
-        if !completo {
+    pub fn medir(&mut self, ventana: Rect, marco: &Marco) {
+        self.completo = marco::es_completa(ventana);
+        self.minima = !marco::entra_todo(ventana);
+        self.ancho_del_aviso = ANCHO_COMPLETO;
+        if !self.completo {
             self.menu = None;
+            self.ancho_del_aviso = ventana.width.min(marco::ANCHO_MINIMO);
         }
         // Una fila sola va siempre, aunque quede corta.
         self.alto = marco.zona.height.saturating_sub(1).max(ALTO_DE_FILA);
@@ -737,13 +764,7 @@ impl<'a> Interior<'a> {
 
     /// El diseño depende del tamaño, nunca del foco: al enfocar cambia solo la luz.
     fn dibujar(&self, buffer: &mut Buffer, lugar: Rect, rotor: &mut Rotor) {
-        let margen = if lugar.width >= 46 { 2 } else { 1 };
-        let area = Rect {
-            x: lugar.x + 1 + margen,
-            y: lugar.y + 1,
-            width: lugar.width.saturating_sub(2 + 2 * margen),
-            height: lugar.height.saturating_sub(2),
-        };
+        let area = Self::adentro(lugar);
         let Some((cifra, mut renglones)) = self.separar_la_cifra() else {
             self.sin_cifra(buffer, area);
             return;
@@ -822,7 +843,76 @@ impl<'a> Interior<'a> {
             area.y += 2;
             area.height -= 2;
         }
-        self.filas(buffer, area, &renglones, None);
+        self.filas_o_cuantas_faltan(buffer, area, &renglones, None);
+    }
+
+    /// El alto en el que un panel angosto muestra todo, con aire y los bordes.
+    pub fn alto_angosto(&self) -> u16 {
+        let filas = self.renglones().len().saturating_sub(1) as u16;
+        2 + ALTO_MEDIANO + 1 + AIRE_DEL_ANGOSTO + filas
+    }
+
+    /// Para un panel angosto: la cifra, la regla y las filas, una debajo de la otra. Si falta
+    /// alto, primero se va la regla y después las filas. `lugar` incluye los bordes.
+    pub fn dibujar_angosto(&self, buffer: &mut Buffer, lugar: Rect, rotor: &mut Rotor) {
+        let mut area = Self::adentro(lugar);
+        let Some((cifra, renglones)) = self.separar_la_cifra() else {
+            self.sin_cifra(buffer, area);
+            return;
+        };
+        let filas = renglones.len() as u16;
+        let entra = |talla: Talla, abajo: u16| {
+            let principales = &self.principales;
+            principales.ancho_reservado(cifra.sensor, cifra.lectura, talla) + 8 <= area.width
+                && talla.alto() + 1 + abajo <= area.height
+        };
+        let talla = if entra(Talla::MEDIANA, filas + 1) {
+            Talla::MEDIANA
+        } else if entra(Talla::CHICA, 0) {
+            Talla::CHICA
+        } else {
+            let mut todas = vec![cifra.renglon];
+            todas.extend(renglones);
+            self.filas_o_cuantas_faltan(buffer, area, &todas, Some(cifra.sensor));
+            return;
+        };
+        // El rótulo va arriba de la cifra.
+        let alto = talla.alto() + 1;
+        let sobra = (area.height - alto).checked_sub(filas + 1);
+        let aire = sobra.unwrap_or(0).min(AIRE_DEL_ANGOSTO);
+        let bajar = |area: &mut Rect, cuanto: u16| {
+            area.y += cuanto;
+            area.height -= cuanto;
+        };
+        bajar(&mut area, u16::from(aire == AIRE_DEL_ANGOSTO));
+        self.bloque(buffer, area, &cifra, talla, rotor);
+        bajar(&mut area, alto);
+        if sobra.is_some() {
+            bajar(&mut area, u16::from(aire >= 2));
+            self.regla(buffer, Rect { height: 1, ..area }, &cifra);
+            bajar(&mut area, 1 + u16::from(aire >= 1));
+        }
+        if area.height > 0 {
+            self.filas_o_cuantas_faltan(buffer, area, &renglones, None);
+        } else if filas > 0 {
+            let viga = Rect {
+                y: lugar.bottom() - 1,
+                height: 1,
+                ..lugar
+            };
+            marco::titulo_simple(buffer, viga, &format!("{filas} más: Enter"));
+        }
+    }
+
+    /// Un panel sin los bordes ni el margen.
+    fn adentro(lugar: Rect) -> Rect {
+        let margen = if lugar.width >= 46 { 2 } else { 1 };
+        Rect {
+            x: lugar.x + 1 + margen,
+            y: lugar.y + 1,
+            width: lugar.width.saturating_sub(2 + 2 * margen),
+            height: lugar.height.saturating_sub(2),
+        }
     }
 
     /// Para un panel ancho y bajo: la cifra a la izquierda, las filas a la derecha y la

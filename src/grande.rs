@@ -8,7 +8,9 @@ use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
-use crate::colores::{CHAPA, CIEGO, FOSFORO_VIVO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia};
+use crate::colores::{
+    CHAPA, CIEGO, FOSFORO_VIVO, GRAFITO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia,
+};
 use crate::desplegable::{Desplegable, cuantos};
 use crate::fuente::{Papel, Sensor};
 use crate::historial;
@@ -16,7 +18,8 @@ use crate::instrumentos;
 use crate::lienzo::{
     SIN_VALOR, Talla, aclarar_borde, acortar, ancho, cifras, pon, pon_a_la_derecha, vigas,
 };
-use crate::marco::{self, Ayuda, Marco, titulo, titulo_simple};
+use crate::marco::{self, ANCHO_MINIMO, Ayuda, Marco, titulo, titulo_simple};
+use crate::minimo::{Minimo, lectura_en};
 use crate::principales::{
     Contexto, Eleccion, Principales, con_articulo, con_origen, nombre_en, papeles, sin_sensor,
 };
@@ -28,6 +31,11 @@ use crate::ventilador::Rotor;
 const ANCHO_DE_LA_CIFRA: u16 = 32;
 /// Lo que suma el renglón de la lista cerrada, que comparte un borde.
 const ALTO_DEL_RENGLON: u16 = 2;
+/// Entran "System Fan #1", cuatro cifras y el cambio al lado de las aspas.
+const ANCHO_DE_UN_INSTRUMENTO: u16 = 38;
+/// En una ventana angosta, desde este alto los instrumentos van debajo de la cifra: los dos, el
+/// renglón de la lista y otro tanto para ella.
+const ALTO_APILADO: u16 = 28;
 
 /// Qué Componente se ve.
 pub enum Sujeto {
@@ -227,15 +235,20 @@ impl Grande {
             tarjetas.dibujar(buffer, pie, enfocada, estado, &contexto);
         }
         let zona = marco.zona;
-        if !marco::se_distingue(zona) {
-            let aviso = "Falta lugar: agrandá la ventana";
-            pon(buffer, zona.x, zona.y, aviso, Style::new().fg(TINTA_FRIA));
-            marco.barra(buffer, self.ayudas(contexto, false, false, al_explorador));
-            return;
-        }
         let principales = self.sujeto.principales(contexto);
         let posicion = self.sujeto.posicion();
         let cifra = en_la_cifra(self.elecciones.get(&posicion), &principales);
+        if !marco::se_distingue(zona) {
+            if let Some(lista) = &mut self.lista {
+                lista.dibujar_sin_marco(buffer, zona, &principales);
+                marco.barra(buffer, ayudas_de_la_lista(cifra.elegida));
+            } else {
+                sin_marco(buffer, zona, posicion, &principales, cifra);
+                let ayudas = self.ayudas(contexto, false, cifra.elegida, al_explorador);
+                marco.barra(buffer, ayudas);
+            }
+            return;
+        }
         let margen = if zona.width >= 120 { 4 } else { 2 };
         if let Some(lista) = &mut self.lista {
             // En una ventana chica, el ancho que piden los nombres.
@@ -253,7 +266,7 @@ impl Grande {
             aclarar_borde(buffer, derecha, TINTA_APOYO);
             if !izquierda.is_empty() {
                 titulo_de_la_cifra(buffer, izquierda, posicion, &principales, cifra, false);
-                dibujar_cifra(buffer, izquierda, margen, &principales, cifra);
+                dibujar_cifra(buffer, adentro(izquierda, margen), &principales, cifra);
             }
             let en_su_panel = |sensor: &Sensor| tablero.en_su_panel(&principales, sensor);
             lista.dibujar(buffer, derecha, &principales, cifra.sensor, en_su_panel);
@@ -261,20 +274,24 @@ impl Grande {
             return;
         }
 
-        let hay_lugar = zona.height >= instrumentos::ALTO_MINIMO;
+        let angosta = zona.width < ANCHO_MINIMO;
+        let hay_lugar = if angosta {
+            zona.width >= ANCHO_DE_UN_INSTRUMENTO && zona.height >= ALTO_APILADO
+        } else {
+            zona.height >= instrumentos::ALTO_MINIMO
+        };
         let instrumentos = if hay_lugar {
             instrumentos::elegir(&principales, cifra.sensor)
         } else {
             vec![]
         };
-        let (mut izquierda, mut derecha) = partir(
-            zona,
-            if instrumentos.is_empty() {
-                1
-            } else {
-                ancho_de_los_instrumentos(zona)
-            },
-        );
+        let (mut izquierda, mut derecha) = if instrumentos.is_empty() {
+            partir(zona, 1)
+        } else if angosta {
+            apilar(zona)
+        } else {
+            partir(zona, ancho_de_los_instrumentos(zona))
+        };
         // Al pie de los instrumentos o, si no hay, de la cifra.
         let renglon = (zona.height >= instrumentos::ALTO_MINIMO + ALTO_DEL_RENGLON).then(|| {
             let arriba = if instrumentos.is_empty() {
@@ -294,7 +311,7 @@ impl Grande {
         vigas(buffer, &bordes.chain([izquierda]).collect::<Vec<_>>());
         aclarar_borde(buffer, izquierda, TINTA_APOYO);
         titulo_de_la_cifra(buffer, izquierda, posicion, &principales, cifra, true);
-        dibujar_cifra(buffer, izquierda, margen, &principales, cifra);
+        dibujar_cifra(buffer, adentro(izquierda, margen), &principales, cifra);
         for (instrumento, lugar) in instrumentos.iter().zip(lugares) {
             let texto = instrumento.titulo(lugar.width.saturating_sub(6));
             titulo_simple(buffer, lugar, texto);
@@ -446,8 +463,23 @@ fn lista_cerrada(buffer: &mut Buffer, lugar: Rect, mas: usize) {
 /// Lo que ocupa la columna de los instrumentos.
 fn ancho_de_los_instrumentos(zona: Rect) -> u16 {
     let tercio = (f64::from(zona.width) * 0.34).round() as u16;
-    // Entran "System Fan #1", cuatro cifras y el cambio al lado de las aspas.
-    tercio.max(38)
+    tercio.max(ANCHO_DE_UN_INSTRUMENTO)
+}
+
+/// Separa de la cifra lo de abajo, para los instrumentos. Comparten el borde.
+fn apilar(zona: Rect) -> (Rect, Rect) {
+    let minimo = instrumentos::ALTO_MINIMO + ALTO_DEL_RENGLON;
+    let alto = (zona.height / 2).max(minimo);
+    let arriba = Rect {
+        height: zona.height - alto + 1,
+        ..zona
+    };
+    let abajo = Rect {
+        y: arriba.bottom() - 1,
+        height: alto,
+        ..zona
+    };
+    (arriba, abajo)
 }
 
 /// Separa de la cifra una columna de ese ancho. Comparten el borde.
@@ -475,28 +507,102 @@ fn ayudas_de_la_lista(elegida: bool) -> Vec<Ayuda> {
     ])
 }
 
-/// La cifra gigante, con qué mide arriba y el historial abajo.
-fn dibujar_cifra(
+/// Un panel sin los bordes ni el margen de los costados.
+fn adentro(lugar: Rect, margen: u16) -> Rect {
+    Rect {
+        x: lugar.x + 1 + margen,
+        y: lugar.y + 1,
+        width: lugar.width - 2 - 2 * margen,
+        height: lugar.height - 2,
+    }
+}
+
+/// Donde no se distingue un panel: el Componente y, debajo, su cifra. En dos renglones, el
+/// Sensor y su Lectura; en uno, solo la Lectura con el Componente.
+fn sin_marco(
     buffer: &mut Buffer,
-    lugar: Rect,
-    margen: u16,
+    zona: Rect,
+    posicion: Option<usize>,
     principales: &Principales,
     en_la_cifra: EnLaCifra,
 ) {
-    // Con alto de sobra, un renglón de aire en cada borde.
-    let aire = u16::from(lugar.height >= 22);
-    let area = Rect {
-        x: lugar.x + 1 + margen,
-        y: lugar.y + 1 + aire,
-        width: lugar.width - 2 - 2 * margen,
-        height: lugar.height - 2 - 2 * aire,
+    let tarjeta = principales.tarjeta;
+    let invertido = Style::new().fg(GRAFITO).bg(TINTA_APOYO).bold();
+    let renglon = Rect {
+        height: zona.height.min(1),
+        ..zona
     };
+    let resto = Rect {
+        y: zona.y + renglon.height,
+        height: zona.height - renglon.height,
+        ..zona
+    };
+    let fuerte = Style::new().fg(TINTA_FRIA).bold();
+    let del_componente = Minimo {
+        marca: posicion.map_or("►".into(), |posicion| format!("►{} ", posicion + 1)),
+        estilo_de_la_marca: invertido,
+        nombre: &tarjeta.nombre,
+        acortar: nombre_corto,
+        corto: tarjeta.clase.nombre(),
+        estilo: fuerte,
+        sensor: en_la_cifra.sensor,
+        motivo: motivo(principales, en_la_cifra),
+    };
+    if resto.height == 0 {
+        del_componente.dibujar(buffer, renglon, principales.acumulado);
+        return;
+    }
+    let marca = acortar(&del_componente.marca, zona.width);
+    let x = pon(buffer, zona.x, zona.y, &marca, invertido);
+    let nombre = nombre_corto(&tarjeta.nombre, zona.right() - x);
+    pon(buffer, x, zona.y, &nombre, fuerte);
+    if resto.height == 1 {
+        let del_sensor = Minimo {
+            marca: String::new(),
+            nombre: match en_la_cifra.sensor {
+                Some(sensor) => &sensor.nombre,
+                None => en_la_cifra.papel.map_or("", sin_sensor),
+            },
+            acortar,
+            corto: "",
+            ..del_componente
+        };
+        del_sensor.dibujar(buffer, resto, principales.acumulado);
+    } else {
+        dibujar_cifra(buffer, resto, principales, en_la_cifra);
+    }
+}
+
+/// Por qué la cifra no tiene Lectura.
+fn motivo(principales: &Principales, en_la_cifra: EnLaCifra) -> &'static str {
+    if !principales.tarjeta.presente {
+        return "Este Componente no está";
+    }
+    let motivo = en_la_cifra.papel.map(|papel| principales.motivo(papel));
+    motivo.unwrap_or("sin Lectura")
+}
+
+/// La cifra gigante, con qué mide arriba y el historial abajo. `area` tiene al menos dos
+/// renglones.
+fn dibujar_cifra(
+    buffer: &mut Buffer,
+    mut area: Rect,
+    principales: &Principales,
+    en_la_cifra: EnLaCifra,
+) {
+    // Con los bordes.
+    let alto_del_panel = area.height + 2;
+    // Con alto de sobra, un renglón de aire en cada borde.
+    let aire = u16::from(alto_del_panel >= 22);
+    area.y += aire;
+    area.height -= 2 * aire;
     rotulo(buffer, area, en_la_cifra);
     let mut y = area.y + 1;
     let principal = papeles(principales.tarjeta.clase).first();
     if let (Some(falta), Some(esta)) = (principal, en_la_cifra.papel)
         && *falta != esta
         && !en_la_cifra.pedida
+        && area.height > 2
     {
         let aviso = aviso_de_reemplazo(principales, *falta, esta, area.width);
         pon(buffer, area.x, y, &aviso, Style::new().fg(TINTA_FRIA));
@@ -507,14 +613,11 @@ fn dibujar_cifra(
     let resto = hasta_el_fondo(area, y);
     let vivo = en_la_cifra.sensor.and_then(|s| Some((s, s.lectura?)));
     let alto = match vivo {
-        Some((sensor, lectura)) => cifra(buffer, resto, lugar.height, principales, sensor, lectura),
+        Some((sensor, lectura)) => {
+            cifra(buffer, resto, alto_del_panel, principales, sensor, lectura)
+        }
         None => {
-            let motivo = if principales.tarjeta.presente {
-                let motivo = en_la_cifra.papel.map(|papel| principales.motivo(papel));
-                motivo.unwrap_or("sin Lectura")
-            } else {
-                "Este Componente no está"
-            };
+            let motivo = motivo(principales, en_la_cifra);
             let texto = acortar(&format!("{SIN_VALOR}  {motivo}"), area.width);
             pon(buffer, area.x, y, &texto, Style::new().fg(TINTA_FRIA));
             1
@@ -523,7 +626,7 @@ fn dibujar_cifra(
     let Some(sensor) = en_la_cifra.sensor else {
         return;
     };
-    let separacion = u16::from(lugar.height >= 20);
+    let separacion = u16::from(alto_del_panel >= 20);
     let abajo = hasta_el_fondo(area, y + alto + separacion);
     // La línea ya dice el Mín y el Máx. Si no entra, quedan en la regla.
     if !historial::dibujar(buffer, abajo, sensor, principales) && abajo.height > 0 {
@@ -606,10 +709,10 @@ fn cifra(
     let numero = sensor.tipo.numero(lectura);
     let unidad = sensor.tipo.unidad();
     let cambio = principales.acumulado.cambio(sensor);
-    // Al lado van la unidad y el cambio; abajo, al menos la regla.
+    // Al lado van la unidad y el cambio; abajo, la regla, que sale antes que la cifra.
     let entra = |talla: &Talla| {
         principales.ancho_reservado(sensor, lectura, *talla) + 10 <= area.width
-            && talla.alto() < area.height
+            && talla.alto() <= area.height
     };
     // Las grandes, solo si dejan más de la mitad del alto para el historial.
     let grandes = [Talla::GIGANTE, Talla::GRANDE, Talla::MEDIANA].into_iter();
@@ -617,7 +720,8 @@ fn cifra(
     let talla = comodas.find(entra).or(Some(Talla::CHICA).filter(entra));
     let Some(talla) = talla else {
         let marca = cambio.map_or("", |(marca, _)| marca);
-        let texto = acortar(&format!("{numero} {unidad} {marca}"), area.width);
+        let texto = lectura_en(sensor, lectura, marca, area.width);
+        let texto = texto.unwrap_or("…".into());
         let estilo = Style::new().fg(FOSFORO_VIVO).bold();
         pon(buffer, area.x, area.y, &texto, estilo);
         return 1;

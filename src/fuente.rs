@@ -253,6 +253,16 @@ impl Limitacion {
         )
     }
 
+    /// En pocas palabras, si la app conoce ese código.
+    pub fn resumen_de(codigo: &str) -> Option<&'static str> {
+        match codigo {
+            Self::SIN_ADMIN => Some("sin permisos"),
+            Self::DRIVER_NO_INSTALADO => Some("falta PawnIO"),
+            Self::DRIVER_NO_RESPONDE => Some("PawnIO no responde"),
+            _ => None,
+        }
+    }
+
     fn new(codigo: &str, texto: &str) -> Self {
         Self {
             codigo: codigo.into(),

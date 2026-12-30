@@ -93,7 +93,7 @@ El recuadro chico al pie del Tablero, con el número y la Lectura principal de u
 _Avoid_: Placa, ficha
 
 **Ventana chica**:
-Una ventana de al menos 80x24 que no llega a 120 columnas o a 34 filas. El Tablero muestra un solo Componente arriba y los demás en Tiras, y los Paneles no se acomodan; fijar Sensores sí se puede.
+Una ventana que no llega a 120 columnas o a 34 filas, por chica que sea. El Tablero muestra un solo Componente arriba y los demás en Tiras, y los Paneles no se acomodan; fijar Sensores sí se puede. Por debajo de 80x24 muestra menos cosas, pero nunca una Lectura cortada.
 _Avoid_: Modo compacto, reducido
 
 **Tira**:

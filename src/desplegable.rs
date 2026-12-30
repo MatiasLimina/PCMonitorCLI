@@ -12,6 +12,7 @@ use crate::instrumentos;
 use crate::lienzo::{SIN_VALOR, acortar, ancho, pon, pon_a_la_derecha};
 use crate::lista::{self, Lista};
 use crate::marco::titulo;
+use crate::minimo::{Minimo, encabezado};
 use crate::principales::{Dato, Principales, con_origen, nombre_en};
 
 /// Lo que ocupan, a la derecha del nombre, la unidad y el cambio con sus separaciones.
@@ -128,6 +129,39 @@ impl Desplegable {
         principales.sensor(elegido)
     }
 
+    /// Donde no se distingue un panel: un renglón por Sensor, sin los títulos de los grupos.
+    pub fn dibujar_sin_marco(
+        &mut self,
+        buffer: &mut Buffer,
+        zona: Rect,
+        principales: &Principales,
+    ) {
+        let elegido = self.lista.posicion(&self.filas);
+        let mut area = zona;
+        if area.height > 2 {
+            let texto = format!("▾ {}", cuantos(self.filas.len()));
+            encabezado(buffer, area, &texto, elegido, self.filas.len());
+            area.y += 1;
+            area.height -= 1;
+        }
+        self.lista.medir(area.height);
+        if self.filas.is_empty() {
+            let motivo = acortar(sin_sensores(principales), area.width);
+            if area.height > 0 {
+                pon(buffer, area.x, area.y, &motivo, Style::new().fg(CIEGO));
+            }
+            return;
+        }
+        let desde = lista::desde(elegido, self.filas.len(), area.height);
+        let renglones: Vec<_> = renglones(principales).collect();
+        for ((i, renglon), fila) in renglones.iter().enumerate().skip(desde).zip(area.rows()) {
+            let nombre = con_origen(&renglon.nombre, renglon.origen);
+            let motivo = principales.motivo_de(renglon.sensor);
+            let minimo = Minimo::de_una_lista(&nombre, renglon.sensor, motivo, elegido == Some(i));
+            minimo.dibujar(buffer, fila, principales.acumulado);
+        }
+    }
+
     /// `lugar` incluye los bordes, ya dibujados.
     pub fn dibujar(
         &mut self,
@@ -148,12 +182,7 @@ impl Desplegable {
         self.lista.medir(area.height);
         let ciego = Style::new().fg(CIEGO);
         if self.filas.is_empty() {
-            let motivo = if principales.tarjeta.presente {
-                "Este Componente no tiene Sensores"
-            } else {
-                "Este Componente no está"
-            };
-            let motivo = acortar(motivo, area.width - 1);
+            let motivo = acortar(sin_sensores(principales), area.width - 1);
             pon(buffer, area.x + 1, area.y, &motivo, ciego);
             return;
         }
@@ -191,6 +220,15 @@ impl Desplegable {
             }
         }
         desplazamiento(buffer, area, desde, filas.len());
+    }
+}
+
+/// Lo que se dice si no hay ninguno.
+fn sin_sensores(principales: &Principales) -> &'static str {
+    if principales.tarjeta.presente {
+        "Este Componente no tiene Sensores"
+    } else {
+        "Este Componente no está"
     }
 }
 

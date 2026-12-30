@@ -339,15 +339,15 @@ impl<'a> Principales<'a> {
         // Sin permisos, el driver tampoco anda.
         let causas: &[_] = match necesita(self.tarjeta.clase, papel) {
             Requisito::Ninguno => &[],
-            Requisito::Permisos => &[(Limitacion::SIN_ADMIN, "sin permisos")],
+            Requisito::Permisos => &[Limitacion::SIN_ADMIN],
             Requisito::Driver => &[
-                (Limitacion::SIN_ADMIN, "sin permisos"),
-                (Limitacion::DRIVER_NO_INSTALADO, "falta PawnIO"),
-                (Limitacion::DRIVER_NO_RESPONDE, "PawnIO no responde"),
+                Limitacion::SIN_ADMIN,
+                Limitacion::DRIVER_NO_INSTALADO,
+                Limitacion::DRIVER_NO_RESPONDE,
             ],
         };
-        let causa = causas.iter().find(|(codigo, _)| vigente(codigo));
-        causa.map(|(_, texto)| *texto)
+        let causa = causas.iter().find(|codigo| vigente(codigo));
+        causa.and_then(|codigo| Limitacion::resumen_de(codigo))
     }
 
     /// El ancho no cambia porque la Lectura gane o pierda un dígito dentro de lo visto.
@@ -451,6 +451,9 @@ impl<'a> Principales<'a> {
             }
         };
         let (min, max) = (texto("Mín", extremos.min), texto("Máx", extremos.max));
+        if ancho(&min) + ancho(&max) >= area.width {
+            return;
+        }
         let ciego = Style::new().fg(CIEGO);
         let x = pon(buffer, area.x, area.y, &min, ciego) + 1;
         pon_a_la_derecha(buffer, area.right(), area.y, &max, ciego);

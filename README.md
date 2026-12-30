@@ -55,7 +55,7 @@ Bajá la app solo de este repo. Si no confiás en el script, abrilo antes de cor
 
 ## Uso
 
-La ventana tiene que ser de 80x24 (columnas por filas) o más. El tablero completo se ve desde 120x34; con menos, cambia como dice [Ventana chica](#ventana-chica).
+Anda en una ventana de cualquier tamaño. El tablero completo se ve desde 120x34 (columnas por filas); con menos, cambia como dice [Ventana chica](#ventana-chica).
 
 La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada por cada GPU, CPU, placa y disco, y una para toda la RAM. El número no cambia hasta cerrar la app. El amarillo marca la cifra del panel elegido y las Limitaciones; los demás colores dicen qué mide cada Sensor. Ninguno indica peligro.
 
@@ -81,7 +81,7 @@ La app abre en el tablero, con la GPU y el CPU. Al pie hay una tarjeta numerada 
 | `?` | Abre la ayuda, con todas las teclas y qué quiere decir cada color |
 | `q`, `Ctrl+C` | Cierran la app. Mientras escribís el filtro del explorador, solo `Ctrl+C` |
 
-Abajo de todo están las teclas de cada vista. Si no entran todas, `?` queda siempre a la vista, salvo mientras escribís el filtro del explorador, que la toma como texto, y en el menú de `n`. La ayuda se cierra con `Esc`, `Enter` o `?`; mientras está abierta solo funcionan además `g`, `q` y `Ctrl+C`.
+Abajo de todo están las teclas de cada vista. Si no entran todas, `?` queda siempre a la vista, salvo mientras escribís el filtro del explorador, que la toma como texto, y en el menú de `n`. La ayuda se cierra con `Esc`, `Enter` o `?`; mientras está abierta solo funcionan además `g`, `q` y `Ctrl+C`. Si no entra entera, se recorre con `↑` `↓`, `RePág`, `AvPág`, `Inicio` y `Fin`.
 
 En grande se ven una sola cifra, gigante, y la línea de sus últimas 60 Lecturas, entre el Mín y el Máx. Donde faltó la Lectura, la línea se corta. Ahí, `Tab`, `←` `→` y los números pasan a otro Componente sin volver al tablero. El historial no se guarda: se pierde al cerrar la app.
 
@@ -114,7 +114,7 @@ Un Sensor fijado se suma al final de su panel; si el panel no está en el tabler
 
 ### Ventana chica
 
-Entre 80x24 y 120x34, el tablero muestra un Componente arriba, con todos sus datos, y los demás en tiras de uno o dos renglones. Si las tiras no entran todas, dice cuántas faltan de cada lado.
+Con menos de 120x34, el tablero muestra un Componente arriba, con todos sus datos, y los demás en tiras de uno o dos renglones. Si las tiras no entran todas, dice cuántas faltan de cada lado.
 
 | Tecla | En el tablero de una ventana chica |
 |---|---|
@@ -124,7 +124,15 @@ Entre 80x24 y 120x34, el tablero muestra un Componente arriba, con todos sus dat
 
 Las teclas que acomodan los paneles no cambian nada ahí: avisan que hace falta una ventana de 120x34. El acomodo se conserva y vuelve al agrandarla. `p` sí fija Sensores, sin sumar el panel al tablero.
 
-En grande y en el explorador, las tarjetas ocupan un solo renglón. Con menos de 80x24, la app muestra solo las Limitaciones y el tamaño que necesita; ahí funcionan nada más que `q` y `Ctrl+C`.
+En grande y en el explorador, las tarjetas ocupan un solo renglón.
+
+Con menos de 80x24, todas las teclas siguen andando y se muestra lo que entra. A medida que la ventana se achica:
+
+1. Se van las reglas, los gráficos y el ventilador dibujado.
+2. Se van los datos que no son la cifra principal.
+3. La cifra gigante pasa a texto.
+
+Lo último que queda es el nombre corto, la Lectura y su unidad. Una Lectura nunca se corta a la mitad: si no entra entera, no se muestra. Las listas dicen cuánto falta de cada lado, y las Limitaciones se resumen en un renglón. Si queda un renglón solo, se ven como un `!` al lado de la Lectura.
 
 ### Caracteres
 

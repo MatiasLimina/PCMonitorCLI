@@ -234,10 +234,10 @@ fn al_escribir_el_filtro_o_con_el_menu_abierto_no_se_abre() {
 }
 
 #[test]
-fn con_la_ventana_tapada_no_se_abre() {
+fn por_debajo_de_80x24_tambien_se_abre() {
     let mut d = en(abrir([cinco()]), &[], (79, 23));
     apretar(&mut d, [Char('?')]);
-    assert!(!abierta(&mut d));
+    assert!(abierta(&mut d));
 }
 
 #[test]

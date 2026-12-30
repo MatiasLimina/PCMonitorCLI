@@ -19,6 +19,7 @@ mod lienzo;
 mod lista;
 mod marco;
 mod menu;
+mod minimo;
 mod principales;
 mod principales_lhm;
 pub mod registro;

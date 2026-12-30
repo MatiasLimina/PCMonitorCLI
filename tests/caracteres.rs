@@ -55,7 +55,7 @@ fn ver(
     teclas: &[KeyCode],
     (ancho, alto): (u16, u16),
 ) -> (Buffer, Dashboard) {
-    // Mide la ventana. Con menos de 80x24, las teclas no hacen nada.
+    // Mide la ventana.
     dibujar(&mut d, ancho.max(80), alto.max(24));
     apretar(&mut d, vec![Char('g'); nivel]);
     apretar(&mut d, teclas.iter().copied());
@@ -284,12 +284,8 @@ fn al_escribir_el_filtro_g_es_texto() {
 }
 
 #[test]
-fn con_la_ventana_tapada_o_el_menu_abierto_g_no_hace_nada() {
+fn con_el_menu_abierto_g_no_hace_nada() {
     let mut d = abrir([pc(NORMAL, NORMAL)]);
-    dibujar(&mut d, 79, 23);
-    apretar(&mut d, [Char('g')]);
-    assert!(pantalla(&mut d, 150, 40)[1].contains('━'));
-
     apretar(&mut d, [Char('n'), Char('g'), Esc]);
     assert!(pantalla(&mut d, 150, 40)[1].contains('━'));
 }

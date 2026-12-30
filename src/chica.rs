@@ -1,13 +1,16 @@
-//! El Tablero en una ventana chica: un Componente arriba y los demás en tiras.
+//! El Tablero en una ventana chica: un Componente arriba y los demás en tiras. Si no entra ni
+//! un panel, todos en una lista de un renglón.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
+use ratatui::widgets::{Paragraph, Widget, Wrap};
 
-use crate::colores::{CHAPA, CIEGO, GRAFITO, TINTA_APOYO, TINTA_FRIA, familia};
+use crate::colores::{CHAPA, CIEGO, FILA_ACTIVA, GRAFITO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::lienzo::{aclarar_borde, ancho, pon, vigas};
 use crate::lista;
 use crate::marco::{self, Ayuda, titulo};
+use crate::minimo::Minimo;
 use crate::principales::{Contexto, Principales, Renglon};
 use crate::tablero::Interior;
 use crate::tarjetas::nombre_corto;
@@ -17,12 +20,22 @@ use crate::ventilador::Rotor;
 const ALTO_COMODO: u16 = 22;
 const PANEL_COMODO: u16 = 12;
 const PANEL: u16 = 9;
+/// El rótulo, la cifra más chica y los bordes.
+const PANEL_MINIMO: u16 = 6;
+/// Desde este alto para la vista, el panel no le cede renglones a las tiras.
+const ALTO_NORMAL: u16 = 15;
+/// Con menos ancho, la cifra y las filas no entran una al lado de la otra.
+const ANCHO_APAISADO: u16 = 70;
+/// Con menos, una tira es un nombre y una Lectura.
+const ANCHO_CON_DATOS: u16 = 66;
 /// Lo que ocupa el nombre de un Componente en su tira, en 80 columnas.
 const NOMBRE: u16 = 20;
 /// Lo menos que ocupa la columna de los rótulos, para que no baile al cambiar los datos.
 const ROTULO: u16 = 23;
 /// Lo que siguen al rótulo de un dato la Lectura, el cambio y la regla más corta.
 const DESPUES_DEL_ROTULO: u16 = 23;
+/// Lo que necesitan un número, un nombre corto y una Lectura.
+const ANCHO_DE_LA_LECTURA: u16 = 16;
 
 /// `arriba` es la posición de la tarjeta del panel, con lo que muestra. `None` si no hay
 /// ninguna.
@@ -36,18 +49,32 @@ pub fn dibujar(
     let fria = Style::new().fg(TINTA_FRIA);
     let Some((tarjeta, interior)) = arriba else {
         let aviso = "No hay Componentes para el tablero. / muestra todos los Sensores";
-        pon(buffer, zona.x + 1, zona.y + 1, aviso, fria);
+        if zona.width > ancho(aviso) && zona.height > 1 {
+            pon(buffer, zona.x + 1, zona.y + 1, aviso, fria);
+        } else {
+            let aviso = Paragraph::new(aviso).style(fria);
+            aviso.wrap(Wrap { trim: true }).render(zona, buffer);
+        }
         return;
     };
-    if !marco::se_distingue(zona) {
-        let aviso = "Falta lugar: agrandá la ventana";
-        pon(buffer, zona.x, zona.y, aviso, fria);
+    // Al panel le tiene que quedar al menos una tira abajo.
+    if zona.width < marco::ANCHO_DE_UN_PANEL || zona.height <= PANEL_MINIMO {
+        tiras(buffer, zona, tarjeta, true, contexto);
         return;
     }
-    let alto = if zona.height >= ALTO_COMODO {
+    let apaisado = zona.width >= ANCHO_APAISADO;
+    let otros = contexto.tarjetas.cantidad() as u16 - 1;
+    let alto = if !apaisado {
+        // Con un renglón de aire entre el panel y las tiras.
+        let libre = zona.height.saturating_sub(otros + 1);
+        libre.clamp(PANEL_MINIMO, interior.alto_angosto())
+    } else if zona.height >= ALTO_COMODO {
         PANEL_COMODO
+    } else if zona.height >= ALTO_NORMAL {
+        PANEL
     } else {
-        PANEL.min(zona.height)
+        let libre = zona.height.saturating_sub(otros);
+        libre.clamp(PANEL_MINIMO, PANEL)
     };
     let panel = Rect {
         height: alto,
@@ -56,43 +83,88 @@ pub fn dibujar(
     vigas(buffer, &[panel]);
     aclarar_borde(buffer, panel, TINTA_APOYO);
     let ficha = interior.principales.tarjeta;
-    let texto = format!("{} {}", tarjeta + 1, ficha.nombre);
+    let numero = (tarjeta + 1).to_string();
+    let nombre = nombre_corto(&ficha.nombre, panel.width - 7 - ancho(&numero));
+    let texto = format!("{numero} {nombre}");
     titulo(buffer, panel, &texto, &[ficha.clase.nombre()], true);
-    let adentro = Rect {
-        x: panel.x + 3,
-        y: panel.y + 1,
-        width: panel.width - 6,
-        height: panel.height - 2,
-    };
-    interior.dibujar_apaisado(buffer, adentro, rotor);
+    if apaisado {
+        let adentro = Rect {
+            x: panel.x + 3,
+            y: panel.y + 1,
+            width: panel.width - 6,
+            height: panel.height - 2,
+        };
+        interior.dibujar_apaisado(buffer, adentro, rotor);
+    } else {
+        interior.dibujar_angosto(buffer, panel, rotor);
+    }
 
     let abajo = Rect {
         y: panel.bottom(),
         height: zona.height - alto,
         ..zona
     };
-    tiras(buffer, abajo, tarjeta, contexto);
+    tiras(buffer, abajo, tarjeta, false, contexto);
 }
 
 /// Las de todos menos el de arriba, con uno o dos datos según el lugar. Si no entran, las más
-/// cercanas a él y cuántas faltan a cada lado.
-fn tiras(buffer: &mut Buffer, mut area: Rect, arriba: usize, contexto: Contexto) {
+/// cercanas a él y cuántas faltan a cada lado. Con `con_todos`, el de arriba no tiene panel y
+/// va también, marcado.
+fn tiras(buffer: &mut Buffer, mut area: Rect, arriba: usize, con_todos: bool, contexto: Contexto) {
     let otros: Vec<_> = (0..contexto.tarjetas.cantidad())
-        .filter(|tarjeta| *tarjeta != arriba)
+        .filter(|tarjeta| con_todos || *tarjeta != arriba)
         .collect();
     let (total, alto) = (otros.len(), usize::from(area.height));
     if alto == 0 {
         return;
     }
-    let renglones = if total * 2 <= alto { 2 } else { 1 };
-    let entran = if total <= alto { total } else { alto - 1 };
+    let con_datos = area.width >= ANCHO_CON_DATOS;
+    let renglones = if total * 2 <= alto && !con_todos {
+        2
+    } else {
+        1
+    };
+    // Con un solo renglón, es para el elegido.
+    let solo_el_elegido = con_todos && alto == 1 && total > 1;
+    let entran = match total <= alto {
+        true => total,
+        false if solo_el_elegido => 1,
+        false => alto - 1,
+    };
     // Un renglón de aire debajo del panel, si sobra.
-    if entran == total && total * renglones < alto {
+    if entran == total && total * renglones < alto && !con_todos {
         area.y += 1;
     }
     // Antes que el de arriba hay tantos como su posición.
     let desde = lista::desde(Some(arriba), total, entran as u16);
     let visibles = &otros[desde..desde + entran];
+    let lados = [("↑", desde), ("↓", total - desde - entran)];
+    let faltan = |separacion: &str, despues: &str| {
+        let lados = lados.iter().filter(|(_, cuantos)| *cuantos > 0);
+        let textos: Vec<_> = lados
+            .map(|(marca, cuantos)| format!("{marca}{separacion}{cuantos}{despues}"))
+            .collect();
+        textos.join(if despues.is_empty() { " " } else { "   " })
+    };
+    let apoyo = Style::new().fg(TINTA_APOYO);
+    if solo_el_elegido {
+        let nota = faltan("", "");
+        if area.width > ANCHO_DE_LA_LECTURA + ancho(&nota) {
+            let x = area.right() - ancho(&nota);
+            pon(buffer, x, area.y, &nota, apoyo);
+            area.width -= ancho(&nota) + 1;
+        }
+    }
+    if !con_datos {
+        minimas(buffer, area, visibles, arriba, renglones, contexto);
+        if entran < total && !solo_el_elegido {
+            let textos = [faltan(" ", " más"), faltan("", "")];
+            let texto = textos.iter().find(|texto| ancho(texto) <= area.width);
+            let y = area.y + entran as u16;
+            pon(buffer, area.x, y, texto.map_or("…", |t| t), apoyo);
+        }
+        return;
+    }
 
     let datos: Vec<_> = visibles
         .iter()
@@ -104,7 +176,9 @@ fn tiras(buffer: &mut Buffer, mut area: Rect, arriba: usize, contexto: Contexto)
     // El número, como en las tarjetas, y el nombre.
     let digitos = contexto.tarjetas.cantidad().to_string().len();
     let x_del_nombre = area.x + 4 + digitos as u16;
-    let x = x_del_nombre + NOMBRE + (area.width - marco::ANCHO_MINIMO) / 2;
+    let x = x_del_nombre + NOMBRE + area.width.saturating_sub(marco::ANCHO_MINIMO) / 2;
+    // Con poco ancho, el que cede es el nombre.
+    let x = x.min(area.right() - 2 - ROTULO - DESPUES_DEL_ROTULO);
     let ancho_de_los_datos = area.right() - 2 - x;
     let rotulos = datos.iter().flat_map(|(_, _, renglones)| renglones);
     let rotulo = rotulos.map(|r| ancho(&r.rotulo) + 1).max().unwrap_or(0);
@@ -120,8 +194,9 @@ fn tiras(buffer: &mut Buffer, mut area: Rect, arriba: usize, contexto: Contexto)
         };
         buffer.set_style(tira, Style::new().bg(CHAPA));
         let fuerte = Style::new().fg(TINTA_FRIA).bold();
-        let numero = format!(" {:<digitos$} ", tarjeta + 1);
-        pon(buffer, tira.x, y, &numero, fuerte.bg(GRAFITO));
+        let (marca, estilo) = marca(con_todos && *tarjeta == arriba);
+        let numero = format!("{marca}{:<digitos$} ", tarjeta + 1);
+        pon(buffer, tira.x, y, &numero, estilo);
         let nombre = nombre_corto(&principales.tarjeta.nombre, x - x_del_nombre - 1);
         pon(buffer, x_del_nombre, y, &nombre, fuerte);
         for (dato, y) in datos.iter().zip(y..) {
@@ -131,13 +206,67 @@ fn tiras(buffer: &mut Buffer, mut area: Rect, arriba: usize, contexto: Contexto)
         }
         y += renglones as u16;
     }
-    if entran < total {
-        let despues = total - desde - entran;
-        let lados = [("↑", desde), ("↓", despues)];
-        let textos = lados.iter().filter(|(_, cuantos)| *cuantos > 0);
-        let textos: Vec<_> = textos.map(|(m, n)| format!("{m} {n} más")).collect();
-        let apoyo = Style::new().fg(TINTA_APOYO);
-        pon(buffer, area.x + 2, y, &textos.join("   "), apoyo);
+    if entran < total && !solo_el_elegido {
+        pon(buffer, area.x + 2, y, &faltan(" ", " más"), apoyo);
+    }
+}
+
+/// El nombre de cada Componente con su Lectura principal y, si van dos renglones, el dato que
+/// sigue.
+fn minimas(
+    buffer: &mut Buffer,
+    area: Rect,
+    visibles: &[usize],
+    arriba: usize,
+    renglones: usize,
+    contexto: Contexto,
+) {
+    let digitos = contexto.tarjetas.cantidad().to_string().len();
+    for (tarjeta, fila) in visibles.iter().zip(area.rows().step_by(renglones)) {
+        let principales = contexto.principales(*tarjeta);
+        let elegido = *tarjeta == arriba;
+        let fondo = if elegido { FILA_ACTIVA } else { CHAPA };
+        buffer.set_style(fila, Style::new().bg(fondo));
+        let (marca, estilo_de_la_marca) = marca(elegido);
+        let datos = datos(&principales, renglones);
+        let dato = datos.first();
+        let minimo = Minimo {
+            marca: format!("{marca}{:<digitos$} ", tarjeta + 1),
+            estilo_de_la_marca,
+            nombre: &principales.tarjeta.nombre,
+            acortar: nombre_corto,
+            corto: principales.tarjeta.clase.nombre(),
+            estilo: Style::new().fg(TINTA_FRIA).bold(),
+            sensor: dato.and_then(|dato| dato.sensor),
+            motivo: dato.map_or("sin Lectura", |dato| dato.motivo),
+        };
+        minimo.dibujar(buffer, fila, contexto.acumulado);
+        if let Some(dato) = datos.get(1) {
+            let fila = Rect {
+                y: fila.y + 1,
+                ..fila
+            };
+            let segundo = Minimo {
+                marca: " ".repeat(ancho(&minimo.marca).into()),
+                estilo_de_la_marca: Style::new(),
+                nombre: &dato.rotulo,
+                corto: "",
+                estilo: Style::new().fg(TINTA_APOYO),
+                sensor: dato.sensor,
+                motivo: dato.motivo,
+                ..minimo
+            };
+            segundo.dibujar(buffer, fila, contexto.acumulado);
+        }
+    }
+}
+
+/// Lo que va antes del número, y con qué estilo.
+fn marca(elegido: bool) -> (&'static str, Style) {
+    if elegido {
+        ("►", Style::new().fg(GRAFITO).bg(TINTA_APOYO).bold())
+    } else {
+        (" ", Style::new().fg(TINTA_FRIA).bg(GRAFITO).bold())
     }
 }
 

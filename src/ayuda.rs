@@ -1,15 +1,18 @@
 //! La ayuda de la tecla `?`: todas las teclas y qué dicen los colores.
 
 use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use crate::colores::{
     CHAPA, CIEGO, FOSFORO_VIVO, GRAFITO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia,
 };
 use crate::fuente::TipoDeSensor;
-use crate::lienzo::{marco_doble, pon, pon_a_la_derecha};
-use crate::marco::{ANCHO_MINIMO, Marco, ayudas};
+use crate::lienzo::{ancho, marco_doble, pon, pon_a_la_derecha};
+use crate::marco::{ANCHO_MINIMO, Marco, ayudas, entra_todo};
 
 /// El título y cada tecla con lo que hace.
 type Grupo = (&'static str, &'static [(&'static str, &'static str)]);
@@ -80,9 +83,121 @@ const SEGUNDA: u16 = 38;
 /// El alto de la explicación de los colores.
 const ALTO_DE_LOS_COLORES: u16 = 3;
 
+const TITULO: &str = " Teclas ";
+const EXPLICACION: &str = "El color dice qué mide un Sensor. Nunca indica peligro.";
+const DE_CALOR: &str = "Temperatura, Carga y Consumo";
+const FRIOS: &str = "los demás Tipos de sensor";
+const AMARILLO: &str = "la cifra elegida y las Limitaciones";
+
+/// Desde qué renglón se ve, si no entra entera.
+#[derive(Default)]
+pub struct Abierta {
+    desde: u16,
+    /// Cuántos entraron en el último dibujo.
+    pagina: u16,
+}
+
+impl Abierta {
+    /// Las teclas que la recorren. Ignora las demás.
+    pub fn tecla(&mut self, tecla: KeyCode) {
+        self.desde = match tecla {
+            KeyCode::Up => self.desde.saturating_sub(1),
+            KeyCode::Down => self.desde.saturating_add(1),
+            KeyCode::PageUp => self.desde.saturating_sub(self.pagina),
+            KeyCode::PageDown => self.desde.saturating_add(self.pagina),
+            KeyCode::Home => 0,
+            // Al dibujar se corrige.
+            KeyCode::End => u16::MAX,
+            _ => return,
+        };
+    }
+
+    /// `arriba` es la fila que sigue a la cabecera.
+    pub fn dibujar(&mut self, buffer: &mut Buffer, arriba: u16, cuerpo: Rect, marco: &Marco) {
+        let ventana = buffer.area;
+        if entra_todo(ventana) {
+            self.desde = 0;
+            entera(buffer, cuerpo, marco);
+            return;
+        }
+        let mut lugar = Rect {
+            y: arriba,
+            height: marco.zona.bottom().saturating_sub(arriba),
+            ..ventana
+        };
+        marco.barra(
+            buffer,
+            ayudas(&[
+                (true, "↑↓", "recorrer", 0),
+                (true, "Esc", "cerrar", 0),
+                (true, "g", "caracteres", 1),
+                (true, "q", "salir", 0),
+            ]),
+        );
+        let vacio = " ".repeat(lugar.width.into());
+        for y in lugar.y..lugar.bottom() {
+            pon(buffer, lugar.x, y, &vacio, Style::reset().bg(GRAFITO));
+        }
+        let titulo = Rect { height: 1, ..lugar };
+        let con_titulo = lugar.height > 1;
+        if con_titulo {
+            lugar.y += 1;
+            lugar.height -= 1;
+        }
+        let texto = Paragraph::new(renglones()).wrap(Wrap { trim: true });
+        let total = texto.line_count(lugar.width) as u16;
+        let tope = total.saturating_sub(lugar.height);
+        self.desde = self.desde.min(tope);
+        self.pagina = lugar.height;
+        texto.scroll((self.desde, 0)).render(lugar, buffer);
+        if con_titulo {
+            let chapa = Style::new().fg(TINTA_FRIA).bg(CHAPA).bold();
+            buffer.set_style(titulo, chapa);
+            let x = pon(buffer, titulo.x, titulo.y, TITULO, chapa);
+            let lados = [("↑", self.desde), ("↓", tope - self.desde)];
+            let faltan = lados.iter().filter(|(_, cuantos)| *cuantos > 0);
+            let faltan: Vec<_> = faltan.map(|(m, n)| format!("{m} {n}")).collect();
+            let faltan = faltan.join("  ");
+            if x + ancho(&faltan) < titulo.right() {
+                let mando = chapa.fg(TINTA_MANDO);
+                pon_a_la_derecha(buffer, titulo.right() - 1, titulo.y, &faltan, mando);
+            }
+        }
+    }
+}
+
+/// Lo mismo que se ve entera, en una sola columna.
+fn renglones() -> Vec<Line<'static>> {
+    let mando = Style::new().fg(TINTA_MANDO).bold();
+    let apoyo = Style::new().fg(TINTA_APOYO);
+    let mut renglones = Vec::new();
+    for (titulo, teclas) in IZQUIERDA.iter().chain(DERECHA) {
+        renglones.push(Line::styled(*titulo, Style::new().fg(CIEGO)));
+        renglones.extend(teclas.iter().map(|(tecla, hace)| {
+            let columna = usize::from(TECLA);
+            Line::from(vec![
+                Span::styled(format!("{tecla:<columna$}"), mando),
+                Span::styled(*hace, apoyo),
+            ])
+        }));
+        renglones.push(Line::default());
+    }
+    renglones.push(Line::styled(EXPLICACION, Style::new().fg(TINTA_FRIA)));
+    let colores = [
+        (familia(TipoDeSensor::Temperatura).vivo, "█ ámbar", DE_CALOR),
+        (familia(TipoDeSensor::Ventilador).vivo, "█ cian", FRIOS),
+        (FOSFORO_VIVO, "█ amarillo", AMARILLO),
+    ];
+    renglones.extend(colores.map(|(color, nombre, que_es)| {
+        let nombre = Span::styled(nombre, Style::new().fg(color).bold());
+        Line::from(vec![nombre, Span::styled(format!("  {que_es}"), apoyo)])
+    }));
+    renglones
+}
+
 /// En el centro de `cuerpo`. Si no entra, tapa también las Limitaciones, que vuelven al
 /// cerrarla.
-pub fn dibujar(buffer: &mut Buffer, cuerpo: Rect, marco: &Marco) {
+fn entera(buffer: &mut Buffer, cuerpo: Rect, marco: &Marco) {
     let teclas = alto(IZQUIERDA).max(alto(DERECHA));
     let justo = teclas + ALTO_DE_LOS_COLORES + 2;
     let lugar = if cuerpo.height > justo {
@@ -118,7 +233,7 @@ pub fn dibujar(buffer: &mut Buffer, cuerpo: Rect, marco: &Marco) {
     marco_doble(buffer, caja);
     let chapa = Style::new().bg(CHAPA);
     let titulo = chapa.fg(TINTA_FRIA).bold();
-    pon(buffer, caja.x + 2, caja.y, " Teclas ", titulo);
+    pon(buffer, caja.x + 2, caja.y, TITULO, titulo);
     let mando = chapa.fg(TINTA_MANDO);
     pon_a_la_derecha(buffer, caja.right() - 2, caja.y, " Esc o ? cierra ", mando);
 
@@ -147,23 +262,14 @@ fn columna(buffer: &mut Buffer, x: u16, mut y: u16, grupos: &[Grupo]) {
 }
 
 fn colores(buffer: &mut Buffer, x: u16, y: u16) {
-    let explicacion = "El color dice qué mide un Sensor. Nunca indica peligro.";
-    pon(buffer, x, y, explicacion, Style::new().fg(TINTA_FRIA));
+    pon(buffer, x, y, EXPLICACION, Style::new().fg(TINTA_FRIA));
     let calor = familia(TipoDeSensor::Temperatura).vivo;
     let frio = familia(TipoDeSensor::Ventilador).vivo;
     let muestra = |buffer: &mut Buffer, (x, y), color, nombre, que_es| {
         let x = pon(buffer, x, y, nombre, Style::new().fg(color).bold());
         pon(buffer, x + 2, y, que_es, Style::new().fg(TINTA_APOYO))
     };
-    let fin = muestra(
-        buffer,
-        (x, y + 1),
-        calor,
-        "█ ámbar",
-        "Temperatura, Carga y Consumo",
-    );
-    let resto = "los demás Tipos de sensor";
-    muestra(buffer, (fin + 3, y + 1), frio, "█ cian", resto);
-    let amarillo = "la cifra elegida y las Limitaciones";
-    muestra(buffer, (x, y + 2), FOSFORO_VIVO, "█ amarillo", amarillo);
+    let fin = muestra(buffer, (x, y + 1), calor, "█ ámbar", DE_CALOR);
+    muestra(buffer, (fin + 3, y + 1), frio, "█ cian", FRIOS);
+    muestra(buffer, (x, y + 2), FOSFORO_VIVO, "█ amarillo", AMARILLO);
 }

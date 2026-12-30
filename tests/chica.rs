@@ -1,17 +1,16 @@
-//! La ventana chica: entre 80x24 y 120x34, y lo que se ve por debajo.
+//! La ventana chica: entre 80x24 y 120x34. Lo que pasa por debajo está en
+//! `tests/cualquier_tamano.rs`.
 
 mod comun;
 
 use std::time::{Duration, Instant};
 
-use pcmonitor::dashboard::{Dashboard, Orden};
+use pcmonitor::dashboard::Dashboard;
 use pcmonitor::fuente::{Componente, Instantanea, Limitacion};
 use ratatui::crossterm::event::KeyCode::{self, *};
-use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
 
 use comun::{
     NORMAL, abrir, apretar, con_muchos, cpu, disco, gpu, paneles, pantalla, pc, ram, recorrer,
-    tecla,
 };
 
 /// Las tarjetas quedan: 1 GPU, 2 CPU, 3 placa, 4 RAM y 5 disco.
@@ -427,42 +426,6 @@ fn si_falta_la_temperatura_el_aviso_en_grande_no_se_corta() {
         pantalla(&mut d, 80, 24);
         apretar(&mut d, [Enter]);
         assert!(texto(&mut d).contains(aviso), "{}", texto(&mut d));
-    }
-}
-
-#[test]
-fn por_debajo_de_80x24_dice_que_tamano_necesita() {
-    for vista in VISTAS {
-        for (ancho, alto) in [(79, 24), (80, 23), (60, 12), (30, 8), (20, 6), (200, 10)] {
-            for mut d in [abrir([cinco()]), limitado(cinco())] {
-                apretar(&mut d, vista.iter().copied());
-                let filas = pantalla(&mut d, ancho, alto);
-                let palabras: Vec<_> = filas.iter().flat_map(|f| f.split_whitespace()).collect();
-                let texto = palabras.join(" ");
-                assert!(texto.contains("80x24"), "{ancho}x{alto}: {filas:#?}");
-                assert!(!texto.contains("GPU"), "{ancho}x{alto}: {filas:#?}");
-            }
-        }
-    }
-    // En el borde ya se ve la app.
-    assert!(!texto(&mut abrir([cinco()])).contains("80x24"));
-}
-
-#[test]
-fn con_la_vista_tapada_las_teclas_no_cambian_nada_y_q_cierra() {
-    for vista in VISTAS {
-        let mut d = abrir([cinco()]);
-        apretar(&mut d, vista.iter().copied());
-        let antes = pantalla(&mut d, 150, 40);
-        pantalla(&mut d, 60, 12);
-        apretar(&mut d, "1234dnuR<>+-rsp0/v".chars().map(Char));
-        apretar(&mut d, [Enter, Esc, Tab, Up, Down, Left, Right, Backspace]);
-        assert_eq!(pantalla(&mut d, 150, 40), antes, "{vista:?}");
-
-        pantalla(&mut d, 60, 12);
-        assert_eq!(d.tecla(tecla(Char('q'))), Orden::Salir, "{vista:?}");
-        let ctrl_c = KeyEvent::new(Char('c'), KeyModifiers::CONTROL);
-        assert_eq!(d.tecla(ctrl_c), Orden::Salir);
     }
 }
 
