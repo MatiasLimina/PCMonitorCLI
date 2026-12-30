@@ -118,12 +118,9 @@ fn tiras(buffer: &mut Buffer, mut area: Rect, arriba: usize, con_todos: bool, co
     if alto == 0 {
         return;
     }
-    let con_datos = area.width >= ANCHO_CON_DATOS;
-    let renglones = if total * 2 <= alto && !con_todos {
-        2
-    } else {
-        1
-    };
+    // Sin panel es una lista de un renglón por Componente, salvo que sobre mucho alto.
+    let alto_por_tira = if con_todos { 3 } else { 2 };
+    let renglones = if total * alto_por_tira <= alto { 2 } else { 1 };
     // Con un solo renglón, es para el elegido.
     let solo_el_elegido = con_todos && alto == 1 && total > 1;
     let entran = match total <= alto {
@@ -155,7 +152,7 @@ fn tiras(buffer: &mut Buffer, mut area: Rect, arriba: usize, con_todos: bool, co
             area.width -= ancho(&nota) + 1;
         }
     }
-    if !con_datos {
+    if area.width < ANCHO_CON_DATOS {
         minimas(buffer, area, visibles, arriba, renglones, contexto);
         if entran < total && !solo_el_elegido {
             let textos = [faltan(" ", " más"), faltan("", "")];

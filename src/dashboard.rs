@@ -39,7 +39,7 @@ const ALTO_DEL_CUERPO: u16 = 14;
 /// Lo mismo desde 80x24: un panel, las teclas y las tarjetas.
 const ALTO_MINIMO_DEL_CUERPO: u16 = 7;
 /// Con menos ancho, la marca de las Limitaciones no va al lado de la Lectura.
-const ANCHO_CON_MARCA: u16 = 20;
+const ANCHO_CON_MARCA: u16 = 12;
 
 /// Qué tiene que hacer la app después de una tecla.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

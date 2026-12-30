@@ -138,7 +138,7 @@ impl Desplegable {
     ) {
         let elegido = self.lista.posicion(&self.filas);
         let mut area = zona;
-        if area.height > 2 {
+        if area.height > 1 {
             let texto = format!("▾ {}", cuantos(self.filas.len()));
             encabezado(buffer, area, &texto, elegido, self.filas.len());
             area.y += 1;

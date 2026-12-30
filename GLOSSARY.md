@@ -93,9 +93,9 @@ El recuadro chico al pie del Tablero, con el número y la Lectura principal de u
 _Avoid_: Placa, ficha
 
 **Ventana chica**:
-Una ventana que no llega a 120 columnas o a 34 filas, por chica que sea. El Tablero muestra un solo Componente arriba y los demás en Tiras, y los Paneles no se acomodan; fijar Sensores sí se puede. Por debajo de 80x24 muestra menos cosas, pero nunca una Lectura cortada.
+Una ventana que no llega a 120 columnas o a 34 filas, por chica que sea. El Tablero muestra un solo Componente arriba y los demás en Tiras (o todos en Tiras, si no entra ningún Panel), y los Paneles no se acomodan; fijar Sensores sí se puede. Por debajo de 80x24 muestra menos cosas, pero nunca una Lectura cortada.
 _Avoid_: Modo compacto, reducido
 
 **Tira**:
-Los uno o dos renglones que ocupa en una Ventana chica cada Componente que no está arriba, con su número y sus primeros datos principales.
+Los uno o dos renglones que ocupa en una Ventana chica cada Componente que no está arriba, con su número y sus primeros datos principales. Si no entra ningún Panel, también la tiene el elegido.
 _Avoid_: Fila, tarjeta

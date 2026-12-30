@@ -42,10 +42,14 @@ pub fn encabezado(
     let estilo = Style::new().fg(TINTA_APOYO).bg(CHAPA);
     let renglon = Rect { height: 1, ..zona };
     buffer.set_style(renglon, estilo);
-    let x = pon(buffer, zona.x, zona.y, &acortar(texto, zona.width), estilo);
     let cual = elegido.map_or(0, |elegido| elegido + 1);
     let cuenta = format!("{cual}/{total}");
-    if x + ancho(&cuenta) < zona.right() {
+    // Si no entran los dos, el que cede es el texto.
+    let lugar = zona.width.saturating_sub(ancho(&cuenta) + 1);
+    if lugar > 0 {
+        pon(buffer, zona.x, zona.y, &acortar(texto, lugar), estilo);
+    }
+    if ancho(&cuenta) <= zona.width {
         pon_a_la_derecha(buffer, zona.right(), zona.y, &cuenta, estilo);
     }
 }

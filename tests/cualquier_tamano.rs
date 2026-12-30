@@ -162,6 +162,67 @@ fn si_la_lista_no_entra_dice_cuantos_faltan() {
 }
 
 #[test]
+fn las_listas_y_la_ayuda_dicen_cuanto_falta_aunque_quede_un_renglon() {
+    for (vista, cuenta) in [(LISTA, "/6"), (EXPLORADOR, "/19"), (&[Char('?')][..], "↓")] {
+        for tamano in [(12, 3), (20, 3), (30, 3)] {
+            let mut d = en(vec![], vista, tamano);
+            let filas = texto(&mut d, tamano);
+            assert!(filas.contains(cuenta), "{tamano:?} {vista:?}: {filas}");
+        }
+    }
+}
+
+/// Primero se va la línea o la regla, y después la cifra.
+#[test]
+fn en_grande_la_regla_no_queda_con_la_cifra_en_texto() {
+    for ancho in 6..80 {
+        for alto in 3..24 {
+            let mut d = en(vec![], EN_GRANDE, (ancho, alto));
+            let filas = texto(&mut d, (ancho, alto));
+            let en_texto = filas.contains("73.4 °C");
+            let con_regla = filas.contains("├") || filas.matches("73.4").count() > 1;
+            assert!(!(en_texto && con_regla), "{ancho}x{alto}: {filas}");
+        }
+    }
+}
+
+#[test]
+fn una_ventana_muy_angosta_y_alta_muestra_dos_datos_por_componente() {
+    let mut d = en(vec![], TABLERO, (30, 45));
+    let filas = texto(&mut d, (30, 45));
+    for dato in ["73.4 °C", "Carga Total", "37.2 °C", "Leído"] {
+        assert!(filas.contains(dato), "falta {dato}: {filas}");
+    }
+}
+
+#[test]
+fn con_un_renglon_y_poco_ancho_las_limitaciones_dejan_su_marca() {
+    for vista in VISTAS {
+        for ancho in [12, 19, 25] {
+            let mut d = Dashboard::new(
+                Box::new(comun::FuenteGuionada(
+                    [Some(Ok(Instantanea {
+                        componentes: cinco(),
+                        limitaciones: todas(),
+                    }))]
+                    .into(),
+                )),
+                None,
+                || comun::HORA.into(),
+                true,
+                None,
+            );
+            d.avanzar(std::time::Instant::now()).unwrap();
+            pantalla(&mut d, ancho, 1);
+            apretar(&mut d, vista.iter().copied());
+            let fila = pantalla(&mut d, ancho, 1)[0].clone();
+            assert!(fila.starts_with('!'), "{ancho} {vista:?}: {fila}");
+            assert!(fila.contains("°C"), "{ancho} {vista:?}: {fila}");
+        }
+    }
+}
+
+#[test]
 fn en_40x12_en_grande_se_ve_la_lectura_elegida() {
     for limitaciones in [vec![], todas()] {
         let mut d = en(limitaciones, EN_GRANDE, (40, 12));

@@ -11,7 +11,7 @@ use crate::colores::{
     CHAPA, CIEGO, FOSFORO_VIVO, GRAFITO, TINTA_APOYO, TINTA_FRIA, TINTA_MANDO, familia,
 };
 use crate::fuente::TipoDeSensor;
-use crate::lienzo::{ancho, marco_doble, pon, pon_a_la_derecha};
+use crate::lienzo::{acortar, ancho, marco_doble, pon, pon_a_la_derecha};
 use crate::marco::{ANCHO_MINIMO, Marco, ayudas, entra_todo};
 
 /// El título y cada tecla con lo que hace.
@@ -153,13 +153,22 @@ impl Abierta {
         if con_titulo {
             let chapa = Style::new().fg(TINTA_FRIA).bg(CHAPA).bold();
             buffer.set_style(titulo, chapa);
-            let x = pon(buffer, titulo.x, titulo.y, TITULO, chapa);
             let lados = [("↑", self.desde), ("↓", tope - self.desde)];
             let faltan = lados.iter().filter(|(_, cuantos)| *cuantos > 0);
             let faltan: Vec<_> = faltan.map(|(m, n)| format!("{m} {n}")).collect();
             let faltan = faltan.join("  ");
-            if x + ancho(&faltan) < titulo.right() {
-                let mando = chapa.fg(TINTA_MANDO);
+            let mando = chapa.fg(TINTA_MANDO);
+            // Si no entran los dos, el que sale es el título.
+            if ancho(TITULO) + ancho(&faltan) < titulo.width || faltan.is_empty() {
+                pon(
+                    buffer,
+                    titulo.x,
+                    titulo.y,
+                    &acortar(TITULO, titulo.width),
+                    chapa,
+                );
+            }
+            if ancho(&faltan) < titulo.width {
                 pon_a_la_derecha(buffer, titulo.right() - 1, titulo.y, &faltan, mando);
             }
         }
