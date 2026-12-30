@@ -1,6 +1,6 @@
 # PCMonitorCLI
 
-Monitor de hardware para la terminal de Windows. Ya está publicada la primera versión, la [0.1.1](https://github.com/MatiasLimina/PCMonitorCLI/releases/tag/v0.1.1); el proyecto sigue en desarrollo.
+Monitor de hardware para la terminal de Windows. La última versión publicada está en [Releases](https://github.com/MatiasLimina/PCMonitorCLI/releases/latest); el proyecto sigue en desarrollo.
 
 ## Instalación
 
@@ -24,7 +24,7 @@ Cada versión lleva una constancia de GitHub que dice qué repo y qué flujo de 
 gh attestation verify "$HOME\Downloads\instalar.ps1" --repo MatiasLimina/PCMonitorCLI --signer-workflow MatiasLimina/PCMonitorCLI/.github/workflows/release.yml
 ```
 
-Para el zip es el mismo comando, con la ruta del zip. Si no coincide, `gh` da un error: no uses ese archivo. Para exigir además una versión, sumá `--source-ref refs/tags/v0.1.1` con su número.
+Para el zip es el mismo comando, con la ruta del zip. Si no coincide, `gh` da un error: no uses ese archivo. Para exigir además una versión, sumá `--source-ref refs/tags/v0.2.0` con su número.
 
 ### Actualizar
 
