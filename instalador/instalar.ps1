@@ -409,7 +409,8 @@ function Quitar-DelPath([string]$ruta) {
 
 # El menú Inicio de todos los usuarios.
 function Ruta-DelAcceso {
-    $carpeta = [Environment]::GetFolderPath('CommonPrograms')
+    # Aunque no exista: ahí no hay ningún acceso que borrar, y no tiene que frenar la desinstalación.
+    $carpeta = [Environment]::GetFolderPath('CommonPrograms', 'DoNotVerify')
     if (-not $carpeta) { throw 'Windows no dice dónde está el menú Inicio.' }
     "$carpeta\PCMonitor.lnk"
 }
