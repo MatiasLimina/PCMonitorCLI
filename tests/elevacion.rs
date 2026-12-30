@@ -150,6 +150,15 @@ fn si_la_copia_elevada_falla_el_error_queda_a_la_vista() {
     });
 }
 
+/// Lo único que le pasa el acceso del menú Inicio, que pone el instalador.
+#[test]
+fn desde_el_acceso_el_error_queda_a_la_vista() {
+    app_sin_auxiliar("acceso", &["--elevada"], |app| {
+        let (_, codigo) = falla_y_espera_enter(app);
+        assert_eq!(codigo, Some(1));
+    });
+}
+
 /// Los datos falsos existen solo en desarrollo. Sin consola, `ratatui` entra en
 /// pánico al abrir la terminal.
 #[cfg(debug_assertions)]
