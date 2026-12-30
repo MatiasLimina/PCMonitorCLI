@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" shape-rendering="crispEdges">
+  <title>PCMonitor</title>
+  <!-- 1 u = 16. Marco de 1 u con esquinas en escalón, por fuera y por dentro -->
+  <path fill="#20878a" d="M16 0H240V16H256V240H240V256H16V240H0V16H16Z"/>
+  <!-- Viga en escuadra de 2 u: encierra el panel frío -->
+  <path fill="#197679" d="M96 16H128V144H16V112H96Z"/>
+  <!-- Cavidades: panel frío y, alrededor de la viga, la dominante en L -->
+  <path fill="#080c0e" d="M32 16H96V112H16V32H32ZM128 16H224V32H240V224H224V240H32V224H16V144H128Z"/>
+  <!-- Rejilla de ventilación -->
+  <path fill="#197679" d="M32 160H80V176H32ZM32 192H80V208H32Z"/>
+  <!-- Lectura fría -->
+  <path fill="#269ea1" d="M32 80H80V96H32Z"/>
+  <path fill="#1bdcdf" d="M32 64H80V80H32Z"/>
+  <!-- Lectura protagonista: el único foco encendido, con su apoyo de calor -->
+  <path fill="#d9822b" d="M144 144H224V208H144Z"/>
+  <path fill="#f0b445" d="M144 48H224V144H144Z"/>
+</svg>

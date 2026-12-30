@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges">
+  <title>PCMonitor</title>
+  <path fill="#20878a" d="M1 0H15V1H16V15H15V16H1V15H0V1H1Z"/>
+  <path fill="#080c0e" d="M2 1H6V7H1V2H2ZM8 1H14V2H15V14H14V15H2V14H1V9H8Z"/>
+  <path fill="#1bdcdf" d="M2 4H5V6H2Z"/>
+  <path fill="#f0b445" d="M9 3H14V9H9Z"/>
+  <path fill="#d9822b" d="M9 9H14V13H9Z"/>
+</svg>
