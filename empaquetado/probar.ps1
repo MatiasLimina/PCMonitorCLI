@@ -44,9 +44,11 @@ function Tamanos-Del-Icono([string]$ejecutable) {
         # 14 es el índice de un ícono y 3, cada una de sus imágenes.
         $indice = [Win32.Recursos]::Leer($modulo, 14, 1)
         if (-not $indice) { return 'sin ícono' }
+        # Cada entrada ocupa 14 bytes y los dos últimos son el número de la imagen.
         for ($i = 0; $i -lt [BitConverter]::ToUInt16($indice, 4); $i++) {
             $imagen = [Win32.Recursos]::Leer($modulo, 3, [BitConverter]::ToUInt16($indice, 6 + 14 * $i + 12))
             if (-not $imagen) { 'falta una imagen'; continue }
+            # El ancho está en el encabezado: en un PNG, con el byte alto primero.
             $esPng = $imagen[0] -eq 0x89
             $esPng ? ($imagen[18] * 256 + $imagen[19]) : [BitConverter]::ToInt32($imagen, 4)
         }

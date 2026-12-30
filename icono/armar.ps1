@@ -66,6 +66,7 @@ function En-Bmp($imagen) {
 }
 
 $imagenes = foreach ($lado in $dibujos.Keys) {
+    # Sin [object], tomaría el lado como posición y no como clave.
     $imagen = Dibujar "$logo/$($dibujos[[object]$lado])" $lado
     # A 256 px, un BMP pesaría 270 KB.
     @{ lado = $lado; datos = $lado -eq 256 ? (En-Png $imagen) : (En-Bmp $imagen) }
