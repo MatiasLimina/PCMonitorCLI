@@ -23,7 +23,7 @@ use crate::principales::{
     con_su_clase, nombre_en, papeles, sin_sensor,
 };
 use crate::tablero::Tablero;
-use crate::tarjetas::{MARCA_DE_ELEGIDA, Tarjeta, nombre_corto};
+use crate::tarjetas::{Tarjeta, nombre_corto};
 use crate::ventilador::Rotor;
 
 /// Lo que necesita al lado de la lista abierta. Si no queda, la lista ocupa toda la vista.
@@ -37,7 +37,7 @@ const ANCHO_DE_UN_INSTRUMENTO: u16 = 38;
 const ALTO_APILADO: u16 = 28;
 
 /// Con menos alto, el principal que dejó la cifra queda solo en la lista.
-const ALTO_CON_EL_PRINCIPAL: u16 = 16;
+const ALTO_CON_EL_PRINCIPAL: u16 = 12;
 
 /// Qué Componente se ve.
 pub enum Sujeto {
@@ -607,11 +607,10 @@ fn sin_marco(
         let sensor = en_la_cifra.sensor.map_or(SIN_NOMBRE.into(), |sensor| {
             con_origen(&sensor.nombre, en_la_cifra.origen)
         });
-        let corto = format!("{}{MARCA_DE_ELEGIDA}", clase.nombre());
-        (con_su_clase(clase, &sensor), corto)
+        con_su_clase(clase, &sensor)
     });
     let (nombre, corto) = match &elegida {
-        Some((nombre, corto)) => (nombre.as_str(), corto.as_str()),
+        Some([nombre, corto]) => (nombre.as_str(), corto.as_str()),
         None => (tarjeta.nombre.as_str(), clase.nombre()),
     };
     let del_componente = Minimo {

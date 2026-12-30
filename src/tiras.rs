@@ -11,7 +11,7 @@ use crate::lista;
 use crate::marco;
 use crate::minimo::Minimo;
 use crate::principales::{Contexto, Principales, Renglon, con_su_clase};
-use crate::tarjetas::{MARCA_DE_ELEGIDA, nombre_corto};
+use crate::tarjetas::nombre_corto;
 
 /// Con menos, una tira es un nombre y una Lectura.
 const ANCHO_CON_DATOS: u16 = 66;
@@ -144,11 +144,10 @@ fn minimas(
         // En el renglón del Componente no hay otro lugar para decir qué Sensor es.
         let elegida = principales.cifra_elegida().map(|cifra| {
             let clase = principales.tarjeta.clase;
-            let nombre = con_su_clase(clase, &cifra.nombre());
-            (nombre, format!("{}{MARCA_DE_ELEGIDA}", clase.nombre()))
+            con_su_clase(clase, &cifra.nombre())
         });
         let (nombre, corto) = match &elegida {
-            Some((nombre, corto)) => (nombre.as_str(), corto.as_str()),
+            Some([nombre, corto]) => (nombre.as_str(), corto.as_str()),
             None => {
                 let tarjeta = principales.tarjeta;
                 (tarjeta.nombre.as_str(), tarjeta.clase.nombre())

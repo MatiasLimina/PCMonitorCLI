@@ -819,7 +819,7 @@ impl<'a> Interior<'a> {
             let cifra = Cifra {
                 renglon: renglones.remove(0),
                 falta: None,
-                vivo: elegida.sensor.and_then(|s| Some((s, s.lectura?))),
+                vivo: elegida.vivo(),
             };
             let presente = self.principales.tarjeta.presente;
             return presente.then_some((cifra, renglones));
@@ -1009,7 +1009,7 @@ impl<'a> Interior<'a> {
         } else {
             TINTA_APOYO
         };
-        let rotulo = acortar(&rotulo, area.width);
+        let rotulo = nombre_corto(&rotulo, area.width);
         pon(buffer, area.x, y, &rotulo, Style::new().fg(tinta));
         let Some((sensor, lectura)) = cifra.vivo else {
             let texto = format!("{SIN_VALOR}  {}", cifra.renglon.motivo);

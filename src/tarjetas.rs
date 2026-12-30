@@ -8,7 +8,9 @@ use crate::caracteres::Nivel;
 use crate::colores::{CHAPA, GRAFITO, TINTA_APOYO, TINTA_FRIA, familia};
 use crate::fuente::{ClaseDeComponente, Componente, Id, Papel, Sensor};
 use crate::lienzo::{SIN_VALOR, acortar, ancho, pon, pon_a_la_derecha};
-use crate::principales::{self, Contexto, Dato, Principales, con_papel, papeles, sin_sensor};
+use crate::principales::{
+    self, Contexto, Dato, MARCA_DE_ELEGIDA, Principales, con_papel, papeles, sin_sensor,
+};
 
 /// Las clases que llevan tarjeta, en el orden en que se numeran. "Otro" no lleva.
 const ORDEN: [ClaseDeComponente; 5] = [
@@ -34,8 +36,6 @@ const ANCHO_DE_AVISO: u16 = 4;
 
 /// Lo que ocupa como mucho el nombre de un Sensor en el renglón de las tarjetas.
 const NOMBRE_EN_EL_RENGLON: u16 = 14;
-/// Va pegada a la clase si la Lectura es de la cifra elegida y no entra su nombre.
-pub const MARCA_DE_ELEGIDA: &str = "*";
 
 /// Qué Componentes reúne una tarjeta.
 #[derive(PartialEq)]
@@ -365,7 +365,7 @@ struct Reparto {
 /// las demás tarjetas no se corran.
 fn lectura_corta(principales: &Principales) -> String {
     let vivo = match principales.cifra_elegida() {
-        Some(cifra) => cifra.sensor.and_then(|s| Some((s, s.lectura?))),
+        Some(cifra) => cifra.vivo(),
         None => principales.principal_o_carga().and_then(Dato::vivo),
     };
     let Some((sensor, lectura)) = vivo else {
@@ -474,14 +474,16 @@ impl Cara<'_> {
 
     /// La Lectura principal o por qué no la hay. Devuelve la columna que sigue.
     fn lectura(&self, buffer: &mut Buffer, x: u16, y: u16, columnas: u16) -> u16 {
-        // La Lectura manda sobre el nombre.
+        // La Lectura manda sobre el nombre; la marca, sobre el final de la causa.
         let con_nombre = |texto: String| {
             let lugar = columnas.saturating_sub(ancho(&texto) + 1);
             match self.principales.cifra_elegida() {
                 Some(cifra) if lugar >= MINIMO_DEL_SENSOR => {
                     format!("{} {texto}", cifra.nombre_corto(lugar))
                 }
-                Some(_) if lugar > 0 => format!("{MARCA_DE_ELEGIDA} {texto}"),
+                Some(_) if lugar > 0 || self.dato_vivo().is_none() => {
+                    format!("{MARCA_DE_ELEGIDA} {texto}")
+                }
                 _ => texto,
             }
         };
@@ -509,8 +511,8 @@ impl Cara<'_> {
     /// reemplazo.
     fn dato_vivo(&self) -> Option<(&Sensor, f64, bool)> {
         if let Some(cifra) = self.principales.cifra_elegida() {
-            let sensor = cifra.sensor?;
-            return Some((sensor, sensor.lectura?, false));
+            let (sensor, lectura) = cifra.vivo()?;
+            return Some((sensor, lectura, false));
         }
         let dato = self.principales.principal_o_carga()?;
         let (sensor, lectura) = dato.vivo()?;

@@ -206,7 +206,13 @@ pub struct CifraElegida<'a> {
     pub motivo: &'static str,
 }
 
-impl CifraElegida<'_> {
+impl<'a> CifraElegida<'a> {
+    /// El Sensor con su Lectura actual, si la tiene.
+    pub fn vivo(&self) -> Option<(&'a Sensor, f64)> {
+        let sensor = self.sensor?;
+        Some((sensor, sensor.lectura?))
+    }
+
     pub fn nombre(&self) -> String {
         self.sensor.map_or(SIN_NOMBRE.into(), |sensor| {
             con_origen(&sensor.nombre, self.origen)
@@ -225,15 +231,20 @@ impl CifraElegida<'_> {
 /// Cómo se nombra al elegido que todavía no se vio.
 pub const SIN_NOMBRE: &str = "Sensor elegido";
 
-/// Un Sensor junto a la clase de su Componente, para cuando va en su mismo renglón.
-pub fn con_su_clase(clase: ClaseDeComponente, sensor: &str) -> String {
+/// Va pegada a la clase si la Lectura es de la cifra elegida y no entra su nombre.
+pub const MARCA_DE_ELEGIDA: &str = "*";
+
+/// Cómo se nombra a un Componente en un renglón donde va la Lectura de ese Sensor y no la de
+/// siempre: entero y corto.
+pub fn con_su_clase(clase: ClaseDeComponente, sensor: &str) -> [String; 2] {
     let clase = clase.nombre();
     // "GPU Hot Spot" ya la dice.
-    if sensor.split(' ').next() == Some(clase) {
+    let entero = if sensor.split(' ').next() == Some(clase) {
         sensor.into()
     } else {
         format!("{clase} {sensor}")
-    }
+    };
+    [entero, format!("{clase}{MARCA_DE_ELEGIDA}")]
 }
 
 /// El nombre de un Sensor y, si hace falta para distinguirlo, el de su Componente.
@@ -583,7 +594,7 @@ impl<'a> Principales<'a> {
                 // La raya y el motivo mandan sobre el nombre.
                 let texto = acortar(&format!("{SIN_VALOR} {motivo}"), area.width);
                 let lugar = area.width.saturating_sub(ancho(&texto) + 1);
-                pon(buffer, area.x, y, &acortar(rotulo, lugar), apoyo);
+                pon(buffer, area.x, y, &nombre_corto(rotulo, lugar), apoyo);
                 pon_a_la_derecha(buffer, fin, y, &texto, ciego);
             }
             return;
@@ -611,7 +622,7 @@ impl<'a> Principales<'a> {
         } else {
             let ocupa = ancho(&numero) + ancho(unidad) + 3;
             let lugar = area.width.saturating_sub(ocupa + 1);
-            pon(buffer, area.x, y, &acortar(rotulo, lugar), apoyo);
+            pon(buffer, area.x, y, &nombre_corto(rotulo, lugar), apoyo);
             let x = pon(buffer, fin.saturating_sub(ocupa), y, &numero, valor);
             pon(buffer, x + 1, y, unidad, ciego);
             pon_a_la_derecha(buffer, fin, y, cambio, apoyo.bold());

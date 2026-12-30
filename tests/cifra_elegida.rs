@@ -355,3 +355,29 @@ fn elegir_no_trae_el_panel_que_no_esta() {
     assert!(filas.contains("Escrito 36.2 MB/s"), "{filas}");
     assert_eq!(comun::paneles(&mut d).len(), 2);
 }
+
+#[test]
+fn en_lo_mas_angosto_igual_se_nota_que_no_es_la_de_siempre() {
+    // Con muchas, las tarjetas son angostas y la causa no deja lugar para el nombre.
+    let mut componentes = comun::con_muchos(12);
+    let nucleo = sensor("Núcleo #3", TipoDeSensor::Temperatura, None);
+    componentes[1].sensores.push(nucleo);
+    let con_limitacion = Instantanea {
+        limitaciones: vec![Limitacion::driver_no_instalado()],
+        ..instantanea(componentes)
+    };
+    let mut d = recorrer(vec![con_limitacion]);
+    apretar(&mut d, [Char('2'), Char('s'), Home]);
+    while !ver(&mut d).contains("►  Núcleo #3") && !ver(&mut d).contains("► Núcleo #3") {
+        apretar(&mut d, [Down]);
+    }
+    apretar(&mut d, [Enter, Esc]);
+    let filas = pantalla(&mut d, 120, 34).join("\n");
+    assert!(filas.contains("* — falta"), "{filas}");
+
+    // Si no entra el rótulo, sale el Tipo, no lo que distingue al Sensor.
+    let mut d = abrir([con_punto_caliente(Some(72.0))]);
+    elegir_punto_caliente(&mut d);
+    let filas = pantalla(&mut d, 36, 8).join("\n");
+    assert!(filas.contains("caliente"), "{filas}");
+}
