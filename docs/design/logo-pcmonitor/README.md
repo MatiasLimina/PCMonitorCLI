@@ -6,6 +6,10 @@ Logo "Mamparo modular", aprobado el 2026-12-30. Es para el ícono del `.exe`, de
 |---|---|
 | `opcion.svg` | Versión principal, de 32 px para arriba |
 | `opcion-16.svg` | Versión de 16 px, con menos formas |
+| `opcion-20.svg` | Versión de 20 px, para la escala de 125 % |
+| `opcion-24.svg` | Versión de 24 px, para la escala de 150 % |
+
+El ícono del `.exe` es `icono/pcmonitor.ico`. Si cambia un dibujo, se rehace con `icono/armar.ps1`.
 
 ## Brief
 
@@ -23,6 +27,7 @@ Se compararon tres direcciones: esta, un ventilador y el historial en escalones.
 - **Zona oscura:** a 16 px, el cian del marco y la viga bajó de 54,8 % a 34,1 % del ícono, para acercarlo al Tablero.
 - **La luz:** 5x6 unidades de amarillo sobre 5x4 de naranja, con 2 libres arriba y 2 abajo. El corte coincide con el borde de abajo de la viga.
 - **A 16 px** se van las ranuras, el tono propio de la viga y el segundo cian.
+- **A 20 y 24 px** la grilla no cae en píxeles enteros, así que cada tamaño tiene su dibujo, con las formas de 16 px y el marco de 1 px. A 24 px, un marco de 2 achicaba la zona oscura.
 - **Variantes descartadas:** dos paneles hondos parecían un gráfico de barras; tres zonas cerradas, un ícono de dashboard; una viga de 1 unidad perdía peso.
 
 | Token | Color | Uso |
@@ -37,5 +42,4 @@ Se compararon tres direcciones: esta, un ventilador y el historial en escalones.
 
 ## Límites
 
-- A 20 y 24 px (escala de 125 % y 150 %) la grilla no cae en píxeles enteros y el marco sale desparejo. El `.ico` necesita un dibujo propio para esos tamaños.
 - Se probó dibujado en un navegador. Falta verlo como `.ico` en la barra de tareas, el menú Inicio y el escritorio.

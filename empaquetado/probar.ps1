@@ -18,6 +18,42 @@ function Comprobar-Iguales($reales, $esperados, [string]$que) {
     Comprobar (-not $diferencias) "$que $($diferencias -join ', ')"
 }
 
+Add-Type -Namespace Win32 -Name Recursos -MemberDefinition @'
+[DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern IntPtr LoadLibraryExW(string archivo, IntPtr cero, uint opciones);
+[DllImport("kernel32")] public static extern bool FreeLibrary(IntPtr modulo);
+[DllImport("kernel32")] static extern IntPtr FindResourceW(IntPtr modulo, IntPtr nombre, IntPtr tipo);
+[DllImport("kernel32")] static extern IntPtr LoadResource(IntPtr modulo, IntPtr recurso);
+[DllImport("kernel32")] static extern IntPtr LockResource(IntPtr datos);
+[DllImport("kernel32")] static extern int SizeofResource(IntPtr modulo, IntPtr recurso);
+public static byte[] Leer(IntPtr modulo, int tipo, int nombre) {
+    IntPtr recurso = FindResourceW(modulo, (IntPtr)nombre, (IntPtr)tipo);
+    if (recurso == IntPtr.Zero) return new byte[0];
+    byte[] datos = new byte[SizeofResource(modulo, recurso)];
+    Marshal.Copy(LockResource(LoadResource(modulo, recurso)), datos, 0, datos.Length);
+    return datos;
+}
+'@
+
+# Los tamaños del ícono de un ejecutable, leídos de cada imagen y no de su índice.
+function Tamanos-Del-Icono([string]$ejecutable) {
+    # 2: como datos, sin correr nada.
+    $modulo = [Win32.Recursos]::LoadLibraryExW($ejecutable, 0, 2)
+    if ($modulo -eq 0) { throw "No se puede leer $ejecutable" }
+    try {
+        # 14 es el índice de un ícono y 3, cada una de sus imágenes.
+        $indice = [Win32.Recursos]::Leer($modulo, 14, 1)
+        if (-not $indice) { return 'sin ícono' }
+        for ($i = 0; $i -lt [BitConverter]::ToUInt16($indice, 4); $i++) {
+            $imagen = [Win32.Recursos]::Leer($modulo, 3, [BitConverter]::ToUInt16($indice, 6 + 14 * $i + 12))
+            if (-not $imagen) { 'falta una imagen'; continue }
+            $esPng = $imagen[0] -eq 0x89
+            $esPng ? ($imagen[18] * 256 + $imagen[19]) : [BitConverter]::ToInt32($imagen, 4)
+        }
+    }
+    finally { $null = [Win32.Recursos]::FreeLibrary($modulo) }
+}
+
 function Probar-Paquete {
     & "$PSScriptRoot/empaquetar.ps1"
 
@@ -43,6 +79,7 @@ function Probar-Paquete {
     ) 'la carpeta del auxiliar tiene solo lo esperado'
 
     Comprobar ((& "$app/pcmonitor.exe" --version) -ceq "pcmonitor $version") 'la app muestra la versión'
+    Comprobar-Iguales (Tamanos-Del-Icono "$app/pcmonitor.exe") @(16, 20, 24, 32, 48, 64, 256) 'la app lleva su ícono en todos los tamaños'
     $delAuxiliar = (Get-Item "$app/auxiliar/pcmonitor-auxiliar.exe").VersionInfo.ProductVersion
     Comprobar ($delAuxiliar -ceq $version) 'el auxiliar tiene la misma versión'
     # Una línea es un pedido. Después se cierra stdin y el auxiliar termina.
