@@ -31,6 +31,8 @@ pub struct Instrumento<'a> {
     /// Por qué falta la Lectura, si falta.
     motivo: &'static str,
     dibujo: Dibujo<'a>,
+    /// El dato que muestra, también si falta su Sensor.
+    pub papel: Papel,
     /// Los Sensores que muestra.
     pub sensores: Vec<&'a Sensor>,
 }
@@ -165,6 +167,7 @@ fn de_un_dato<'a>(principales: &Principales<'a>, dato: Dato<'a>) -> Option<Instr
         titulo,
         titulo_corto: corto,
         motivo: principales.motivo(dato.papel),
+        papel: dato.papel,
         dibujo: dibujo.unwrap_or(Dibujo::Hueco),
         sensores,
     })
@@ -202,6 +205,7 @@ fn de_la_placa<'a>(
         titulo: titulo.into(),
         titulo_corto: titulo.into(),
         motivo: principales.motivo(papel),
+        papel,
         dibujo: if hay { dibujo(datos) } else { Dibujo::Hueco },
     })
 }

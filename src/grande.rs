@@ -351,7 +351,8 @@ impl Grande {
         // El principal que dejó la cifra, si no lo muestra un instrumento.
         let en_los_instrumentos: Vec<_> = instrumentos.iter().flat_map(|i| &i.sensores).collect();
         let desplazado = principal(&principales).filter(|dato| {
-            let a_la_vista = en_los_instrumentos.iter().any(|s| dato.es(Some(s)));
+            let a_la_vista = en_los_instrumentos.iter().any(|s| dato.es(Some(s)))
+                || instrumentos.iter().any(|i| i.papel == dato.papel);
             cifra.elegida
                 && izquierda.height >= ALTO_CON_EL_PRINCIPAL
                 && principales.existe(*dato)

@@ -497,8 +497,10 @@ impl Cara<'_> {
         if reemplaza {
             texto = format!("{} {texto}", sin_sensor(Papel::Uso));
         }
+        // La marca de la elegida manda sobre el cambio.
+        let marca = self.principales.elegida.map_or(0, |_| 2);
         if let Some((cambio, _)) = self.principales.acumulado.cambio(sensor)
-            && ancho(&texto) + 2 <= columnas
+            && ancho(&texto) + 2 + marca <= columnas
         {
             texto = format!("{texto} {cambio}");
         }

@@ -381,3 +381,42 @@ fn en_lo_mas_angosto_igual_se_nota_que_no_es_la_de_siempre() {
     let filas = pantalla(&mut d, 36, 8).join("\n");
     assert!(filas.contains("caliente"), "{filas}");
 }
+
+#[test]
+fn el_principal_que_falta_tampoco_se_repite_en_grande() {
+    let mut componentes = pc(NORMAL, NORMAL);
+    let es_temperatura = |s: &Sensor| s.tipo == TipoDeSensor::Temperatura;
+    componentes[1].sensores.retain(|s| !es_temperatura(s));
+    let sin_permisos = Instantanea {
+        limitaciones: vec![Limitacion::sin_admin()],
+        ..instantanea(componentes)
+    };
+    let mut d = recorrer(vec![sin_permisos]);
+    // Primero otro, porque la Carga ya está de reemplazo.
+    apretar(&mut d, [Char('2'), Char('s'), End, Enter]);
+    apretar(&mut d, [Char('s'), Home]);
+    while !ver(&mut d).contains("►■ Carga Total") {
+        apretar(&mut d, [Down]);
+    }
+    apretar(&mut d, [Enter]);
+    let filas = ver(&mut d);
+    assert!(filas.contains("Carga  Total"), "{filas}");
+    assert_eq!(filas.matches("sin permisos").count(), 1, "{filas}");
+}
+
+#[test]
+fn en_una_tarjeta_angosta_la_marca_le_gana_al_cambio() {
+    let mut antes = comun::con_muchos(12);
+    antes.push(disco("Disco Z", 40.0));
+    let mut despues = comun::con_muchos(12);
+    despues.push(disco("Disco Z", 40.0));
+    for (lista, lectura) in [(&mut antes, 1234.5), (&mut despues, 1300.5)] {
+        lista[3].sensores[2].lectura = Some(lectura);
+    }
+    let mut d = con_lo_que_viene([antes, despues]);
+    apretar(&mut d, [Char('4'), Enter, Char('s'), End, Enter, Esc]);
+    avanzar(&mut d, 2);
+    let filas = pantalla(&mut d, 120, 34).join("\n");
+    let tarjeta = filas.lines().rfind(|f| f.contains("1300.5 MB/s")).unwrap();
+    assert!(tarjeta.contains("* 1300.5 MB/s"), "{filas}");
+}
