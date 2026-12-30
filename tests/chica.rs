@@ -40,24 +40,15 @@ fn texto(d: &mut Dashboard) -> String {
     pantalla(d, 80, 24).join("\n")
 }
 
-/// El Componente de arriba.
-fn arriba(d: &mut Dashboard) -> String {
+/// El panel enfocado, si se ve.
+fn enfocado(d: &mut Dashboard) -> String {
     let filas = pantalla(d, 80, 24);
-    let titulo = filas.iter().find(|fila| fila.starts_with("┏━►")).unwrap();
-    let titulo = titulo.trim_start_matches("┏━►");
-    titulo.split('━').next().unwrap().trim().into()
-}
-
-/// Los números de las tiras.
-fn tiras(d: &mut Dashboard) -> Vec<usize> {
-    let filas = pantalla(d, 80, 24);
-    let abajo = filas.iter().skip_while(|fila| !fila.starts_with('┗'));
-    let numeros = abajo.filter_map(|fila| fila.get(1..5)?.trim().parse().ok());
-    numeros.collect()
+    let titulo = filas.iter().find_map(|fila| Some(fila.split_once("━►")?.1));
+    titulo.unwrap().split('━').next().unwrap().trim().into()
 }
 
 #[test]
-fn se_ve_un_componente_arriba_y_los_demas_en_tiras() {
+fn se_ven_los_paneles_y_todas_las_tarjetas_en_un_renglon() {
     let mut d = abrir([cinco(), cinco()]);
     apretar(&mut d, [Char('1')]);
     for (ancho, alto) in [(80, 24), (100, 30), (119, 33), (119, 60), (200, 33)] {
@@ -66,129 +57,61 @@ fn se_ve_un_componente_arriba_y_los_demas_en_tiras() {
             filas[1].starts_with("┏━►1 NVIDIA GeForce GTX 1650 ━"),
             "{filas:#?}"
         );
-        assert!(filas[1].ends_with("━ GPU ━┓"), "{}", filas[1]);
-        assert!(filas[12].starts_with('┗'), "{filas:#?}");
-        let panel = filas[2..12].join("\n");
+        assert!(filas[1].contains("━ 2 AMD Ryzen 7 5700X ━"), "{}", filas[1]);
+        let texto = filas.join("\n");
         for dato in [
             "Temperatura Núcleo",
             "Carga Núcleo",
-            "1000",
             "VRAM usada",
-            "Mín 50.0 ├",
+            "50.0 ├",
+            "Carga Total",
+            "▄████▄",
+            "Espacio libre",
         ] {
-            assert!(panel.contains(dato), "falta {dato}: {panel}");
+            assert!(texto.contains(dato), "falta {dato}: {texto}");
         }
-        assert!(panel.contains("▄████▄"), "sin cifra: {panel}");
-
-        // Dos renglones por Componente, con el mismo orden que las tarjetas.
-        for (i, (numero, datos)) in [
-            ("2", ["Temperatura Tctl/Tdie", "Carga Total"]),
-            ("3", ["CPU Fan", "Control del CPU"]),
-            ("4", ["Carga Memoria", "Usada"]),
-            ("5", ["Temperatura Compuesta", "Leído"]),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let y = 14 + 2 * i;
-            assert_eq!(filas[y].trim_start().split(' ').next(), Some(*numero));
-            assert!(filas[y].contains(datos[0]), "{}", filas[y]);
-            assert!(filas[y + 1].contains(datos[1]), "{}", filas[y + 1]);
-        }
-        assert!(filas[14].contains("Ryzen 7 5700X"), "{}", filas[14]);
+        let tarjetas = " ►1 GPU   2 CPU 50 °C=   3 Placa 1000 RPM=   4 RAM 54 %=   5 Disco 37 °C=";
+        assert_eq!(filas[usize::from(alto) - 2], tarjetas);
     }
 }
 
 #[test]
-fn las_teclas_eligen_cual_va_arriba_sin_tocar_el_acomodo() {
+fn en_un_panel_ancho_y_bajo_la_cifra_va_al_lado_de_los_datos() {
     let mut d = abrir([cinco()]);
-    let acomodo = paneles(&mut d);
-    assert_eq!(arriba(&mut d), "2 AMD Ryzen 7 5700X");
-    for (codigo, esperado) in [
-        (Down, "3 Placa madre B550"),
-        (Right, "4 DDR4 32 GB"),
-        (Tab, "5 NVMe 1 TB"),
-        (Down, "1 NVIDIA GeForce GTX 1650"),
-        (Up, "5 NVMe 1 TB"),
-        (Left, "4 DDR4 32 GB"),
-        (BackTab, "3 Placa madre B550"),
-        (Char('5'), "5 NVMe 1 TB"),
-        (Char('9'), "5 NVMe 1 TB"),
-    ] {
-        apretar(&mut d, [codigo]);
-        assert_eq!(arriba(&mut d), esperado, "{codigo:?}");
-    }
-    // Solo la GPU y el CPU están en el tablero, como al abrir. El foco sigue a los que se
-    // eligieron.
-    assert_eq!(
-        acomodo,
-        ["1 NVIDIA GeForce GTX 1650", "►2 AMD Ryzen 7 5700X"]
-    );
-    let ahora = ["►1 NVIDIA GeForce GTX 1650", "2 AMD Ryzen 7 5700X"];
-    assert_eq!(paneles(&mut d), ahora);
-
-    // Al volver a achicarla, sigue el mismo.
-    assert_eq!(arriba(&mut d), "5 NVMe 1 TB");
+    pantalla(&mut d, 119, 10);
+    apretar(&mut d, [Char('1'), Char('d'), Char('+'), Char('+')]);
+    let filas = pantalla(&mut d, 119, 10);
+    let fila = filas.iter().find(|fila| fila.contains("Carga Total"));
+    assert!(fila.is_some_and(|fila| fila.contains('█')), "{filas:#?}");
+    assert!(filas.join("\n").contains("Reloj Núcleo #1"), "{filas:#?}");
 }
 
 #[test]
-fn enter_y_repetir_el_numero_agrandan_el_de_arriba_y_esc_vuelve_a_el() {
+fn enter_y_repetir_el_numero_agrandan_el_elegido_y_esc_vuelve_a_el() {
     for codigo in [Enter, Char('5')] {
         let mut d = abrir([cinco()]);
         pantalla(&mut d, 80, 24);
         apretar(&mut d, [Char('5'), codigo]);
         assert!(texto(&mut d).contains("►En grande"));
-        assert_eq!(arriba(&mut d), "5 NVMe 1 TB");
 
-        apretar(&mut d, [Left, Esc]);
+        apretar(&mut d, [Left, Left, Left, Esc]);
         assert!(texto(&mut d).contains("►Tablero"));
-        assert_eq!(arriba(&mut d), "4 DDR4 32 GB");
+        assert_eq!(enfocado(&mut d), "2 AMD Ryzen 7 5700X");
     }
 }
 
 #[test]
-fn el_panel_que_se_enfoca_con_la_ventana_grande_es_el_que_va_arriba() {
+fn el_enfocado_es_el_mismo_en_cualquier_tamano() {
     let mut d = abrir([cinco()]);
     pantalla(&mut d, 80, 24);
     apretar(&mut d, [Char('5')]);
-    pantalla(&mut d, 150, 40);
+    assert_eq!(paneles(&mut d)[2], "►5 NVMe 1 TB");
     apretar(&mut d, [Tab]);
-    assert!(arriba(&mut d).starts_with("1 NVIDIA"));
-
-    apretar(&mut d, [Char('2')]);
-    assert_eq!(paneles(&mut d)[1], "►2 AMD Ryzen 7 5700X");
+    assert_eq!(enfocado(&mut d), "1 NVIDIA GeForce GTX 1650");
 }
 
 #[test]
-fn con_muchos_componentes_el_elegido_siempre_se_ve_y_dice_cuantos_faltan() {
-    let mut d = abrir([con_muchos(10)]);
-    pantalla(&mut d, 80, 24);
-    // Entran todos, con un solo renglón cada uno.
-    assert_eq!(tiras(&mut d), [1, 3, 4, 5, 6, 7, 8, 9, 10]);
-    assert!(!texto(&mut d).contains("más"));
-
-    let mut d = abrir([con_muchos(25)]);
-    pantalla(&mut d, 80, 24);
-    for elegido in (3..=25).chain([1, 2]) {
-        apretar(&mut d, [Down]);
-        assert!(arriba(&mut d).starts_with(&format!("{elegido} ")));
-        let tiras = tiras(&mut d);
-        assert!(!tiras.is_empty() && !tiras.contains(&elegido));
-        // Los que no se ven, a cada lado de los que sí.
-        let otros: Vec<_> = (1..=25).filter(|n| *n != elegido).collect();
-        let antes = otros.iter().filter(|n| **n < tiras[0]).count();
-        let despues = otros.iter().filter(|n| *n > tiras.last().unwrap()).count();
-        assert_eq!(antes + tiras.len() + despues, 24);
-        let filas = texto(&mut d);
-        for (marca, cuantos) in [('↑', antes), ('↓', despues)] {
-            let aviso = format!("{marca} {cuantos} más");
-            assert_eq!(filas.contains(&aviso), cuantos > 0, "{aviso}: {filas}");
-        }
-    }
-}
-
-#[test]
-fn sin_temperatura_la_tira_dice_la_causa_y_la_carga() {
+fn sin_temperatura_el_panel_dice_la_causa_y_la_carga() {
     let [placa, mut del_cpu] = cpu(NORMAL);
     del_cpu.sensores.pop();
     let mut d = recorrer(vec![Instantanea {
@@ -196,22 +119,20 @@ fn sin_temperatura_la_tira_dice_la_causa_y_la_carga() {
         limitaciones: vec![Limitacion::driver_no_instalado()],
     }]);
     apretar(&mut d, [Char('1')]);
-    let filas = pantalla(&mut d, 80, 24);
-    let tira = filas.iter().position(|f| f.contains("Ryzen")).unwrap();
-    assert!(filas[tira].contains("— falta PawnIO"), "{filas:#?}");
-    assert!(filas[tira + 1].contains("Carga Total"), "{filas:#?}");
+    let filas = texto(&mut d);
+    assert!(filas.contains("— falta PawnIO"), "{filas}");
+    assert!(filas.contains("Carga Total"), "{filas}");
+    // Y su tarjeta, la carga.
+    assert!(filas.contains("2 CPU 20 %"), "{filas}");
 }
 
 #[test]
-fn un_componente_que_se_fue_sigue_arriba_y_lo_dice() {
+fn un_componente_que_se_fue_conserva_su_panel_y_lo_dice() {
     let mut d = abrir([cinco(), pc(NORMAL, NORMAL)]);
     pantalla(&mut d, 80, 24);
     apretar(&mut d, [Char('5')]);
     assert!(texto(&mut d).contains("Este Componente no está"));
-    apretar(&mut d, [Char('1')]);
-    let filas = pantalla(&mut d, 80, 24);
-    let tira = filas.iter().find(|fila| fila.contains("NVMe")).unwrap();
-    assert!(tira.contains("— no está"), "{tira}");
+    assert!(texto(&mut d).contains("— no está"));
 }
 
 #[test]
@@ -223,19 +144,18 @@ fn sin_componentes_no_se_rompe_y_lo_dice() {
 }
 
 #[test]
-fn p_fija_en_el_de_arriba_sin_sumar_paneles() {
+fn p_fija_y_suma_el_panel_como_en_una_ventana_grande() {
     let mut d = abrir([cinco()]);
-    let acomodo = paneles(&mut d);
     pantalla(&mut d, 80, 24);
+    // Al volver, el foco sigue en la RAM.
     apretar(&mut d, [Char('4'), Enter, Char('s'), End, Char('p')]);
     let aviso = pantalla(&mut d, 80, 24)[0].clone();
     assert!(aviso.contains("quedó en el panel DDR4 32 GB"), "{aviso}");
     apretar(&mut d, [Esc, Esc]);
+    assert_eq!(enfocado(&mut d), "4 DDR4 32 GB");
     assert!(texto(&mut d).contains("Memoria (Memoria virtual)"));
-    assert_eq!(paneles(&mut d), acomodo);
 
     // Y lo suelta.
-    pantalla(&mut d, 80, 24);
     apretar(&mut d, [Enter, Char('s'), End, Char('p'), Esc, Esc]);
     assert!(!texto(&mut d).contains("Memoria (Memoria virtual)"));
 }
@@ -243,7 +163,7 @@ fn p_fija_en_el_de_arriba_sin_sumar_paneles() {
 #[test]
 fn si_no_entran_todos_los_datos_dice_cuantos_faltan() {
     let mut componentes = cinco();
-    for i in 0..4 {
+    for i in 0..20 {
         componentes[2].sensores.push(comun::sensor(
             &format!("Extra {i}"),
             pcmonitor::fuente::TipoDeSensor::Otro,
@@ -254,14 +174,17 @@ fn si_no_entran_todos_los_datos_dice_cuantos_faltan() {
     pantalla(&mut d, 80, 24);
     apretar(&mut d, [Char('/')]);
     apretar(&mut d, "Extra".chars().map(Char));
-    apretar(&mut d, [Enter, Char('p'), Down, Char('p'), Down, Char('p')]);
-    apretar(&mut d, [Down, Char('p'), Esc, Char('1')]);
-    // Cuatro principales y cuatro fijados, en seis renglones.
+    apretar(&mut d, [Enter]);
+    apretar(&mut d, [Char('p'), Down].repeat(20));
+    apretar(&mut d, [Esc, Char('1')]);
+    // Cuatro principales y veinte fijados debajo de la cifra, y el último renglón los cuenta.
     let filas = texto(&mut d);
-    assert!(
-        filas.contains("Extra 0") && filas.contains("3 más: Enter"),
-        "{filas}"
-    );
+    assert!(filas.contains("Extra 0"), "{filas}");
+    let visibles = (0..20)
+        .filter(|i| filas.contains(&format!("Extra {i} ")))
+        .count();
+    let faltan = format!("{} más: Enter", 20 - visibles);
+    assert!(filas.contains(&faltan), "{faltan}: {filas}");
 }
 
 const VISTAS: [&[KeyCode]; 4] = [&[], &[Enter], &[Enter, Char('s')], &[Char('/')]];
@@ -449,64 +372,6 @@ fn cambiar_el_tamano_no_pierde_el_acomodo_ni_la_vista() {
 }
 
 #[test]
-fn lo_que_se_fija_en_una_ventana_chica_entra_en_una_completa() {
-    let mut componentes = cinco();
-    for i in 0..40 {
-        componentes[2].sensores.push(comun::sensor(
-            &format!("Extra {i}"),
-            pcmonitor::fuente::TipoDeSensor::Otro,
-            Some(1.0),
-        ));
-    }
-    let mut d = limitado(componentes);
-    pantalla(&mut d, 80, 24);
-    apretar(&mut d, [Char('/')]);
-    apretar(&mut d, "Extra".chars().map(Char));
-    apretar(&mut d, [Enter]);
-    for _ in 0..40 {
-        apretar(&mut d, [Char('p'), Down]);
-    }
-    apretar(&mut d, [Char('p')]);
-    assert!(pantalla(&mut d, 80, 24)[0].contains("agrandá la ventana"));
-    apretar(&mut d, [Esc]);
-    let filas = pantalla(&mut d, 120, 34).join("\n");
-    assert!(
-        !filas.contains("Falta lugar") && filas.contains("Extra 0"),
-        "{filas}"
-    );
-}
-
-#[test]
-fn lo_que_se_fija_en_uno_sin_panel_lo_deja_entrar_despues() {
-    let mut componentes = cinco();
-    let el_disco = componentes.last_mut().unwrap();
-    for i in 0..40 {
-        el_disco.sensores.push(comun::sensor(
-            &format!("Extra {i}"),
-            pcmonitor::fuente::TipoDeSensor::Otro,
-            Some(1.0),
-        ));
-    }
-    let mut d = abrir([componentes]);
-    pantalla(&mut d, 80, 24);
-    apretar(&mut d, [Char('/')]);
-    apretar(&mut d, "Extra".chars().map(Char));
-    apretar(&mut d, [Enter]);
-    for _ in 0..40 {
-        apretar(&mut d, [Char('p'), Down]);
-    }
-    apretar(&mut d, [Char('p')]);
-    assert!(pantalla(&mut d, 80, 24)[0].contains("agrandá la ventana"));
-
-    // Con el tablero vacío, tiene lugar.
-    apretar(&mut d, [Esc]);
-    pantalla(&mut d, 120, 34);
-    apretar(&mut d, [Char('d'), Char('d'), Char('5')]);
-    let filas = pantalla(&mut d, 120, 34).join("\n");
-    assert!(filas.contains("Extra 0"), "{filas}");
-}
-
-#[test]
 fn con_todas_las_limitaciones_en_grande_se_sabe_que_mas_hay() {
     let mut d = limitado(con_muchos(12));
     pantalla(&mut d, 80, 24);
@@ -560,37 +425,24 @@ fn en_la_tira_un_rotulo_largo_no_pisa_la_lectura() {
     let mut componentes = cinco();
     componentes.last_mut().unwrap().sensores[0].nombre = "Composite Temperature".into();
     let mut d = abrir([componentes]);
-    let filas = pantalla(&mut d, 80, 24);
-    let tira = filas.iter().find(|fila| fila.contains("NVMe")).unwrap();
+    // Sin alto para un recuadro, un renglón por panel.
+    pantalla(&mut d, 80, 6);
+    apretar(&mut d, [Char('5'), Null]);
+    let tira = |d: &mut Dashboard, ancho| {
+        let filas = pantalla(d, ancho, 6);
+        filas
+            .into_iter()
+            .find(|fila| fila.contains("NVMe"))
+            .unwrap()
+    };
     // Sale el Tipo, que ya lo dice la unidad.
-    assert!(tira.contains("  Composite Temperature "), "{tira}");
-    assert!(tira.contains(" 37.0 °C"), "{tira}");
+    let angosta = tira(&mut d, 80);
+    assert!(angosta.contains("  Composite Temperature "), "{angosta}");
+    assert!(angosta.contains(" 37.0 °C"), "{angosta}");
     // Con lugar, va entero.
-    let filas = pantalla(&mut d, 110, 24);
-    let tira = filas.iter().find(|fila| fila.contains("NVMe")).unwrap();
+    let ancha = tira(&mut d, 110);
     let entero = "Temperatura Composite Temperature ";
-    assert!(tira.contains(entero), "{tira}");
-}
-
-#[test]
-fn al_achicar_la_ventana_va_arriba_el_panel_enfocado() {
-    for (teclas, esperado) in [
-        (
-            &[Char('1'), Enter, Esc, Char('d')][..],
-            "2 AMD Ryzen 7 5700X",
-        ),
-        (
-            &[Char('1'), Enter, Esc, Char('n'), Char('5')],
-            "5 NVMe 1 TB",
-        ),
-    ] {
-        let mut d = abrir([cinco()]);
-        pantalla(&mut d, 150, 40);
-        apretar(&mut d, teclas.iter().copied());
-        let enfocado = paneles(&mut d).into_iter().find(|p| p.starts_with('►'));
-        assert_eq!(enfocado.unwrap(), format!("►{esperado}"));
-        assert_eq!(arriba(&mut d), esperado);
-    }
+    assert!(ancha.contains(entero), "{ancha}");
 }
 
 #[test]
@@ -717,10 +569,9 @@ fn en_la_lista_se_distinguen_la_memoria_fisica_y_la_virtual() {
 }
 
 #[test]
-fn al_achicar_despues_de_mirar_en_grande_uno_sin_panel_va_el_enfocado() {
+fn volver_de_uno_sin_panel_deja_el_foco_donde_estaba() {
     let mut d = abrir([cinco()]);
-    pantalla(&mut d, 150, 40);
+    pantalla(&mut d, 80, 24);
     apretar(&mut d, [Char('1'), Enter, Char('5'), Esc]);
-    assert_eq!(paneles(&mut d)[0], "►1 NVIDIA GeForce GTX 1650");
-    assert_eq!(arriba(&mut d), "1 NVIDIA GeForce GTX 1650");
+    assert_eq!(enfocado(&mut d), "1 NVIDIA GeForce GTX 1650");
 }

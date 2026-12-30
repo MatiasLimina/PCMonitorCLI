@@ -130,25 +130,23 @@ fn lleno() -> Dashboard {
 }
 
 #[test]
-fn sin_alto_para_todos_avisa_y_no_deja_ensanchar_sumar_ni_mover() {
+fn sin_alto_para_todos_ensancha_y_mueve_igual() {
     let mut d = lleno();
     // Filas: 1 2 / 3 4 5 / 6 7 8 / 9
-    let ver = |d: &mut Dashboard| pantalla(d, 120, 34);
-    // El último entra en su fila con cualquier ancho; el 8, no.
-    apretar(&mut d, [Char('+'), Char('+'), Char('+'), Char('8')]);
-    let antes = ver(&mut d);
-    assert!(antes[1..28].join("\n").contains("►8 Disco 8"), "{antes:#?}");
-
-    for (teclas, texto) in [
-        ([Char('+')].as_slice(), "No hay alto para ensancharlo"),
-        // El 9 ocupa toda una fila: en el medio de otra, la parte en dos.
-        (&[Char('>')], "No hay alto para moverlo ahí"),
+    apretar(&mut d, [Char('8')]);
+    for (codigo, dice, se_ve) in [
+        (Char('+'), "Disco 8 ocupa la mitad. u deshace", "►8 Disco 8"),
+        (Char('>'), "Disco 8: lugar 9 de 9. u deshace", "►8 Disco 8"),
+        (
+            Char('d'),
+            "Disco 8 salió del tablero. u deshace",
+            "►9 Disco 9",
+        ),
     ] {
-        apretar(&mut d, teclas.iter().copied());
-        let despues = ver(&mut d);
-        assert!(despues[0].contains(texto), "{}", despues[0]);
-        assert!(despues[0].contains("agrandá la ventana"));
-        assert_eq!(despues[1..], antes[1..], "{teclas:?}");
+        apretar(&mut d, [codigo]);
+        let filas = pantalla(&mut d, 120, 34);
+        assert!(filas[0].contains(dice), "{}", filas[0]);
+        assert!(filas[1..28].join("\n").contains(se_ve), "{filas:#?}");
     }
 }
 
@@ -339,20 +337,13 @@ fn el_menu_llega_a_los_que_no_tienen_tecla_aunque_no_entren_todos() {
 }
 
 #[test]
-fn si_no_entra_otro_el_menu_tambien_lo_avisa() {
+fn el_menu_suma_aunque_no_entre_otro() {
     let mut d = lleno();
-    // La última fila tiene un lugar de un tercio y el 9 al lado: entran dos más.
-    apretar(
-        &mut d,
-        [Char('n'), KeyCode::Enter, Char('n'), KeyCode::Enter],
-    );
-    assert!(pantalla(&mut d, 120, 34)[0].contains("Disco 11 entró"));
-
-    apretar(&mut d, [Char('n'), KeyCode::Enter]);
+    apretar(&mut d, [Char('n'), KeyCode::Enter].repeat(3));
 
     let filas = pantalla(&mut d, 120, 34);
-    assert!(filas[0].contains("No entra otro panel"), "{}", filas[0]);
-    assert!(!filas[1..28].join("\n").contains("12 Disco"));
+    assert!(filas[0].contains("Disco 12 entró"), "{}", filas[0]);
+    assert!(filas[1..28].join("\n").contains("►12 Disco 12"));
 }
 
 #[test]
@@ -372,7 +363,7 @@ fn el_aviso_se_va_solo_a_los_pocos_segundos() {
 }
 
 #[test]
-fn si_falta_alto_no_deshace_y_lo_quitado_puede_volver_despues() {
+fn si_una_limitacion_saca_lugar_se_desplaza_y_deshace_igual() {
     let limitaciones = vec![
         Limitacion::sin_admin(),
         Limitacion::driver_no_instalado(),
@@ -383,30 +374,26 @@ fn si_falta_alto_no_deshace_y_lo_quitado_puede_volver_despues() {
         limitaciones,
         ..sin.clone()
     };
-    let mut d = dashboard([Ok(sin.clone()), Ok(con), Ok(sin)]);
+    let mut d = dashboard([Ok(sin), Ok(con)]);
     let inicio = Instant::now();
     d.avanzar(inicio).unwrap();
     pantalla(&mut d, 120, 34);
     apretar(&mut d, ('3'..='9').map(Char));
-
-    // La banda le saca lugar al tablero: no se corta ninguno, se avisa.
-    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
     let ver = |d: &mut Dashboard| pantalla(d, 120, 34).join("\n");
-    let falta = "Falta lugar: agrandá la ventana, o quitá un panel con d";
-    assert!(ver(&mut d).contains(falta));
-    apretar(&mut d, [Char('d')]);
+    assert!(!ver(&mut d).contains(" más ━"));
+
+    d.avanzar(inicio + Duration::from_secs(1)).unwrap();
     let filas = ver(&mut d);
     assert!(
-        !filas.contains(falta) && filas.contains("►8 Disco 8"),
+        filas.contains("►9 Disco 9") && filas.contains("↑ 2 más"),
         "{filas}"
     );
-    apretar(&mut d, [Char('u')]);
-    assert!(ver(&mut d).contains("No hay alto para deshacerlo"));
-
-    d.avanzar(inicio + Duration::from_secs(2)).unwrap();
-    ver(&mut d);
-    apretar(&mut d, [Char('u')]);
-    assert!(ver(&mut d).contains("►9 Disco 9"));
+    apretar(&mut d, [Char('d'), Char('u')]);
+    let filas = ver(&mut d);
+    assert!(
+        filas.contains("►9 Disco 9") && filas.contains("deshecho"),
+        "{filas}"
+    );
 }
 
 #[test]
@@ -427,24 +414,13 @@ fn deshacer_no_se_lleva_a_un_componente_que_aparecio_despues() {
 }
 
 #[test]
-fn en_una_ventana_chica_no_se_acomoda_y_lo_avisa() {
+fn el_menu_sigue_abierto_si_la_ventana_se_achica() {
     let mut d = con_cinco();
-    let antes = pantalla(&mut d, 100, 30);
-    assert!(!antes[29].contains("mover"), "{}", antes[29]);
-
-    for codigo in "<>+-nduR".chars().map(Char) {
-        apretar(&mut d, [codigo]);
-        let filas = pantalla(&mut d, 100, 30);
-        let texto = "Para acomodar paneles, la ventana necesita 120x34";
-        assert!(filas[0].contains(texto), "{codigo}: {}", filas[0]);
-        assert_eq!(filas[1..], antes[1..], "{codigo}");
-    }
-
-    // El menú se cierra si la ventana se achica.
     pantalla(&mut d, 150, 40);
     apretar(&mut d, [Char('n')]);
-    assert!(!pantalla(&mut d, 100, 30).join("\n").contains("Sumar un"));
-    assert!(menu(&mut d).is_empty());
+    assert!(pantalla(&mut d, 100, 30).join("\n").contains("Sumar un"));
+    apretar(&mut d, [KeyCode::Enter]);
+    assert_eq!(numeros(&mut d), "1 2 ►3");
 }
 
 #[test]

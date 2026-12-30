@@ -57,7 +57,7 @@ La vista con la que abre la app: paneles por Componente, solo con sus datos prin
 _Avoid_: Dashboard, inicio, resumen
 
 **Panel**:
-El recuadro de un Componente en el Tablero.
+El recuadro de un Componente en el Tablero. Si no entra con su ancho, se dibuja más ancho; el del Acomodo no cambia.
 _Avoid_: Widget, ventana
 
 **En grande**:
@@ -73,7 +73,7 @@ Los datos principales que se ven En grande al entrar: el de la cifra y los de lo
 _Avoid_: Valores iniciales, preferidos
 
 **Acomodo**:
-Qué Paneles hay en el Tablero, en qué orden, con qué ancho y qué Sensores tienen fijados. El inicial es el que se ve al abrir la app mientras no se lo cambie; después, la app recuerda el último.
+Qué Paneles hay en el Tablero, en qué orden, con qué ancho y qué Sensores tienen fijados. Lo cambia solo el usuario, nunca el tamaño de la ventana. El inicial es el que se ve al abrir la app mientras no se lo cambie; después, la app recuerda el último.
 _Avoid_: Disposición, layout, distribución
 
 **Nivel de caracteres**:
@@ -89,13 +89,13 @@ La vista con todos los Sensores de la Instantánea, que se filtran por texto, po
 _Avoid_: Buscador, árbol, lista completa
 
 **Tarjeta**:
-El recuadro chico al pie del Tablero, con el número y la Lectura principal de un Componente. Está siempre, tenga o no Panel. Toda la RAM comparte una, y la clase "Otro" no tiene. En una Ventana chica, el Tablero tiene Tiras en vez de Tarjetas, y las otras vistas las muestran en un solo renglón.
+El recuadro chico al pie del Tablero, con el número y la Lectura principal de un Componente. Está siempre, tenga o no Panel. Toda la RAM comparte una, y la clase "Otro" no tiene. En una Ventana chica van todas en un solo renglón, mientras haya lugar.
 _Avoid_: Placa, ficha
 
 **Ventana chica**:
-Una ventana que no llega a 120 columnas o a 34 filas, por chica que sea. El Tablero muestra un solo Componente arriba y los demás en Tiras (o todos en Tiras, si no entra ningún Panel), y los Paneles no se acomodan; fijar Sensores sí se puede. Por debajo de 80x24 muestra menos cosas, pero nunca una Lectura cortada.
+Una ventana que no llega a 120 columnas o a 34 filas, por chica que sea. Los Paneles se acomodan igual que en una más grande, y las Tarjetas van en un solo renglón. Por debajo de 80x24 muestra menos cosas, pero nunca una Lectura cortada.
 _Avoid_: Modo compacto, reducido
 
 **Tira**:
-Los uno o dos renglones que ocupa en una Ventana chica cada Componente que no está arriba, con su número y sus primeros datos principales. Si no entra ningún Panel, también la tiene el elegido.
+Los uno o dos renglones que ocupa cada Panel del Tablero cuando en la ventana no entra ningún recuadro, con su número y sus primeros datos principales.
 _Avoid_: Fila, tarjeta

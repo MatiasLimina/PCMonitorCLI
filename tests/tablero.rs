@@ -483,7 +483,7 @@ fn si_falta_la_gpu_el_cpu_o_los_dos_nada_se_rompe() {
     let (titulo, _) = titulos(cpu(NORMAL).into());
     assert!(titulo.starts_with("┏━►1 AMD Ryzen"), "{titulo}");
     let (_, todo) = titulos(vec![]);
-    assert!(todo.contains("El tablero está vacío"), "{todo}");
+    assert!(todo.contains("No hay Componentes"), "{todo}");
 }
 
 #[test]

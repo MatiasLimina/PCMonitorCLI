@@ -679,30 +679,20 @@ fn deshacer_y_el_acomodo_inicial_alcanzan_a_los_fijados() {
 }
 
 #[test]
-fn si_no_hay_alto_no_fija_y_lo_avisa() {
+fn se_fijan_mas_de_los_que_entran_y_el_panel_dice_cuantos_faltan() {
     let mut d = explorar([con_cien()]);
     escribir(&mut d, "riel");
     apretar(&mut d, [Enter]);
-    let mut fijados = 0;
-    loop {
-        texto(&mut d);
-        apretar(&mut d, [Char('p')]);
-        if aviso(&mut d) == "No hay alto para fijarlo: agrandá la ventana" {
-            break;
-        }
-        fijados += 1;
-        assert!(fijados < 60, "nunca se llena");
-        apretar(&mut d, [Down]);
-    }
-    assert!(fijados > 10, "{fijados}");
-    // Nada quedó cortado: están los cinco principales y todos los fijados.
+    apretar(&mut d, [Char('p'), Down].repeat(59));
+    apretar(&mut d, [Char('p')]);
+    assert!(aviso(&mut d).contains("quedó en el panel"));
     apretar(&mut d, [Esc]);
-    let filas = panel(&mut d, "NVIDIA");
-    let rieles = filas.iter().filter(|f| f.starts_with("Riel")).count();
-    assert_eq!(rieles, fijados, "{filas:#?}");
-    // Con el tablero lleno tampoco entra otra fila.
-    apretar(&mut d, [Char('3'), Char('4')]);
-    assert!(aviso(&mut d).starts_with("No entra otro panel"));
+    let filas = pantalla(&mut d, 150, 40).join("\n");
+    let rieles = filas.matches("┃ Riel").count() + filas.matches("┃  Riel").count();
+    assert!(rieles > 10, "{filas}");
+    // Los cinco principales y los sesenta fijados.
+    let faltan = 65 - 5 - rieles;
+    assert!(filas.contains(&format!("{faltan} más: Enter")), "{filas}");
 }
 
 #[test]

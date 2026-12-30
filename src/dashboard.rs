@@ -18,7 +18,7 @@ use crate::fuente::{Componente, ErrorFatal, FuenteDeSensores, Instantanea, Limit
 use crate::grande::{Grande, Sujeto};
 use crate::guardado::{Encontrado, Guardado, Recuerdo};
 use crate::lienzo::{acortar, ancho, pon, pon_a_la_derecha};
-use crate::marco::{ALTO_COMPLETO, ANCHO_COMPLETO, ANCHO_MINIMO, Marco, entra_todo, es_completa};
+use crate::marco::{ANCHO_COMPLETO, ANCHO_MINIMO, Marco, entra_todo};
 use crate::principales::{Contexto, Eleccion};
 use crate::tablero::Tablero;
 use crate::tarjetas::{Tarjeta, Tarjetas};
@@ -413,15 +413,7 @@ impl Dashboard {
             acumulado: &self.acumulado,
             nivel: self.nivel,
         };
-        let marco = if es_completa(ventana) {
-            Marco::new(ventana, cuerpo, &self.tarjetas)
-        } else {
-            let ventana = Rect::new(0, 0, ANCHO_COMPLETO, ALTO_COMPLETO);
-            let banda = Banda::new(&self.instantanea.limitaciones, ventana.width);
-            let [_, _, cuerpo] = repartir(ventana, 1, banda.alto());
-            Marco::new(ventana, cuerpo, &self.tarjetas)
-        };
-        self.tablero.medir(ventana, &marco);
+        self.tablero.medir(ventana);
         match self.vista {
             Vista::Tablero => {
                 self.tablero
