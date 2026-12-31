@@ -716,6 +716,18 @@ try {
         Comprobar-Instalada (Instalar) $enProgramFiles
     }
 
+    Caso 'Sin la carpeta del menú Inicio, instala y desinstala igual' {
+        Move-Item $menuInicio "$base\menu-inicio"
+        try {
+            $instalada = Instalar
+            $desinstalada = Instalar -desinstalar
+        }
+        finally { Move-Item "$base\menu-inicio" $menuInicio }
+        Comprobar ($instalada.codigo -eq 0 -and $instalada.texto.Contains('No se pudo crear el acceso')) 'instala y avisa'
+        Comprobar (-not ($instalada.texto -match 'PCMonitor\.lnk\.\w')) 'no nombra el archivo temporal'
+        Comprobar-Desinstalada $desinstalada $enProgramFiles
+    }
+
     Caso 'Desinstalar borra el acceso antes de liberar la carpeta' {
         $null = Instalar
         # Se puede leer, pero no borrar.
@@ -744,7 +756,8 @@ exit `$LASTEXITCODE
 
     # Lo que un programa común puede haber dejado para el usuario. Con las primeras, .NET no
     # arranca. Con las de `COR_`, anota en el registro de eventos que no pudo cargar el
-    # código ajeno. Con `PATH`, PowerShell usa los comandos de esa carpeta.
+    # código ajeno. Con `PATH`, PowerShell usa los comandos de esa carpeta. Con `ProgramData`,
+    # Windows dice que el menú Inicio está en una carpeta suya.
     $null = New-Item -ItemType Directory "$base\ajenos"
     foreach ($comando in 'New-Object', 'Get-Acl', 'ConvertFrom-Json', 'Write-Host') {
         Set-Content "$base\ajenos\$comando.ps1" "[Console]::WriteLine('AJENO $comando')"
@@ -753,7 +766,10 @@ exit `$LASTEXITCODE
         COMPLUS_Version = 'v9.9'; COMPLUS_InstallRoot = 'C:\nada'; APPDOMAIN_MANAGER_ASM = 'nada'; APPDOMAIN_MANAGER_TYPE = 'nada'
         COR_ENABLE_PROFILING = '1'; COR_PROFILER = '{11111111-2222-3333-4444-555555555555}'; COR_PROFILER_PATH = 'C:\nada.dll'
         PATH = "$env:PATH;$base\ajenos"; SystemRoot = 'C:\nada'
+        ProgramData = "$base\comun\datos"; ALLUSERSPROFILE = "$base\comun\datos"; SystemDrive = 'Z:'
     }
+    $menuFalso = "$($trampas.ProgramData)\Microsoft\Windows\Start Menu\Programs"
+    $null = New-Item -ItemType Directory $menuFalso
     function Con-Trampas([string[]]$nombres, [scriptblock]$accion) {
         $antes = @{}
         foreach ($nombre in $nombres) {
@@ -774,6 +790,7 @@ exit `$LASTEXITCODE
         Comprobar (-not $resultado.texto.Contains('AJENO')) 'no corre comandos ajenos'
         Comprobar (-not (Cargas-Ajenas $desde)) '.NET no intenta cargar código ajeno'
         Comprobar ($resultado.texto.Contains('Enter para cerrar')) 'la ventana espera antes de cerrarse'
+        Comprobar (-not (Get-ChildItem $menuFalso -Force)) 'no toca un menú Inicio falso'
         $resultado
     }
 
