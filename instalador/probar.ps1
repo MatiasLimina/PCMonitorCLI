@@ -717,12 +717,12 @@ try {
     }
 
     Caso 'Sin la carpeta del menú Inicio, instala y desinstala igual' {
-        Move-Item $menuInicio "$base\menu-inicio"
+        [IO.Directory]::Move($menuInicio, "$base\menu-inicio")
         try {
             $instalada = Instalar
             $desinstalada = Instalar -desinstalar
         }
-        finally { Move-Item "$base\menu-inicio" $menuInicio }
+        finally { [IO.Directory]::Move("$base\menu-inicio", $menuInicio) }
         Comprobar ($instalada.codigo -eq 0 -and $instalada.texto.Contains('No se pudo crear el acceso')) 'instala y avisa'
         Comprobar (-not ($instalada.texto -match 'PCMonitor\.lnk\.\w')) 'no nombra el archivo temporal'
         Comprobar-Desinstalada $desinstalada $enProgramFiles

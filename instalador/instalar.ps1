@@ -24,6 +24,11 @@ $ErrorActionPreference = 'Stop'
 # cualquier otro comando.
 $env:PATH = [Environment]::SystemDirectory
 $env:PSModulePath = "$PSHOME\Modules"
+# Windows la usa para decir dónde está el menú Inicio, y un programa común la puede cambiar: el
+# script escribiría y borraría como administrador donde ese programa quiera. En esa clave, solo
+# escribe un administrador. Va antes de preguntar por la carpeta, porque Windows recuerda la respuesta.
+$perfiles = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList')
+$env:ProgramData = $perfiles.GetValue('ProgramData', $null, 'DoNotExpandEnvironmentNames') -replace '^%SystemDrive%', $env:PATH.Substring(0, 2)
 
 $claveDelPath = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 # Administradores y el sistema, todo; los usuarios comunes, leer y ejecutar. `OW` le saca al dueño de
@@ -559,7 +564,8 @@ function Poner-Acceso([string]$destino) {
             }
             else { Insistir { [IO.File]::Move($temporal, $ruta) } }
         }
-        finally { [IO.File]::Delete($temporal) }
+        # Si no se puede, importa más el error de antes.
+        finally { try { [IO.File]::Delete($temporal) } catch { } }
         $true
     }
     catch {
