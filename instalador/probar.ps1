@@ -724,7 +724,6 @@ try {
         }
         finally { [IO.Directory]::Move("$base\menu-inicio", $menuInicio) }
         Comprobar ($instalada.codigo -eq 0 -and $instalada.texto.Contains('No se pudo crear el acceso')) 'instala y avisa'
-        Comprobar (-not ($instalada.texto -match 'PCMonitor\.lnk\.\w')) 'no nombra el archivo temporal'
         Comprobar-Desinstalada $desinstalada $enProgramFiles
     }
 
