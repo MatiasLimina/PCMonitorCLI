@@ -17,6 +17,10 @@ $listaDeArchivos = 'archivos-instalados.txt'
 $claveDelPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 $menuInicio = [Environment]::GetFolderPath('CommonPrograms')
 $acceso = "$menuInicio\PCMonitor.lnk"
+$escritorio = [Environment]::GetFolderPath('CommonDesktopDirectory')
+$accesoDelEscritorio = "$escritorio\PCMonitor.lnk"
+# Como en la PC de referencia: cualquier usuario puede cambiar lo que hay ahí.
+icacls $escritorio /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 $fallas = @()
 
 function Comprobar([bool]$cumple, [string]$que) {
@@ -35,7 +39,7 @@ $pathOriginal = "%SystemRoot%\de-prueba;$(Path-DeLaPC)"
 # Lo que queda fuera de la carpeta de la app.
 function Restaurar-PC {
     Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
-    Remove-Item $acceso -Recurse -Force -ErrorAction Ignore
+    $acceso, $accesoDelEscritorio | Remove-Item -Recurse -Force -ErrorAction Ignore
 }
 Restaurar-PC
 
@@ -97,9 +101,9 @@ function Leer-Acceso([string]$ruta) {
     }
 }
 
-function Comprobar-Acceso([string]$carpeta) {
-    Comprobar ((Get-ChildItem $menuInicio -Force).Name -ccontains 'PCMonitor.lnk') 'PCMonitor está en el menú Inicio de todos los usuarios'
-    $leido = Leer-Acceso $acceso
+function Comprobar-Acceso([string]$carpeta, [string]$donde = $menuInicio) {
+    Comprobar ((Get-ChildItem $donde -Force).Name -ccontains 'PCMonitor.lnk') "PCMonitor está en $donde"
+    $leido = Leer-Acceso "$donde\PCMonitor.lnk"
     Comprobar ($leido.destino -eq "$carpeta\pcmonitor.exe") "abre $($leido.destino)"
     Comprobar ($leido.argumentos -ceq '--elevada') "le pasa '$($leido.argumentos)'"
     Comprobar ($leido.carpeta -eq $carpeta) "trabaja en $($leido.carpeta)"
@@ -110,18 +114,24 @@ function Comprobar-Acceso([string]$carpeta) {
 }
 
 # Lo que había antes de probar: el instalador no tiene que dejar nada más.
-$enElMenuInicio = (Get-ChildItem $menuInicio -Force).Name
+$habia = (Get-ChildItem $menuInicio, $escritorio -Force).FullName
 function Comprobar-SinRestosDelAcceso {
-    $demas = (Get-ChildItem $menuInicio -Force).Name | Where-Object { $_ -ne 'PCMonitor.lnk' -and $_ -notin $enElMenuInicio }
-    Comprobar (-not $demas) "no queda nada más en el menú Inicio $demas"
+    $demas = (Get-ChildItem $menuInicio, $escritorio -Force).FullName | Where-Object { $_ -notin $habia + $acceso + $accesoDelEscritorio }
+    Comprobar (-not $demas) "no queda nada más en el menú Inicio ni en el escritorio $demas"
+}
+
+function Comprobar-SinAccesoEnElEscritorio {
+    Comprobar ((Get-ChildItem $escritorio -Force).Name -notcontains 'PCMonitor.lnk') 'no hay ningún acceso en el escritorio'
 }
 
 function Comprobar-SinAcceso {
     Comprobar ((Get-ChildItem $menuInicio -Force).Name -notcontains 'PCMonitor.lnk') 'no hay ningún acceso en el menú Inicio'
+    Comprobar-SinAccesoEnElEscritorio
     Comprobar-SinRestosDelAcceso
 }
 
-function Comprobar-Instalada($resultado, [string]$carpeta, [string]$paquete = 'paquete', [switch]$sinAcceso) {
+# `$enElEscritorio` dice qué tiene que haber ahí: nada, el acceso de la app ('propio') o algo 'ajeno'.
+function Comprobar-Instalada($resultado, [string]$carpeta, [string]$paquete = 'paquete', [switch]$sinAcceso, [string]$enElEscritorio) {
     Comprobar ($resultado.codigo -eq 0) 'termina bien'
     $diferencias = Compare-Object (Contenido "$base\$paquete") (Contenido $carpeta)
     Comprobar-SinRestos $carpeta
@@ -129,6 +139,8 @@ function Comprobar-Instalada($resultado, [string]$carpeta, [string]$paquete = 'p
     Comprobar ((Path-DeLaPC) -ceq "$($pathOriginal.TrimEnd(';'));$carpeta") 'el PATH suma la carpeta y conserva lo demás'
     Comprobar ((Get-Item $claveDelPath).GetValueKind('Path') -eq 'ExpandString') 'el PATH conserva su tipo'
     if (-not $sinAcceso) { Comprobar-Acceso $carpeta }
+    if ($enElEscritorio -eq 'propio') { Comprobar-Acceso $carpeta $escritorio }
+    elseif (-not $enElEscritorio) { Comprobar-SinAccesoEnElEscritorio }
     Comprobar ($resultado.texto.Contains('en el menú Inicio, o ') -ne [bool]$sinAcceso) "el mensaje final $(if ($sinAcceso) { 'no ' })nombra el menú Inicio"
     Comprobar ($resultado.texto.Contains('escribí pcmonitor')) 'y la terminal'
 }
@@ -223,9 +235,9 @@ function Armar-Zip([string]$destino, [string[]]$entradas) {
     finally { $archivo.Dispose() }
 }
 
-# Lo mismo que Start-Process, pero contesta Enter a todo y no espera para siempre.
-function Correr([string]$programa, $argumentos, [hashtable]$opciones = @{}) {
-    Set-Content "$base\enter.txt" "`n`n`n"
+# Lo mismo que Start-Process, pero contesta esa respuesta y después Enter a todo, y no espera para siempre.
+function Correr([string]$programa, $argumentos, [hashtable]$opciones = @{}, [string]$respuesta = '') {
+    Set-Content "$base\enter.txt" "$respuesta`n`n`n"
     $proceso = Start-Process $programa -ArgumentList $argumentos -PassThru -RedirectStandardInput "$base\enter.txt" `
         -RedirectStandardOutput "$base\salida.txt" -RedirectStandardError "$base\error.txt" @opciones
     if (-not $proceso.WaitForExit(60000)) { $proceso.Kill($true); throw 'Tardó demasiado.' }
@@ -665,30 +677,32 @@ try {
     Caso 'No pisa ni borra un PCMonitor ajeno, y avisa' {
         $null = Instalar
         Copy-Item $acceso "$base\propio.lnk"
+        $lugar = $acceso
         $null = Instalar -desinstalar
         Restaurar-PC
         $null = New-Item -ItemType Directory "$base\accesos"
         $ajenos = [ordered]@{
             'apunta a otro lado' = {
-                $otro = (New-Object -ComObject WScript.Shell).CreateShortcut($acceso)
+                $otro = (New-Object -ComObject WScript.Shell).CreateShortcut($lugar)
                 $otro.TargetPath = $ping
                 $otro.Save()
             }
-            'no es un acceso' = { Set-Content $acceso 'mío' }
-            'está vacío' = { $null = New-Item $acceso }
-            'es una carpeta' = { $null = New-Item -ItemType Directory $acceso }
+            'no es un acceso' = { Set-Content $lugar 'mío' }
+            'está vacío' = { $null = New-Item $lugar }
+            'es una carpeta' = { $null = New-Item -ItemType Directory $lugar }
             # Lo que hay detrás es igual al de la app: igual no se sigue.
             'es un enlace' = {
                 Copy-Item "$base\propio.lnk" "$base\accesos\detras.lnk" -Force
-                $null = New-Item -ItemType SymbolicLink $acceso -Target "$base\accesos\detras.lnk"
+                $null = New-Item -ItemType SymbolicLink $lugar -Target "$base\accesos\detras.lnk"
             }
-            'es un enlace a algo que no existe' = { $null = New-Item -ItemType SymbolicLink $acceso -Target "$base\accesos\nada.lnk" }
+            'es un enlace a algo que no existe' = { $null = New-Item -ItemType SymbolicLink $lugar -Target "$base\accesos\nada.lnk" }
+            'es un enlace a una carpeta' = { $null = New-Item -ItemType Junction $lugar -Target "$base\accesos" }
         }
         # Sin seguir enlaces.
         function Estado {
-            $archivo = Get-ChildItem $menuInicio -Force | Where-Object Name -EQ 'PCMonitor.lnk'
+            $archivo = Get-ChildItem ([IO.Path]::GetDirectoryName($lugar)) -Force | Where-Object Name -EQ 'PCMonitor.lnk'
             "$($archivo.Attributes) $($archivo.LinkTarget) $($archivo.LastWriteTimeUtc.Ticks)"
-            if ($archivo -is [IO.FileInfo] -and -not $archivo.LinkTarget) { (Get-FileHash $acceso).Hash }
+            if ($archivo -is [IO.FileInfo] -and -not $archivo.LinkTarget) { (Get-FileHash $lugar).Hash }
             Get-ChildItem "$base\accesos" | ForEach-Object { "$($_.Name) $((Get-FileHash $_).Hash)" }
         }
         foreach ($cual in $ajenos.Keys) {
@@ -705,6 +719,173 @@ try {
             }
             Restaurar-PC
         }
+
+        # Lo mismo en el escritorio, salvo que actualizar ni lo mira.
+        $lugar = $accesoDelEscritorio
+        foreach ($cual in $ajenos.Keys) {
+            Write-Host "  en el escritorio, $cual"
+            & $ajenos[$cual]
+            $antes = Estado
+            foreach ($paso in 'instalar', 'actualizar', 'desinstalar') {
+                $resultado = Instalar '', 's' -desinstalar:($paso -eq 'desinstalar')
+                if ($paso -eq 'desinstalar') { Comprobar-Desinstalada $resultado $enProgramFiles -conAjeno }
+                else { Comprobar-Instalada $resultado $enProgramFiles -enElEscritorio 'ajeno' }
+                Comprobar ($resultado.texto.Contains("$lugar no es de esta app") -eq ($paso -ne 'actualizar')) "al $paso $(if ($paso -eq 'actualizar') { 'no ' })avisa"
+                Comprobar (-not (Compare-Object $antes (Estado))) "al $paso no lo toca"
+                Comprobar-SinRestosDelAcceso
+            }
+            Restaurar-PC
+        }
+    }
+
+    Caso 'Pregunta por el escritorio y crea el acceso solo con "sí"' {
+        $pregunta = '¿Crear también un acceso en el escritorio?'
+        foreach ($respuesta in '', 'n') {
+            $resultado = Instalar '', $respuesta
+            # La consola puede no tener los signos de la pregunta.
+            Comprobar ($resultado.texto.Contains($pregunta.Trim('¿'))) 'pregunta'
+            Comprobar ($resultado.texto.IndexOf('en el escritorio?') -lt $resultado.texto.IndexOf('Bajando')) 'antes de bajar nada'
+            Comprobar-Instalada $resultado $enProgramFiles
+            Comprobar-Desinstalada (Instalar -desinstalar) $enProgramFiles
+            Restaurar-PC
+        }
+        Comprobar-Instalada (Instalar '', 's') $enProgramFiles -enElEscritorio 'propio'
+        # Como si hubieran borrado la carpeta a mano.
+        Remove-Item $enProgramFiles -Recurse -Force
+        Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+        Comprobar-Instalada (Instalar '', 's') $enProgramFiles -enElEscritorio 'propio'
+
+        # Ni de solo lectura, ni cambiado por el usuario: actualizar no lo mira.
+        $cambiado = (New-Object -ComObject WScript.Shell).CreateShortcut($accesoDelEscritorio)
+        $cambiado.Arguments = '--otra'
+        $cambiado.Save()
+        [IO.File]::SetAttributes($accesoDelEscritorio, 'ReadOnly')
+        $antes = "$((Get-FileHash $accesoDelEscritorio).Hash) $((Get-Item $accesoDelEscritorio).LastWriteTimeUtc.Ticks)"
+        $resultado = Instalar -origen 'nueva'
+        Comprobar (-not $resultado.texto.Contains('escritorio')) 'actualizar no pregunta ni lo nombra'
+        Comprobar-Instalada $resultado $enProgramFiles 'paquete-nuevo' -enElEscritorio 'ajeno'
+        Comprobar ("$((Get-FileHash $accesoDelEscritorio).Hash) $((Get-Item $accesoDelEscritorio).LastWriteTimeUtc.Ticks)" -ceq $antes) 'ni lo toca'
+        Comprobar-Desinstalada (Instalar -desinstalar) $enProgramFiles
+    }
+
+    Caso 'Actualizar no crea el acceso del escritorio' {
+        $null = Instalar
+        $resultado = Instalar '', 's' -origen 'nueva'
+        Comprobar (-not $resultado.texto.Contains('escritorio')) 'no pregunta'
+        Comprobar-Instalada $resultado $enProgramFiles 'paquete-nuevo'
+    }
+
+    Caso 'Una instalación que falla no deja el acceso del escritorio' {
+        Comprobar-Detenida (Instalar '', 's' -origen 'no-existe') 'No se pudo bajar'
+        Comprobar-Detenida (Instalar '', 's' -origen 'repetido') 'pcmonitor\pcmonitor.exe'
+    }
+
+    Caso 'Si no se puede crear el acceso del escritorio, la app queda instalada y avisa' {
+        icacls $escritorio /deny '*S-1-5-32-544:(WD)' | Out-Null
+        try { $resultado = Instalar '', 's' } finally { icacls $escritorio /remove:d '*S-1-5-32-544' | Out-Null }
+        Comprobar ($resultado.texto.Contains('No se pudo crear el acceso del escritorio')) 'avisa'
+        Comprobar-Instalada $resultado $enProgramFiles
+    }
+
+    Caso 'Desinstalar borra el acceso del escritorio antes de liberar la carpeta' {
+        $null = Instalar '', 's'
+        $retenido = [IO.File]::Open($accesoDelEscritorio, 'Open', 'Read', 'Read')
+        try { $resultado = Instalar -desinstalar } finally { $retenido.Dispose() }
+        Comprobar ($resultado.codigo -ne 0 -and $resultado.texto.Contains($accesoDelEscritorio)) 'si no puede, se detiene y dice cuál'
+        Comprobar (Test-Path "$enProgramFiles\$listaDeArchivos") 'la carpeta sigue ocupada'
+        Comprobar ((Path-DeLaPC).EndsWith(";$enProgramFiles")) 'y en el PATH'
+        Comprobar-Desinstalada (Instalar -desinstalar) $enProgramFiles
+    }
+
+    # Un programa que le cambie el destino aprovecharía el permiso que se le da a pcmonitor.
+    Caso 'Un usuario común no puede cambiar el acceso del escritorio' {
+        function Atacar-Acceso {
+            $resultado = Como-UsuarioComun @"
+`$ErrorActionPreference = 'Stop'
+`$a = '$accesoDelEscritorio'
+`$ataques = [ordered]@{
+    'darse permiso' = { cmd /c "icacls ```"`$a```" /grant comun:F >nul 2>&1"; if (`$LASTEXITCODE) { throw } }
+    'cambiar los atributos' = { [IO.File]::SetAttributes(`$a, 'Hidden'); [IO.File]::SetAttributes(`$a, 'Normal') }
+    'cambiarlo' = { [IO.File]::WriteAllText(`$a, 'x') }
+    'renombrarlo' = { [IO.File]::Move(`$a, "`$a.otro"); [IO.File]::Move("`$a.otro", `$a) }
+    'borrarlo' = { [IO.File]::Delete(`$a) }
+}
+foreach (`$ataque in `$ataques.Keys) {
+    try { & `$ataques[`$ataque]; "PUDO `$ataque" } catch { "no pudo `$ataque" }
+}
+"@
+            $pudo = [regex]::Matches($resultado.texto, 'PUDO').Count
+            Comprobar ($pudo + [regex]::Matches($resultado.texto, 'no pudo').Count -eq 5) 'se probaron los 5 ataques'
+            $pudo
+        }
+        $resultado = Instalar '', 's'
+        Comprobar ((Atacar-Acceso) -eq 0) 'no puede'
+        Comprobar-Instalada $resultado $enProgramFiles -enElEscritorio 'propio'
+        $abre = Como-UsuarioComun "[IO.File]::ReadAllBytes('$accesoDelEscritorio').Length; exit 0"
+        Comprobar ($abre.texto -match '\d{3}') 'pero lo puede leer'
+        # Con los permisos que heredaría del escritorio, puede todo menos darse permiso.
+        Remove-Item $accesoDelEscritorio -Force
+        Copy-Item $acceso "$base\copia.lnk"
+        [IO.File]::WriteAllBytes($accesoDelEscritorio, [IO.File]::ReadAllBytes("$base\copia.lnk"))
+        Comprobar ((Atacar-Acceso) -eq 4) 'sin permisos propios, puede'
+    }
+
+    Caso 'Un enlace puesto por un usuario común en el escritorio no lleva al instalador a otro lado' {
+        $trampa = "$base\comun\trampa"
+        $null = New-Item -ItemType Directory $trampa
+        # Cambia la carpeta del escritorio por un enlace.
+        function Enlazar-Escritorio {
+            $resultado = Como-UsuarioComun @"
+[IO.Directory]::Move('$escritorio', '$escritorio-real')
+cmd /c mklink /J "$escritorio" "$trampa"
+exit `$LASTEXITCODE
+"@
+            Comprobar ($resultado.codigo -eq 0 -and (Get-Item $escritorio -Force).LinkType -eq 'Junction') 'un usuario común puede cambiar el escritorio por un enlace'
+        }
+        function Devolver-Escritorio {
+            if ((Get-Item $escritorio -Force -ErrorAction Ignore).LinkType) { [IO.Directory]::Delete($escritorio) }
+            if (Test-Path "$escritorio-real") { [IO.Directory]::Move("$escritorio-real", $escritorio) }
+        }
+        try {
+            Enlazar-Escritorio
+            $resultado = Instalar '', 's'
+            Comprobar ($resultado.texto.Contains("$escritorio es un enlace a otra carpeta")) 'al instalar avisa'
+            Comprobar (-not (Get-ChildItem $trampa -Force)) 'no escribe del otro lado'
+            Devolver-Escritorio
+            Comprobar-Instalada $resultado $enProgramFiles
+
+            # Uno igual al de la app, del otro lado.
+            Copy-Item $acceso "$trampa\PCMonitor.lnk"
+            Enlazar-Escritorio
+            $resultado = Instalar -desinstalar
+            Comprobar ($resultado.texto.Contains("$escritorio es un enlace a otra carpeta")) 'al desinstalar avisa'
+            Comprobar (Test-Path "$trampa\PCMonitor.lnk") 'no borra del otro lado'
+            Devolver-Escritorio
+            Comprobar-Desinstalada $resultado $enProgramFiles
+
+            # Y un enlace en el lugar del acceso.
+            Restaurar-PC
+            $antes = Get-ChildItem $trampa -Force | ForEach-Object { "$($_.Name) $($_.LastWriteTimeUtc.Ticks)" }
+            $null = Como-UsuarioComun "cmd /c mklink /J '$accesoDelEscritorio' '$trampa'"
+            Comprobar ((Get-Item $accesoDelEscritorio -Force).LinkType -eq 'Junction') 'un usuario común puede poner un enlace con ese nombre'
+            Comprobar-Instalada (Instalar '', 's') $enProgramFiles -enElEscritorio 'ajeno'
+            Comprobar-Desinstalada (Instalar -desinstalar) $enProgramFiles -conAjeno
+            Comprobar ((Get-Item $accesoDelEscritorio -Force).LinkType -eq 'Junction') 'el enlace sigue'
+            Comprobar (-not (Compare-Object $antes (Get-ChildItem $trampa -Force | ForEach-Object { "$($_.Name) $($_.LastWriteTimeUtc.Ticks)" }))) 'del otro lado no cambia nada'
+            [IO.Directory]::Delete($accesoDelEscritorio)
+        }
+        finally { Devolver-Escritorio }
+    }
+
+    Caso 'Sin la carpeta del escritorio, instala y desinstala igual' {
+        [IO.Directory]::Move($escritorio, "$escritorio-real")
+        try {
+            $instalada = Instalar '', 's'
+            $desinstalada = Instalar -desinstalar
+        }
+        finally { [IO.Directory]::Move("$escritorio-real", $escritorio) }
+        Comprobar ($instalada.codigo -eq 0 -and $instalada.texto.Contains('No se pudo crear el acceso del escritorio')) 'instala y avisa'
+        Comprobar-Desinstalada $desinstalada $enProgramFiles
     }
 
     Caso 'Si no se puede crear el acceso, la app queda instalada y avisa' {
@@ -755,8 +936,8 @@ exit `$LASTEXITCODE
 
     # Lo que un programa común puede haber dejado para el usuario. Con las primeras, .NET no
     # arranca. Con las de `COR_`, anota en el registro de eventos que no pudo cargar el
-    # código ajeno. Con `PATH`, PowerShell usa los comandos de esa carpeta. Con `ProgramData`,
-    # Windows dice que el menú Inicio está en una carpeta suya.
+    # código ajeno. Con `PATH`, PowerShell usa los comandos de esa carpeta. Con `ProgramData` y
+    # `PUBLIC`, Windows dice que el menú Inicio y el escritorio están en carpetas suyas.
     $null = New-Item -ItemType Directory "$base\ajenos"
     foreach ($comando in 'New-Object', 'Get-Acl', 'ConvertFrom-Json', 'Write-Host') {
         Set-Content "$base\ajenos\$comando.ps1" "[Console]::WriteLine('AJENO $comando')"
@@ -766,9 +947,11 @@ exit `$LASTEXITCODE
         COR_ENABLE_PROFILING = '1'; COR_PROFILER = '{11111111-2222-3333-4444-555555555555}'; COR_PROFILER_PATH = 'C:\nada.dll'
         PATH = "$env:PATH;$base\ajenos"; SystemRoot = 'C:\nada'
         ProgramData = "$base\comun\datos"; ALLUSERSPROFILE = "$base\comun\datos"; SystemDrive = 'Z:'
+        PUBLIC = "$base\comun\publico"
     }
     $menuFalso = "$($trampas.ProgramData)\Microsoft\Windows\Start Menu\Programs"
-    $null = New-Item -ItemType Directory $menuFalso
+    $escritorioFalso = "$($trampas.PUBLIC)\Desktop"
+    $null = New-Item -ItemType Directory $menuFalso, $escritorioFalso
     function Con-Trampas([string[]]$nombres, [scriptblock]$accion) {
         $antes = @{}
         foreach ($nombre in $nombres) {
@@ -780,16 +963,16 @@ exit `$LASTEXITCODE
     }
 
     # Lo que pasaría al aceptar el permiso, con todas esas trampas puestas.
-    function Aceptar-ElPermiso {
+    function Aceptar-ElPermiso([string]$respuesta) {
         $pedido = Get-Content "$base\comun\pedido.json" -Raw | ConvertFrom-Json
         Comprobar ($pedido.verbo -eq 'RunAs') 'pide permiso de administrador'
         Comprobar ($pedido.directorio -eq [Environment]::SystemDirectory) 'no arranca en la carpeta actual'
         $desde = Get-Date
-        $resultado = Con-Trampas $trampas.Keys { Correr $pedido.archivo $pedido.argumentos }
+        $resultado = Con-Trampas $trampas.Keys { Correr $pedido.archivo $pedido.argumentos -respuesta $respuesta }
         Comprobar (-not $resultado.texto.Contains('AJENO')) 'no corre comandos ajenos'
         Comprobar (-not (Cargas-Ajenas $desde)) '.NET no intenta cargar código ajeno'
         Comprobar ($resultado.texto.Contains('Enter para cerrar')) 'la ventana espera antes de cerrarse'
-        Comprobar (-not (Get-ChildItem $menuFalso -Force)) 'no toca un menú Inicio falso'
+        Comprobar (-not (Get-ChildItem $menuFalso, $escritorioFalso -Force)) 'no toca un menú Inicio ni un escritorio falsos'
         $resultado
     }
 
@@ -809,7 +992,7 @@ exit `$LASTEXITCODE
     Caso 'Sin ser administrador, pide permiso y sigue en otra ventana' {
         $original = Correr-SinPermisos $guardar
         Comprobar ($original.codigo -eq 0 -and $original.texto.Contains('otra ventana')) 'avisa que sigue en otra ventana'
-        Comprobar-Instalada (Aceptar-ElPermiso) "$conComilla\pcmonitor"
+        Comprobar-Instalada (Aceptar-ElPermiso 's') "$conComilla\pcmonitor" -enElEscritorio 'propio'
 
         $null = Correr-SinPermisos $guardar '-Desinstalar'
         Comprobar-Desinstalada (Aceptar-ElPermiso) "$conComilla\pcmonitor"
