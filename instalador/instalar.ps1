@@ -843,7 +843,8 @@ function Instalar {
         Actualizar (Bajar-Paquete) $destino
     }
     else {
-        $enElEscritorio = (Read-Host '¿Crear también un acceso en el escritorio? (s/N)') -in 's', 'si', 'sí'
+        Write-Host '¿Crear también un acceso en el escritorio?'
+        $enElEscritorio = (Read-Host 's para crearlo, Enter para no (s/N)') -in 's', 'si', 'sí'
         Instalar-DeCero (Bajar-Paquete) $destino
     }
     # Recién ahora: si algo falló antes, no queda un acceso que no abre nada.

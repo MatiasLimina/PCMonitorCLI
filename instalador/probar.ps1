@@ -894,7 +894,11 @@ exit `$LASTEXITCODE
                         Comprobar (Test-Path $accesoDelEscritorio) 'no lo borra'
                     }
                 }
-                finally { if (-not $proceso.HasExited) { Cerrar $proceso } }
+                finally {
+                    if (-not $proceso.HasExited) { Cerrar $proceso }
+                    # `Remove-Item` no puede con uno que no deja leer.
+                    [IO.File]::Delete($accesoDelEscritorio)
+                }
                 Restaurar-PC
             }
         }
