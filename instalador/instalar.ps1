@@ -605,18 +605,24 @@ function Quitar-Acceso([string]$destino) {
 }
 
 # Un usuario común puede tener permiso para cambiar lo que hay en el escritorio de todos, y hasta la
-# carpeta misma por un enlace. Por eso acá todo se hace con la carpeta y el archivo abiertos: mientras
-# tanto, nadie los puede mover ni reemplazar.
+# carpeta misma por un enlace. Por eso acá todo se hace con la carpeta y el archivo abiertos, para que
+# nadie los mueva mientras tanto, y comprobando dónde está de verdad lo que se abrió.
 function Ruta-DelEscritorio {
     $carpeta = [Environment]::GetFolderPath('CommonDesktopDirectory', 'DoNotVerify')
     if (-not $carpeta) { throw 'Windows no dice dónde está el escritorio.' }
     "$carpeta\PCMonitor.lnk"
 }
 
-$kernel = Funciones-DeWindows 'kernel32.dll' @(
-    @('CreateFileW', [Microsoft.Win32.SafeHandles.SafeFileHandle], @([string], [int], [int], [IntPtr], [int], [int], [IntPtr])),
-    @('GetFinalPathNameByHandleW', [int], @([Microsoft.Win32.SafeHandles.SafeFileHandle], [Text.StringBuilder], [int], [int])),
-    @('SetFileInformationByHandle', [bool], @([Microsoft.Win32.SafeHandles.SafeFileHandle], [int], [byte[]], [int])))
+function Kernel {
+    if (-not $estado.kernel) {
+        $abierto = [Microsoft.Win32.SafeHandles.SafeFileHandle]
+        $estado.kernel = Funciones-DeWindows 'kernel32.dll' @(
+            @('CreateFileW', $abierto, @([string], [int], [int], [IntPtr], [int], [int], [IntPtr])),
+            @('GetFinalPathNameByHandleW', [int], @($abierto, [Text.StringBuilder], [int], [int])),
+            @('SetFileInformationByHandle', [bool], @($abierto, [int], [byte[]], [int])))
+    }
+    $estado.kernel
+}
 
 function Falla-DeWindows([int]$codigo) {
     $falla = New-Object ComponentModel.Win32Exception $codigo
@@ -624,9 +630,13 @@ function Falla-DeWindows([int]$codigo) {
     New-Object ComponentModel.Win32Exception $codigo, "$($falla.Message.TrimEnd('.'))."
 }
 
-# Abre un archivo o una carpeta. `$compartir` es lo que otros pueden hacer mientras: 1 leer, 2 escribir.
+# Abre un archivo o una carpeta. Los números son los de `CreateFileW`:
+# - `$permisos`: 0x120089 es leer, 0x120116 escribir y 0x10000 borrar.
+# - `$compartir`, lo que otros pueden hacer mientras: 1 es leer y 2 escribir.
+# - `$modo`: 1 es crear, y falla si ya existe; 3 es abrir.
+# - `$opciones`: 0x200000 es no seguir un enlace y 0x2000000 permite abrir carpetas.
 function Abrir-ConWindows([string]$ruta, [int]$permisos, [int]$compartir, [int]$modo, [int]$opciones, [IntPtr]$seguridad = [IntPtr]::Zero) {
-    $abierto = $kernel::CreateFileW($ruta, $permisos, $compartir, $seguridad, $modo, $opciones, [IntPtr]::Zero)
+    $abierto = (Kernel)::CreateFileW($ruta, $permisos, $compartir, $seguridad, $modo, $opciones, [IntPtr]::Zero)
     $codigo = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
     if ($abierto.IsInvalid) { throw (Falla-DeWindows $codigo) }
     $abierto
@@ -635,23 +645,23 @@ function Abrir-ConWindows([string]$ruta, [int]$permisos, [int]$compartir, [int]$
 # Que lo abierto esté en esa ruta de verdad, y no en otra a la que llevó un enlace.
 function Esta-En($abierto, [string]$ruta) {
     $real = New-Object Text.StringBuilder 32768
-    $largo = $kernel::GetFinalPathNameByHandleW($abierto, $real, $real.Capacity, 0)
+    $largo = (Kernel)::GetFinalPathNameByHandleW($abierto, $real, $real.Capacity, 0)
     $largo -gt 0 -and [string]::Equals($real.ToString(), "\\?\$ruta", [StringComparison]::OrdinalIgnoreCase)
 }
 
 # Borra el archivo abierto, sin volver a buscarlo por su nombre y aunque sea de solo lectura.
 function Borrar-Abierto($abierto) {
     # 21 es `FileDispositionInfoEx`. Las opciones: borrar, ya mismo, y también si es de solo lectura.
-    if (-not $kernel::SetFileInformationByHandle($abierto, 21, [BitConverter]::GetBytes(0x1 -bor 0x2 -bor 0x10), 4)) {
+    if (-not (Kernel)::SetFileInformationByHandle($abierto, 21, [BitConverter]::GetBytes(0x1 -bor 0x2 -bor 0x10), 4)) {
         throw (Falla-DeWindows ([Runtime.InteropServices.Marshal]::GetLastWin32Error()))
     }
 }
 
-# Mientras está abierta, nadie la puede cambiar por otra. Vacío si es un enlace.
+# Mientras está abierta, nadie la puede mover. Vacío si es un enlace o está detrás de uno.
 function Abrir-Escritorio([string]$carpeta) {
-    # Solo para ver qué tiene. Sigue los enlaces: así se sabe a dónde lleva.
-    $abierta = Abrir-ConWindows $carpeta 0x100081 3 3 0x2000000
-    if (Esta-En $abierta $carpeta) { return $abierta }
+    # Solo para ver qué tiene.
+    $abierta = Abrir-ConWindows $carpeta 0x100081 3 3 0x2200000
+    if ((Esta-En $abierta $carpeta) -and -not ([IO.File]::GetAttributes($carpeta) -band [IO.FileAttributes]::ReparsePoint)) { return $abierta }
     $abierta.Dispose()
 }
 
@@ -664,6 +674,9 @@ function Borrar-DelEscritorio([string]$ruta, [string]$ejecutable) {
             2 { return 'falta' }
             # El de la app lo puede leer cualquier administrador.
             5 { return 'ajeno' }
+            # Otro lo tiene abierto. Si no es de los administradores, no es el de la app, y quien lo puso
+            # no tiene que poder frenar la desinstalación.
+            32 { if ((Get-Acl -LiteralPath $ruta).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544') { return 'ajeno' } }
         }
         throw
     }
@@ -814,6 +827,7 @@ function Actualizar([byte[]]$paquete, [string]$destino) {
 }
 
 function Instalar {
+    $enElEscritorio = $false
     $destino = Buscar-Instalada
     if (-not $destino) {
         $elegida = Elegir-Carpeta

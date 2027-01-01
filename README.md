@@ -10,7 +10,7 @@ Para Windows 10 y 11 de 64 bits. Bajá `instalar.ps1` de la [última versión](h
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\instalar.ps1"
 ```
 
-Windows pide permiso de administrador y la instalación sigue en otra ventana. Ahí elegís dónde va; por defecto, en `C:\Program Files`. El script crea adentro una carpeta `pcmonitor` y no cambia los permisos de la que elegiste. También pregunta si querés un acceso en el escritorio; con Enter, no lo crea. Al terminar, la app se puede [abrir de dos formas](#abrir-la-app).
+Windows pide permiso de administrador y la instalación sigue en otra ventana. Ahí elegís dónde va; por defecto, en `C:\Program Files`. El script crea adentro una carpeta `pcmonitor` y no cambia los permisos de la que elegiste. También pregunta si querés un acceso en el escritorio; con Enter, no lo crea. Al terminar, ya podés [abrir la app](#abrir-la-app).
 
 - **Por qué importa la carpeta:** la app corre como administrador. Si otro programa pudiera cambiar sus archivos, conseguiría esos permisos. Por eso solo un administrador puede modificar `pcmonitor`. Si el disco no tiene permisos (exFAT) o cualquiera puede reemplazar la carpeta que elegiste, el script avisa y pide confirmación.
 - **Huella SHA-256:** el script compara el paquete con la huella publicada. Si no coincide, no instala nada.

@@ -131,7 +131,7 @@ function Comprobar-SinAcceso {
 }
 
 # `$enElEscritorio` dice qué tiene que haber ahí: nada, el acceso de la app ('propio') o algo 'ajeno'.
-function Comprobar-Instalada($resultado, [string]$carpeta, [string]$paquete = 'paquete', [switch]$sinAcceso, [string]$enElEscritorio) {
+function Comprobar-Instalada($resultado, [string]$carpeta, [string]$paquete = 'paquete', [switch]$sinAcceso, [ValidateSet('', 'propio', 'ajeno')][string]$enElEscritorio) {
     Comprobar ($resultado.codigo -eq 0) 'termina bien'
     $diferencias = Compare-Object (Contenido "$base\$paquete") (Contenido $carpeta)
     Comprobar-SinRestos $carpeta
@@ -873,6 +873,30 @@ exit `$LASTEXITCODE
             Comprobar ((Get-Item $accesoDelEscritorio -Force).LinkType -eq 'Junction') 'el enlace sigue'
             Comprobar (-not (Compare-Object $antes (Get-ChildItem $trampa -Force | ForEach-Object { "$($_.Name) $($_.LastWriteTimeUtc.Ticks)" }))) 'del otro lado no cambia nada'
             [IO.Directory]::Delete($accesoDelEscritorio)
+            Restaurar-PC
+
+            # Un archivo suyo que no deja leer, y otro que no suelta. Ninguno tiene que frenar nada.
+            $cerrar = "[IO.File]::WriteAllText('$accesoDelEscritorio', 'suyo'); icacls '$accesoDelEscritorio' /inheritance:r /grant:r comun:F"
+            $retener = "`$a = [IO.File]::Open('$accesoDelEscritorio', 'Create', 'ReadWrite', 'None'); Start-Sleep 60"
+            foreach ($comando in $cerrar, $retener) {
+                Set-Content "$base\comun\suyo.ps1" $comando -Encoding utf8BOM
+                $proceso = Start-Process $powershell '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$base\comun\suyo.ps1" -PassThru `
+                    -Credential $usuarioComun -WorkingDirectory "$base\comun" -UseNewEnvironment
+                $null = $proceso.WaitForExit(5000)
+                Comprobar (Test-Path $accesoDelEscritorio) 'un usuario común deja un archivo con ese nombre'
+                try {
+                    Comprobar ($proceso.HasExited -eq ($comando -eq $cerrar)) 'y lo retiene si corresponde'
+                    foreach ($opcion in $false, $true) {
+                        $resultado = Instalar '', 's' -desinstalar:$opcion
+                        Comprobar ($resultado.texto.Contains("$accesoDelEscritorio no es de esta app")) 'avisa'
+                        if ($opcion) { Comprobar-Desinstalada $resultado $enProgramFiles -conAjeno }
+                        else { Comprobar-Instalada $resultado $enProgramFiles -enElEscritorio 'ajeno' }
+                        Comprobar (Test-Path $accesoDelEscritorio) 'no lo borra'
+                    }
+                }
+                finally { if (-not $proceso.HasExited) { Cerrar $proceso } }
+                Restaurar-PC
+            }
         }
         finally { Devolver-Escritorio }
     }
