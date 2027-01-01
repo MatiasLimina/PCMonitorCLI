@@ -43,6 +43,17 @@ function Restaurar-PC {
 }
 Restaurar-PC
 
+# Windows puede tener ocupada un momento una de las suyas.
+function Mover-Carpeta([string]$desde, [string]$hasta) {
+    foreach ($intento in 1..50) {
+        try { [IO.Directory]::Move($desde, $hasta); return }
+        catch { if ($intento -eq 50) { throw } }
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
+        Start-Sleep -Milliseconds 200
+    }
+}
+
 # Cada caso arranca sin nada instalado. Uno que falla no impide ver los demás.
 function Caso([string]$nombre, [scriptblock]$prueba) {
     Write-Host "`n$nombre"
@@ -339,7 +350,8 @@ try {
     }
 
     Caso 'Anda también con PowerShell 7' {
-        Comprobar-Instalada (Instalar -programa 'pwsh') $enProgramFiles
+        Comprobar-Instalada (Instalar '', 's' -programa 'pwsh') $enProgramFiles -enElEscritorio 'propio'
+        Comprobar-Desinstalada (Instalar -programa 'pwsh' -desinstalar) $enProgramFiles
     }
 
     Caso 'Dice cómo instalar PawnIO solo si falta' {
@@ -844,7 +856,7 @@ exit `$LASTEXITCODE
         }
         function Devolver-Escritorio {
             if ((Get-Item $escritorio -Force -ErrorAction Ignore).LinkType) { [IO.Directory]::Delete($escritorio) }
-            if (Test-Path "$escritorio-real") { [IO.Directory]::Move("$escritorio-real", $escritorio) }
+            if (Test-Path "$escritorio-real") { Mover-Carpeta "$escritorio-real" $escritorio }
         }
         try {
             Enlazar-Escritorio
@@ -906,12 +918,12 @@ exit `$LASTEXITCODE
     }
 
     Caso 'Sin la carpeta del escritorio, instala y desinstala igual' {
-        [IO.Directory]::Move($escritorio, "$escritorio-real")
+        Mover-Carpeta $escritorio "$escritorio-real"
         try {
             $instalada = Instalar '', 's'
             $desinstalada = Instalar -desinstalar
         }
-        finally { [IO.Directory]::Move("$escritorio-real", $escritorio) }
+        finally { Mover-Carpeta "$escritorio-real" $escritorio }
         Comprobar ($instalada.codigo -eq 0 -and $instalada.texto.Contains('No se pudo crear el acceso del escritorio')) 'instala y avisa'
         Comprobar-Desinstalada $desinstalada $enProgramFiles
     }
@@ -926,12 +938,12 @@ exit `$LASTEXITCODE
     }
 
     Caso 'Sin la carpeta del menú Inicio, instala y desinstala igual' {
-        [IO.Directory]::Move($menuInicio, "$base\menu-inicio")
+        Mover-Carpeta $menuInicio "$base\menu-inicio"
         try {
             $instalada = Instalar
             $desinstalada = Instalar -desinstalar
         }
-        finally { [IO.Directory]::Move("$base\menu-inicio", $menuInicio) }
+        finally { Mover-Carpeta "$base\menu-inicio" $menuInicio }
         Comprobar ($instalada.codigo -eq 0 -and $instalada.texto.Contains('No se pudo crear el acceso')) 'instala y avisa'
         Comprobar-Desinstalada $desinstalada $enProgramFiles
     }

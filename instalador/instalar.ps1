@@ -676,7 +676,11 @@ function Borrar-DelEscritorio([string]$ruta, [string]$ejecutable) {
             5 { return 'ajeno' }
             # Otro lo tiene abierto. Si no es de los administradores, no es el de la app, y quien lo puso
             # no tiene que poder frenar la desinstalación.
-            32 { if ((Get-Acl -LiteralPath $ruta).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544') { return 'ajeno' } }
+            32 {
+                # Antes que los permisos, porque `Get-Acl` sigue los enlaces.
+                if ([IO.File]::GetAttributes($ruta) -band [IO.FileAttributes]'Directory, ReparsePoint') { return 'ajeno' }
+                if ((Get-Acl -LiteralPath $ruta).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544') { return 'ajeno' }
+            }
         }
         throw
     }
