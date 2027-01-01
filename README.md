@@ -24,7 +24,7 @@ Windows pide permiso de administrador y la instalación sigue en otra ventana. A
 
 El instalador crea los accesos para todos los usuarios de la PC. Si no puede, avisa y la app queda instalada igual; para intentar de nuevo el del menú Inicio, corré el script otra vez. Si en alguno de los dos lugares ya hay un "PCMonitor" que no abre esta app, no lo toca y te avisa.
 
-**Sumar el acceso del escritorio después:** buscá "PCMonitor" en el menú Inicio, hacé clic derecho, elegí "Abrir ubicación de archivo" y copiá el acceso al escritorio. Ese lo creaste vos: si desinstalás la app, borralo a mano.
+**Sumar el acceso del escritorio después:** buscá "PCMonitor" en el menú Inicio, hacé clic derecho, elegí "Abrir ubicación de archivo" y copiá el acceso al escritorio. Ese lo creaste vos: no tiene la protección que sigue y, si desinstalás la app, lo borrás a mano.
 
 El acceso del escritorio que crea el instalador solo lo puede cambiar o borrar un administrador. Si no, otro programa podría hacer que abra algo suyo con esos permisos.
 

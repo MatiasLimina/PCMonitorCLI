@@ -605,12 +605,13 @@ function Quitar-Acceso([string]$destino) {
 }
 
 # Un usuario común puede tener permiso para cambiar lo que hay en el escritorio de todos, y hasta la
-# carpeta misma por un enlace. Por eso acá todo se hace con la carpeta y el archivo abiertos, para que
-# nadie los mueva mientras tanto, y comprobando dónde está de verdad lo que se abrió.
+# carpeta misma por otra o por un enlace. Por eso acá todo se hace con el archivo abierto, para que nadie
+# lo mueva mientras tanto, y comprobando dónde está de verdad.
 function Ruta-DelEscritorio {
     $carpeta = [Environment]::GetFolderPath('CommonDesktopDirectory', 'DoNotVerify')
     if (-not $carpeta) { throw 'Windows no dice dónde está el escritorio.' }
-    "$carpeta\PCMonitor.lnk"
+    # Como la escribe Windows, para poder compararla.
+    [IO.Path]::GetFullPath("$carpeta\PCMonitor.lnk")
 }
 
 function Kernel {
@@ -665,13 +666,13 @@ function Abrir-Escritorio([string]$carpeta) {
     $abierta.Dispose()
 }
 
-# Con el escritorio abierto, borra el acceso si es de la app. Devuelve qué había, como `Estado-DelAcceso`.
+# Borra el acceso si es de la app. Devuelve qué había, como `Estado-DelAcceso`.
 function Borrar-DelEscritorio([string]$ruta, [string]$ejecutable) {
     # Para leer y borrar, sin seguir enlaces. Los demás solo pueden leer.
     try { $abierto = Abrir-ConWindows $ruta 0x130089 1 3 0x2200000 }
     catch [ComponentModel.Win32Exception] {
         switch ($_.Exception.NativeErrorCode) {
-            2 { return 'falta' }
+            { $_ -in 2, 3 } { return 'falta' }
             # El de la app lo puede leer cualquier administrador.
             5 { return 'ajeno' }
             # Otro lo tiene abierto. Si no es de los administradores, no es el de la app, y quien lo puso
@@ -742,7 +743,7 @@ function Poner-AccesoDelEscritorio([string]$destino) {
         if (-not $escritorio) { Avisar-EscritorioEnlazado $ruta; return }
         try {
             # Uno que quedó de antes puede tener otros permisos. Se hace de nuevo.
-            if ((Borrar-DelEscritorio $ruta $ejecutable) -eq 'ajeno') { Avisar-AccesoAjeno $ruta }
+            if ((Insistir { Borrar-DelEscritorio $ruta $ejecutable }) -eq 'ajeno') { Avisar-AccesoAjeno $ruta }
             else { Crear-EnElEscritorio $ruta $contenido }
         }
         finally { $escritorio.Dispose() }
@@ -755,13 +756,11 @@ function Poner-AccesoDelEscritorio([string]$destino) {
 function Quitar-AccesoDelEscritorio([string]$destino) {
     try {
         $ruta = Ruta-DelEscritorio
-        try { $escritorio = Abrir-Escritorio ([IO.Path]::GetDirectoryName($ruta)) }
-        # Sin la carpeta, no hay ningún acceso.
-        catch [ComponentModel.Win32Exception] { if ($_.Exception.NativeErrorCode -in 2, 3) { return }; throw }
-        if (-not $escritorio) { Avisar-EscritorioEnlazado $ruta; return }
-        try { $habia = Insistir { Borrar-DelEscritorio $ruta "$destino\pcmonitor.exe" } }
-        finally { $escritorio.Dispose() }
-        if ($habia -eq 'ajeno') { Avisar-AccesoAjeno $ruta }
+        # Sin abrir la carpeta: quien la cambió por otra que no se puede abrir frenaría la desinstalación.
+        try { $atributos = [IO.File]::GetAttributes([IO.Path]::GetDirectoryName($ruta)) }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return }
+        if ($atributos -band [IO.FileAttributes]::ReparsePoint) { Avisar-EscritorioEnlazado $ruta; return }
+        if ((Insistir { Borrar-DelEscritorio $ruta "$destino\pcmonitor.exe" }) -eq 'ajeno') { Avisar-AccesoAjeno $ruta }
     }
     catch { throw "No se pudo borrar el acceso del escritorio $ruta. $($_.Exception.GetBaseException().Message) Volvé a correr el script para terminar." }
 }

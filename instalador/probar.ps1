@@ -765,7 +765,16 @@ try {
         # Como si hubieran borrado la carpeta a mano.
         Remove-Item $enProgramFiles -Recurse -Force
         Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+        # El acceso que quedó está cambiado y tiene los permisos del escritorio.
+        $permisos = (Get-Acl $accesoDelEscritorio).Sddl
+        $bytes = [IO.File]::ReadAllBytes($accesoDelEscritorio)
+        $bytes[21] = $bytes[21] -band 0xDF
+        Remove-Item $accesoDelEscritorio -Force
+        [IO.File]::WriteAllBytes($accesoDelEscritorio, $bytes)
+        [IO.File]::SetAttributes($accesoDelEscritorio, 'ReadOnly')
+        Comprobar ((Get-Acl $accesoDelEscritorio).Sddl -cne $permisos) 'el acceso que quedó no está protegido'
         Comprobar-Instalada (Instalar '', 's') $enProgramFiles -enElEscritorio 'propio'
+        Comprobar ((Get-Acl $accesoDelEscritorio).Sddl -ceq $permisos) 'el nuevo sí'
 
         # Ni de solo lectura, ni cambiado por el usuario: actualizar no lo mira.
         $cambiado = (New-Object -ComObject WScript.Shell).CreateShortcut($accesoDelEscritorio)
@@ -782,7 +791,7 @@ try {
 
     Caso 'Actualizar no crea el acceso del escritorio' {
         $null = Instalar
-        $resultado = Instalar '', 's' -origen 'nueva'
+        $resultado = Instalar 's' -origen 'nueva'
         Comprobar (-not $resultado.texto.Contains('escritorio')) 'no pregunta'
         Comprobar-Instalada $resultado $enProgramFiles 'paquete-nuevo'
     }
@@ -855,8 +864,34 @@ exit `$LASTEXITCODE
             Comprobar ($resultado.codigo -eq 0 -and (Get-Item $escritorio -Force).LinkType -eq 'Junction') 'un usuario común puede cambiar el escritorio por un enlace'
         }
         function Devolver-Escritorio {
-            if ((Get-Item $escritorio -Force -ErrorAction Ignore).LinkType) { [IO.Directory]::Delete($escritorio) }
-            if (Test-Path "$escritorio-real") { Mover-Carpeta "$escritorio-real" $escritorio }
+            if (-not (Test-Path "$escritorio-real")) { return }
+            if ([IO.File]::Exists($escritorio)) { [IO.File]::Delete($escritorio) }
+            elseif (Get-Item $escritorio -Force -ErrorAction Ignore) { [IO.Directory]::Delete($escritorio) }
+            Mover-Carpeta "$escritorio-real" $escritorio
+        }
+        # Corre eso como un usuario común, en otro proceso, y espera a que termine de prepararlo.
+        function Dejar-Corriendo([string]$comando) {
+            Remove-Item "$base\comun\listo" -ErrorAction Ignore
+            Set-Content "$base\comun\suyo.ps1" @"
+`$ErrorActionPreference = 'Stop'
+# Abre sin seguir enlaces y no suelta.
+function Retener([string]`$ruta, [int]`$permisos, [int]`$compartir) {
+    Add-Type -Namespace Suyo -Name Windows -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string a, int b, int c, System.IntPtr d, int e, int f, System.IntPtr g);'
+    `$global:retenido = [Suyo.Windows]::CreateFileW(`$ruta, `$permisos, `$compartir, [IntPtr]::Zero, 3, 0x2200000, [IntPtr]::Zero)
+    if (`$retenido.IsInvalid) { throw 'No se pudo retener.' }
+}
+$comando
+Set-Content '$base\comun\listo' x
+Start-Sleep 90
+"@ -Encoding utf8BOM
+            $proceso = Start-Process $powershell '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$base\comun\suyo.ps1" -PassThru `
+                -Credential $usuarioComun -WorkingDirectory "$base\comun" -UseNewEnvironment
+            foreach ($intento in 1..150) {
+                if ($proceso.HasExited -or (Test-Path "$base\comun\listo")) { break }
+                Start-Sleep -Milliseconds 200
+            }
+            Comprobar (Test-Path "$base\comun\listo") "un usuario común puede: $comando"
+            $proceso
         }
         try {
             Enlazar-Escritorio
@@ -887,30 +922,42 @@ exit `$LASTEXITCODE
             [IO.Directory]::Delete($accesoDelEscritorio)
             Restaurar-PC
 
-            # Un archivo suyo que no deja leer, y otro que no suelta. Ninguno tiene que frenar nada.
-            $cerrar = "[IO.File]::WriteAllText('$accesoDelEscritorio', 'suyo'); icacls '$accesoDelEscritorio' /inheritance:r /grant:r comun:F"
-            $retener = "`$a = [IO.File]::Open('$accesoDelEscritorio', 'Create', 'ReadWrite', 'None'); Start-Sleep 60"
-            foreach ($comando in $cerrar, $retener) {
-                Set-Content "$base\comun\suyo.ps1" $comando -Encoding utf8BOM
-                $proceso = Start-Process $powershell '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$base\comun\suyo.ps1" -PassThru `
-                    -Credential $usuarioComun -WorkingDirectory "$base\comun" -UseNewEnvironment
-                $null = $proceso.WaitForExit(5000)
-                Comprobar (Test-Path $accesoDelEscritorio) 'un usuario común deja un archivo con ese nombre'
+            # Algo suyo con ese nombre, que no deja leer o que no suelta. Nada tiene que frenar al instalador.
+            foreach ($comando in "[IO.File]::WriteAllText('$accesoDelEscritorio', 'suyo'); icacls '$accesoDelEscritorio' /inheritance:r /grant:r comun:F",
+                "[IO.File]::WriteAllText('$accesoDelEscritorio', 'suyo'); Retener '$accesoDelEscritorio' 0x120089 0",
+                "cmd /c mklink /J '$accesoDelEscritorio' '$enProgramFiles'; Retener '$accesoDelEscritorio' 0x120089 0") {
+                $proceso = Dejar-Corriendo $comando
                 try {
-                    Comprobar ($proceso.HasExited -eq ($comando -eq $cerrar)) 'y lo retiene si corresponde'
                     foreach ($opcion in $false, $true) {
                         $resultado = Instalar '', 's' -desinstalar:$opcion
                         Comprobar ($resultado.texto.Contains("$accesoDelEscritorio no es de esta app")) 'avisa'
                         if ($opcion) { Comprobar-Desinstalada $resultado $enProgramFiles -conAjeno }
                         else { Comprobar-Instalada $resultado $enProgramFiles -enElEscritorio 'ajeno' }
-                        Comprobar (Test-Path $accesoDelEscritorio) 'no lo borra'
+                        Comprobar ((Get-ChildItem $escritorio -Force).Name -contains 'PCMonitor.lnk') 'no lo borra'
                     }
                 }
                 finally {
-                    if (-not $proceso.HasExited) { Cerrar $proceso }
+                    Cerrar $proceso
                     # `Remove-Item` no puede con uno que no deja leer.
-                    [IO.File]::Delete($accesoDelEscritorio)
+                    if ((Get-ChildItem $escritorio -Force | Where-Object Name -EQ 'PCMonitor.lnk').LinkType) { [IO.Directory]::Delete($accesoDelEscritorio) }
+                    else { [IO.File]::Delete($accesoDelEscritorio) }
                 }
+                Restaurar-PC
+            }
+
+            # Lo mismo con la carpeta del escritorio.
+            $mover = "[IO.Directory]::Move('$escritorio', '$escritorio-real')"
+            foreach ($comando in "$mover; `$null = [IO.Directory]::CreateDirectory('$escritorio'); icacls '$escritorio' /inheritance:r /grant:r comun:F",
+                "$mover; [IO.File]::WriteAllText('$escritorio', 'suyo')",
+                "Retener '$escritorio' 0x10000 7") {
+                $null = Instalar
+                $proceso = Dejar-Corriendo $comando
+                try { $resultado = Instalar -desinstalar }
+                finally {
+                    Cerrar $proceso
+                    Devolver-Escritorio
+                }
+                Comprobar-Desinstalada $resultado $enProgramFiles
                 Restaurar-PC
             }
         }
