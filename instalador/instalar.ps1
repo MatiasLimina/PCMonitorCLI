@@ -666,6 +666,17 @@ function Abrir-Escritorio([string]$carpeta) {
     $abierta.Dispose()
 }
 
+# Si tiene los permisos con los que lo crea este script. Un usuario común no puede imitarlos ni darle a
+# otro archivo esos permisos. Sirve cuando alguien lo tiene retenido y no se puede ver a dónde apunta.
+function Parece-ElDelEscritorio([string]$ruta) {
+    # Antes que los permisos, porque `Get-Acl` sigue los enlaces.
+    if ([IO.File]::GetAttributes($ruta) -band [IO.FileAttributes]'Directory, ReparsePoint') { return $false }
+    $esperados = New-Object Security.AccessControl.FileSecurity
+    $esperados.SetSecurityDescriptorSddlForm($permisosDelAcceso)
+    $partes = [Security.AccessControl.AccessControlSections]'Owner, Access'
+    (Get-Acl -LiteralPath $ruta).GetSecurityDescriptorSddlForm($partes) -ceq $esperados.GetSecurityDescriptorSddlForm($partes)
+}
+
 # Borra el acceso si es de la app. Devuelve qué había, como `Estado-DelAcceso`.
 function Borrar-DelEscritorio([string]$ruta, [string]$ejecutable) {
     # Para leer y borrar, sin seguir enlaces. Los demás solo pueden leer.
@@ -675,13 +686,8 @@ function Borrar-DelEscritorio([string]$ruta, [string]$ejecutable) {
             { $_ -in 2, 3 } { return 'falta' }
             # El de la app lo puede leer cualquier administrador.
             5 { return 'ajeno' }
-            # Otro lo tiene abierto. Si no es de los administradores, no es el de la app, y quien lo puso
-            # no tiene que poder frenar la desinstalación.
-            32 {
-                # Antes que los permisos, porque `Get-Acl` sigue los enlaces.
-                if ([IO.File]::GetAttributes($ruta) -band [IO.FileAttributes]'Directory, ReparsePoint') { return 'ajeno' }
-                if ((Get-Acl -LiteralPath $ruta).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544') { return 'ajeno' }
-            }
+            # Otro lo tiene abierto. Quien puso uno ajeno no tiene que poder frenar la desinstalación.
+            32 { if (-not (Parece-ElDelEscritorio $ruta)) { return 'ajeno' } }
         }
         throw
     }
@@ -690,7 +696,9 @@ function Borrar-DelEscritorio([string]$ruta, [string]$ejecutable) {
         if ([IO.File]::GetAttributes($ruta) -band [IO.FileAttributes]'Directory, ReparsePoint') { return 'ajeno' }
         $lector = New-Object IO.FileStream $abierto, 'Read'
         if ($lector.Length -gt 1MB) { return 'ajeno' }
-        $bytes = (New-Object IO.BinaryReader $lector).ReadBytes($lector.Length)
+        try { $bytes = (New-Object IO.BinaryReader $lector).ReadBytes($lector.Length) }
+        # También se puede abrir y que otro tenga bloqueado el contenido.
+        catch [IO.IOException] { if (Parece-ElDelEscritorio $ruta) { throw }; return 'ajeno' }
         if ((Destino-DelAcceso $bytes) -ne $ejecutable) { return 'ajeno' }
         Borrar-Abierto $abierto
         'propio'

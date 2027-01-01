@@ -895,6 +895,7 @@ Start-Sleep 90
                 if ($proceso.HasExited -or (Test-Path "$base\comun\listo")) { break }
                 Start-Sleep -Milliseconds 200
             }
+            if (-not (Test-Path "$base\comun\listo")) { Cerrar $proceso }
             Comprobar (Test-Path "$base\comun\listo") "un usuario común puede: $comando"
             $proceso
         }
@@ -930,7 +931,14 @@ Start-Sleep 90
             # Algo suyo con ese nombre, que no deja leer o que no suelta. Nada tiene que frenar al instalador.
             foreach ($comando in "[IO.File]::WriteAllText('$accesoDelEscritorio', 'suyo'); icacls '$accesoDelEscritorio' /inheritance:r /grant:r comun:F",
                 "[IO.File]::WriteAllText('$accesoDelEscritorio', 'suyo'); Retener '$accesoDelEscritorio' 0x120089 0",
-                "cmd /c mklink /J '$accesoDelEscritorio' '$enProgramFiles'; Retener '$accesoDelEscritorio' 0x120089 0") {
+                "cmd /c mklink /J '$accesoDelEscritorio' '$enProgramFiles'; Retener '$accesoDelEscritorio' 0x120089 0",
+                "[IO.File]::WriteAllText('$accesoDelEscritorio', 'suyo'); `$a = [IO.File]::Open('$accesoDelEscritorio', 'Open', 'Read', 'ReadWrite, Delete'); `$a.Lock(0, 4)",
+                "[IO.File]::Move('$escritorio\Otro.lnk', '$accesoDelEscritorio'); Retener '$accesoDelEscritorio' 0x120089 0") {
+                if ($comando.Contains('Otro.lnk')) {
+                    # El acceso de otro programa, que dejó un administrador.
+                    Set-Content "$escritorio\Otro.lnk" 'de otro programa'
+                    icacls "$escritorio\Otro.lnk" /setowner '*S-1-5-32-544' | Out-Null
+                }
                 $proceso = Dejar-Corriendo $comando
                 try {
                     foreach ($opcion in $false, $true) {
@@ -940,6 +948,7 @@ Start-Sleep 90
                         else { Comprobar-Instalada $resultado $enProgramFiles -enElEscritorio 'ajeno' }
                         Comprobar ((Get-ChildItem $escritorio -Force).Name -contains 'PCMonitor.lnk') 'no lo borra'
                     }
+                    Comprobar (-not $proceso.HasExited) 'el otro proceso no soltó nada'
                 }
                 finally {
                     Cerrar $proceso
@@ -957,7 +966,10 @@ Start-Sleep 90
                 "Retener '$escritorio' 0x10000 7") {
                 $null = Instalar
                 $proceso = Dejar-Corriendo $comando
-                try { $resultado = Instalar -desinstalar }
+                try {
+                    $resultado = Instalar -desinstalar
+                    Comprobar (-not $proceso.HasExited) 'el otro proceso no soltó nada'
+                }
                 finally {
                     Cerrar $proceso
                     Devolver-Escritorio
