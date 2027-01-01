@@ -24,16 +24,21 @@ $ErrorActionPreference = 'Stop'
 # cualquier otro comando.
 $env:PATH = [Environment]::SystemDirectory
 $env:PSModulePath = "$PSHOME\Modules"
-# Windows la usa para decir dónde está el menú Inicio, y un programa común la puede cambiar: el
-# script escribiría y borraría como administrador donde ese programa quiera. En esa clave, solo
-# escribe un administrador. Va antes de preguntar por la carpeta, porque Windows recuerda la respuesta.
+# Windows las usa para decir dónde están el menú Inicio y el escritorio, y un programa común las puede
+# cambiar: el script escribiría y borraría como administrador donde ese programa quiera. En esa clave,
+# solo escribe un administrador. Va antes de preguntar por la carpeta, porque Windows recuerda la respuesta.
 $perfiles = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList')
-$env:ProgramData = $perfiles.GetValue('ProgramData', $null, 'DoNotExpandEnvironmentNames') -replace '^%SystemDrive%', $env:PATH.Substring(0, 2)
+foreach ($nombre in 'ProgramData', 'Public') {
+    $real = $perfiles.GetValue($nombre, $null, 'DoNotExpandEnvironmentNames') -replace '^%SystemDrive%', $env:PATH.Substring(0, 2)
+    [Environment]::SetEnvironmentVariable($nombre, $real)
+}
 
 $claveDelPath = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 # Administradores y el sistema, todo; los usuarios comunes, leer y ejecutar. `OW` le saca al dueño de
 # un archivo el poder de cambiarle los permisos: puede ser tu cuenta, sin ser administrador.
 $permisosDeLaCarpeta = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;OW)'
+# Los mismos, para un archivo solo.
+$permisosDelAcceso = 'O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)(A;;0x1200a9;;;OW)'
 
 # Queda en la carpeta de la app. Lo que no figura ahí es ajeno.
 $archivoDeLista = 'archivos-instalados.txt'
@@ -420,18 +425,29 @@ function Ruta-DelAcceso {
     "$carpeta\PCMonitor.lnk"
 }
 
-# La forma en que Windows guarda una ruta en los accesos. No está documentada, así que la arma él.
+# Funciones de una DLL de Windows. Cada una: nombre, qué devuelve y qué recibe.
 # No se usa `Add-Type`, que compila en la carpeta temporal del usuario, ni COM, que busca sus
 # componentes en el registro: ahí otro programa podría dejar código suyo.
-function Ruta-ParaWindows([string]$ruta) {
+function Funciones-DeWindows([string]$dll, [object[]]$funciones) {
     $ensamblado = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly((New-Object Reflection.AssemblyName 'pcmonitor'), 'Run')
-    $tipo = $ensamblado.DefineDynamicModule('pcmonitor').DefineType('Shell', 'Public')
-    foreach ($funcion in @('ILCreateFromPathW', [IntPtr], [string]), @('ILGetSize', [uint32], [IntPtr]), @('ILFree', [void], [IntPtr])) {
-        $metodo = $tipo.DefinePInvokeMethod($funcion[0], "$([Environment]::SystemDirectory)\shell32.dll", 'Public, Static, PinvokeImpl',
-            'Standard', $funcion[1], [Type[]]@($funcion[2]), 'Winapi', 'Unicode')
+    $tipo = $ensamblado.DefineDynamicModule('pcmonitor').DefineType('Windows', 'Public')
+    $atributo = [Runtime.InteropServices.DllImportAttribute]
+    # Con `SetLastError`, después se sabe por qué falló.
+    $opciones = [Reflection.FieldInfo[]]@($atributo.GetField('CharSet'), $atributo.GetField('SetLastError'))
+    $valores = [object[]]@([Runtime.InteropServices.CharSet]::Unicode, $true)
+    foreach ($funcion in $funciones) {
+        $metodo = $tipo.DefineMethod($funcion[0], 'Public, Static', $funcion[1], [Type[]]$funcion[2])
+        $metodo.SetCustomAttribute((New-Object Reflection.Emit.CustomAttributeBuilder $atributo.GetConstructor([string]),
+            @("$([Environment]::SystemDirectory)\$dll"), $opciones, $valores))
         $metodo.SetImplementationFlags('PreserveSig')
     }
-    $shell = $tipo.CreateType()
+    $tipo.CreateType()
+}
+
+# La forma en que Windows guarda una ruta en los accesos. No está documentada, así que la arma él.
+function Ruta-ParaWindows([string]$ruta) {
+    $shell = Funciones-DeWindows 'shell32.dll' @(
+        @('ILCreateFromPathW', [IntPtr], @([string])), @('ILGetSize', [uint32], @([IntPtr])), @('ILFree', [void], @([IntPtr])))
     $lista = $shell::ILCreateFromPathW($ruta)
     if ($lista -eq [IntPtr]::Zero) { throw "Windows no encuentra $ruta." }
     try {
@@ -588,6 +604,176 @@ function Quitar-Acceso([string]$destino) {
     catch { throw "No se pudo borrar el acceso del menú Inicio $ruta. $($_.Exception.GetBaseException().Message) Volvé a correr el script para terminar." }
 }
 
+# Un usuario común puede tener permiso para cambiar lo que hay en el escritorio de todos, y hasta la
+# carpeta misma por otra o por un enlace. Por eso acá todo se hace con el archivo abierto, para que nadie
+# lo mueva mientras tanto, y comprobando dónde está de verdad.
+function Ruta-DelEscritorio {
+    $carpeta = [Environment]::GetFolderPath('CommonDesktopDirectory', 'DoNotVerify')
+    if (-not $carpeta) { throw 'Windows no dice dónde está el escritorio.' }
+    # Como la escribe Windows, para poder compararla.
+    [IO.Path]::GetFullPath("$carpeta\PCMonitor.lnk")
+}
+
+function Kernel {
+    if (-not $estado.kernel) {
+        $abierto = [Microsoft.Win32.SafeHandles.SafeFileHandle]
+        $estado.kernel = Funciones-DeWindows 'kernel32.dll' @(
+            @('CreateFileW', $abierto, @([string], [int], [int], [IntPtr], [int], [int], [IntPtr])),
+            @('GetFinalPathNameByHandleW', [int], @($abierto, [Text.StringBuilder], [int], [int])),
+            @('SetFileInformationByHandle', [bool], @($abierto, [int], [byte[]], [int])))
+    }
+    $estado.kernel
+}
+
+function Falla-DeWindows([int]$codigo) {
+    $falla = New-Object ComponentModel.Win32Exception $codigo
+    # PowerShell 5.1 la escribe sin el punto final.
+    New-Object ComponentModel.Win32Exception $codigo, "$($falla.Message.TrimEnd('.'))."
+}
+
+# Abre un archivo o una carpeta. Los números son los de `CreateFileW`:
+# - `$permisos`: 0x120089 es leer, 0x120116 escribir y 0x10000 borrar.
+# - `$compartir`, lo que otros pueden hacer mientras: 1 es leer y 2 escribir.
+# - `$modo`: 1 es crear, y falla si ya existe; 3 es abrir.
+# - `$opciones`: 0x200000 es no seguir un enlace y 0x2000000 permite abrir carpetas.
+function Abrir-ConWindows([string]$ruta, [int]$permisos, [int]$compartir, [int]$modo, [int]$opciones, [IntPtr]$seguridad = [IntPtr]::Zero) {
+    $abierto = (Kernel)::CreateFileW($ruta, $permisos, $compartir, $seguridad, $modo, $opciones, [IntPtr]::Zero)
+    $codigo = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    if ($abierto.IsInvalid) { throw (Falla-DeWindows $codigo) }
+    $abierto
+}
+
+# Que lo abierto esté en esa ruta de verdad, y no en otra a la que llevó un enlace.
+function Esta-En($abierto, [string]$ruta) {
+    $real = New-Object Text.StringBuilder 32768
+    $largo = (Kernel)::GetFinalPathNameByHandleW($abierto, $real, $real.Capacity, 0)
+    $largo -gt 0 -and [string]::Equals($real.ToString(), "\\?\$ruta", [StringComparison]::OrdinalIgnoreCase)
+}
+
+# Borra el archivo abierto, sin volver a buscarlo por su nombre y aunque sea de solo lectura.
+function Borrar-Abierto($abierto) {
+    # 21 es `FileDispositionInfoEx`. Las opciones: borrar, ya mismo, y también si es de solo lectura.
+    if (-not (Kernel)::SetFileInformationByHandle($abierto, 21, [BitConverter]::GetBytes(0x1 -bor 0x2 -bor 0x10), 4)) {
+        throw (Falla-DeWindows ([Runtime.InteropServices.Marshal]::GetLastWin32Error()))
+    }
+}
+
+# Mientras está abierta, nadie la puede mover. Vacío si es un enlace o está detrás de uno.
+function Abrir-Escritorio([string]$carpeta) {
+    # Solo para ver qué tiene.
+    $abierta = Abrir-ConWindows $carpeta 0x100081 3 3 0x2200000
+    if ((Esta-En $abierta $carpeta) -and -not ([IO.File]::GetAttributes($carpeta) -band [IO.FileAttributes]::ReparsePoint)) { return $abierta }
+    $abierta.Dispose()
+}
+
+# Si tiene los permisos con los que lo crea este script. Sirve cuando alguien lo tiene retenido y no se
+# puede ver a dónde apunta. Solo los puede imitar quien ya tenga control total sobre un archivo de los
+# administradores; en ese caso, la desinstalación se detiene hasta que lo suelte.
+function Parece-ElDelEscritorio([string]$ruta) {
+    # Antes que los permisos, porque `Get-Acl` sigue los enlaces.
+    if ([IO.File]::GetAttributes($ruta) -band [IO.FileAttributes]'Directory, ReparsePoint') { return $false }
+    $esperados = New-Object Security.AccessControl.FileSecurity
+    $esperados.SetSecurityDescriptorSddlForm($permisosDelAcceso)
+    $partes = [Security.AccessControl.AccessControlSections]'Owner, Access'
+    (Get-Acl -LiteralPath $ruta).GetSecurityDescriptorSddlForm($partes) -ceq $esperados.GetSecurityDescriptorSddlForm($partes)
+}
+
+# Borra el acceso si es de la app. Devuelve qué había, como `Estado-DelAcceso`.
+function Borrar-DelEscritorio([string]$ruta, [string]$ejecutable) {
+    # Para leer y borrar, sin seguir enlaces. Los demás solo pueden leer.
+    try { $abierto = Abrir-ConWindows $ruta 0x130089 1 3 0x2200000 }
+    catch [ComponentModel.Win32Exception] {
+        switch ($_.Exception.NativeErrorCode) {
+            { $_ -in 2, 3 } { return 'falta' }
+            # El de la app lo puede leer cualquier administrador.
+            5 { return 'ajeno' }
+            # Otro lo tiene abierto. Quien puso uno ajeno no tiene que poder frenar la desinstalación.
+            32 { if (-not (Parece-ElDelEscritorio $ruta)) { return 'ajeno' } }
+        }
+        throw
+    }
+    try {
+        if (-not (Esta-En $abierto $ruta)) { return 'ajeno' }
+        if ([IO.File]::GetAttributes($ruta) -band [IO.FileAttributes]'Directory, ReparsePoint') { return 'ajeno' }
+        $lector = New-Object IO.FileStream $abierto, 'Read'
+        if ($lector.Length -gt 1MB) { return 'ajeno' }
+        try { $bytes = (New-Object IO.BinaryReader $lector).ReadBytes($lector.Length) }
+        # También se puede abrir y que otro tenga bloqueado el contenido.
+        catch [IO.IOException] { if (Parece-ElDelEscritorio $ruta) { throw }; return 'ajeno' }
+        if ((Destino-DelAcceso $bytes) -ne $ejecutable) { return 'ajeno' }
+        Borrar-Abierto $abierto
+        'propio'
+    }
+    finally { $abierto.Dispose() }
+}
+
+# Con el escritorio abierto. Nace con sus permisos: si heredara los de la carpeta, un usuario común
+# podría hacer que abra otro programa, y el pedido de administrador parecería el de pcmonitor.
+function Crear-EnElEscritorio([string]$ruta, [byte[]]$contenido) {
+    $seguridad = New-Object Security.AccessControl.FileSecurity
+    $seguridad.SetSecurityDescriptorSddlForm($permisosDelAcceso)
+    $descriptor = $seguridad.GetSecurityDescriptorBinaryForm()
+    # `SECURITY_ATTRIBUTES`: su tamaño, dónde están los permisos, que van a continuación, y un cero.
+    $marshal = [Runtime.InteropServices.Marshal]
+    $memoria = $marshal::AllocHGlobal(24 + $descriptor.Length)
+    try {
+        $marshal::Copy((New-Object byte[] 24), 0, $memoria, 24)
+        $marshal::WriteInt32($memoria, 24)
+        $marshal::WriteInt64($memoria, 8, $memoria.ToInt64() + 24)
+        $marshal::Copy($descriptor, 0, [IntPtr]($memoria.ToInt64() + 24), $descriptor.Length)
+        # Para escribir y borrar, sin compartirlo ni seguir enlaces, y solo si no existe.
+        $abierto = Abrir-ConWindows $ruta 0x13019F 0 1 0x200080 $memoria
+    }
+    finally { $marshal::FreeHGlobal($memoria) }
+    $terminado = $false
+    try {
+        if (-not (Esta-En $abierto $ruta)) { throw 'Otro programa cambió la carpeta del escritorio.' }
+        $escritor = New-Object IO.FileStream $abierto, 'Write'
+        $escritor.Write($contenido, 0, $contenido.Length)
+        $escritor.Flush()
+        $terminado = $true
+    }
+    finally {
+        try { if (-not $terminado) { Borrar-Abierto $abierto } } finally { $abierto.Dispose() }
+    }
+}
+
+function Avisar-EscritorioEnlazado([string]$ruta) {
+    Write-Host "$([IO.Path]::GetDirectoryName($ruta)) es un enlace a otra carpeta. No se tocó." -ForegroundColor Yellow
+}
+
+# Si no puede, avisa: la app ya quedó instalada.
+function Poner-AccesoDelEscritorio([string]$destino) {
+    try {
+        $ejecutable = "$destino\pcmonitor.exe"
+        $ruta = Ruta-DelEscritorio
+        $contenido = Armar-Acceso $ejecutable
+        $escritorio = Abrir-Escritorio ([IO.Path]::GetDirectoryName($ruta))
+        if (-not $escritorio) { Avisar-EscritorioEnlazado $ruta; return }
+        try {
+            # Uno que quedó de antes puede tener otros permisos. Se hace de nuevo.
+            if ((Insistir { Borrar-DelEscritorio $ruta $ejecutable }) -eq 'ajeno') { Avisar-AccesoAjeno $ruta }
+            else { Crear-EnElEscritorio $ruta $contenido }
+        }
+        finally { $escritorio.Dispose() }
+    }
+    catch {
+        Write-Host "No se pudo crear el acceso del escritorio. $($_.Exception.GetBaseException().Message) Podés copiar ahí el del menú Inicio." -ForegroundColor Yellow
+    }
+}
+
+function Quitar-AccesoDelEscritorio([string]$destino) {
+    try {
+        $ruta = Ruta-DelEscritorio
+        # Sin abrir la carpeta: quien la cambió por otra que no se puede abrir frenaría la desinstalación.
+        try { $atributos = [IO.File]::GetAttributes([IO.Path]::GetDirectoryName($ruta)) }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return }
+        if ($atributos -band [IO.FileAttributes]::ReparsePoint) { Avisar-EscritorioEnlazado $ruta; return }
+        if ((Insistir { Borrar-DelEscritorio $ruta "$destino\pcmonitor.exe" }) -eq 'ajeno') { Avisar-AccesoAjeno $ruta }
+    }
+    catch { throw "No se pudo borrar el acceso del escritorio $ruta. $($_.Exception.GetBaseException().Message) Volvé a correr el script para terminar." }
+}
+
 function Buscar-Instalada {
     foreach ($entrada in (Leer-Path).Split(';')) {
         if ($entrada -notlike '?:*\pcmonitor') { continue }
@@ -653,6 +839,7 @@ function Actualizar([byte[]]$paquete, [string]$destino) {
 }
 
 function Instalar {
+    $enElEscritorio = $false
     $destino = Buscar-Instalada
     if (-not $destino) {
         $elegida = Elegir-Carpeta
@@ -667,8 +854,13 @@ function Instalar {
         Esperar-QueLaCierren $destino { -not (En-Uso $destino) }
         Actualizar (Bajar-Paquete) $destino
     }
-    else { Instalar-DeCero (Bajar-Paquete) $destino }
+    else {
+        Write-Host '¿Crear también un acceso en el escritorio?'
+        $enElEscritorio = (Read-Host 's para crearlo, Enter para no (s/N)') -in 's', 'si', 'sí'
+        Instalar-DeCero (Bajar-Paquete) $destino
+    }
     # Recién ahora: si algo falló antes, no queda un acceso que no abre nada.
+    if ($enElEscritorio) { Poner-AccesoDelEscritorio $destino }
     $comoAbrirla = if (Poner-Acceso $destino) { 'Buscá PCMonitor en el menú Inicio, o abrí' } else { 'Abrí' }
     Write-Host "Listo: pcmonitor quedó en $destino. $comoAbrirla una terminal nueva y escribí pcmonitor."
     Avisar-SiFaltaPawnIO
@@ -687,8 +879,9 @@ function Desinstalar {
     }
     try { Borrar-LoInstalado $destino }
     catch { throw "$($_.Exception.GetBaseException().Message) Cerrá lo que esté usando esa carpeta y volvé a correr el script para terminar." }
-    # Antes que la carpeta: ni el acceso ni el PATH apuntan nunca a un nombre libre.
+    # Antes que la carpeta: ni los accesos ni el PATH apuntan nunca a un nombre libre.
     Quitar-Acceso $destino
+    Quitar-AccesoDelEscritorio $destino
     Quitar-DelPath $destino
     [IO.File]::Delete("$destino\$archivoDeLista")
     Write-Host 'Listo: pcmonitor se desinstaló.'

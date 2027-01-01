@@ -10,7 +10,7 @@ Para Windows 10 y 11 de 64 bits. Bajá `instalar.ps1` de la [última versión](h
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\instalar.ps1"
 ```
 
-Windows pide permiso de administrador y la instalación sigue en otra ventana. Ahí elegís dónde va; por defecto, en `C:\Program Files`. El script crea adentro una carpeta `pcmonitor` y no cambia los permisos de la que elegiste. Al terminar, la app se puede [abrir de dos formas](#abrir-la-app).
+Windows pide permiso de administrador y la instalación sigue en otra ventana. Ahí elegís dónde va; por defecto, en `C:\Program Files`. El script crea adentro una carpeta `pcmonitor` y no cambia los permisos de la que elegiste. También pregunta si querés un acceso en el escritorio; con Enter, no lo crea. Al terminar, ya podés [abrir la app](#abrir-la-app).
 
 - **Por qué importa la carpeta:** la app corre como administrador. Si otro programa pudiera cambiar sus archivos, conseguiría esos permisos. Por eso solo un administrador puede modificar `pcmonitor`. Si el disco no tiene permisos (exFAT) o cualquiera puede reemplazar la carpeta que elegiste, el script avisa y pide confirmación.
 - **Huella SHA-256:** el script compara el paquete con la huella publicada. Si no coincide, no instala nada.
@@ -19,9 +19,14 @@ Windows pide permiso de administrador y la instalación sigue en otra ventana. A
 ### Abrir la app
 
 - **Desde el menú Inicio:** buscá "PCMonitor" y hacé clic. Windows pide permiso de administrador y la app abre en una sola ventana, maximizada. Si lo rechazás, no se abre nada. También podés anclar el acceso a la barra de tareas.
+- **Desde el escritorio:** si dijiste que sí al instalar, el acceso "PCMonitor" abre la app de la misma forma.
 - **Desde la terminal:** abrí una nueva y escribí `pcmonitor`. Si rechazás el permiso, la app abre ahí mismo y avisa qué no puede leer. Con `pcmonitor --no-elevate` no lo pide.
 
-El instalador crea el acceso para todos los usuarios de la PC. Si no puede, avisa y la app queda instalada igual; para intentarlo de nuevo, corré el script otra vez. Si en el menú Inicio ya hay un "PCMonitor" que no abre esta app, no lo toca y te avisa.
+El instalador crea los accesos para todos los usuarios de la PC. Si no puede, avisa y la app queda instalada igual; para intentar de nuevo el del menú Inicio, corré el script otra vez. Si en alguno de los dos lugares ya hay un "PCMonitor" que no abre esta app, no lo toca y te avisa.
+
+**Sumar el acceso del escritorio después:** buscá "PCMonitor" en el menú Inicio, hacé clic derecho, elegí "Abrir ubicación de archivo" y copiá el acceso al escritorio. Ese lo creaste vos: no tiene la protección que sigue y, si desinstalás la app, lo borrás a mano.
+
+El acceso del escritorio que crea el instalador solo lo puede cambiar o borrar un administrador. Si no, otro programa podría hacer que abra algo suyo con esos permisos.
 
 ### Comprobar el origen
 
@@ -35,7 +40,7 @@ Para el zip es el mismo comando, con la ruta del zip. Si no coincide, `gh` da un
 
 ### Actualizar
 
-Bajá el `instalar.ps1` de la última versión y correlo igual que la primera vez. Encuentra la carpeta solo y no pregunta nada. Si la app está abierta, pide cerrarla antes de tocar algo. Si falta el acceso del menú Inicio, lo crea; si le cambiaste algo en Propiedades, como el permiso de administrador, lo corrige.
+Bajá el `instalar.ps1` de la última versión y correlo igual que la primera vez. Encuentra la carpeta solo y no pregunta nada. Si la app está abierta, pide cerrarla antes de tocar algo. Si falta el acceso del menú Inicio, lo crea; si le cambiaste algo en Propiedades, como el permiso de administrador, lo corrige. El escritorio no lo toca: si el acceso está, sigue igual; si no está, no lo crea.
 
 Si falla, queda la versión anterior. Si se cortó en el medio (por ejemplo, se apagó la PC) y `pcmonitor` no abre, corré el script de nuevo: termina lo que faltaba.
 
@@ -45,7 +50,7 @@ Si falla, queda la versión anterior. Si se cortó en el medio (por ejemplo, se 
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\instalar.ps1" -Desinstalar
 ```
 
-Borra solo lo que instaló, incluido el acceso del menú Inicio, y lo saca del PATH. Si lo anclaste a la barra de tareas, desanclalo a mano. No toca PawnIO ni [el acomodo guardado](#qué-se-guarda).
+Borra solo lo que instaló, incluidos los accesos del menú Inicio y del escritorio, y lo saca del PATH. Si lo anclaste a la barra de tareas, desanclalo a mano. No toca PawnIO ni [el acomodo guardado](#qué-se-guarda).
 
 Al instalar, el script anota sus archivos en `archivos-instalados.txt`, en la carpeta de la app. Si en esa carpeta hay archivos tuyos, los conserva y te dice cuáles son, tanto al actualizar como al desinstalar.
 
