@@ -15,6 +15,8 @@ $zip = 'pcmonitor-9.8.7-windows-x64.zip'
 $enProgramFiles = 'C:\Program Files\pcmonitor'
 $listaDeArchivos = 'archivos-instalados.txt'
 $claveDelPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+$menuInicio = [Environment]::GetFolderPath('CommonPrograms')
+$acceso = "$menuInicio\PCMonitor.lnk"
 $fallas = @()
 
 function Comprobar([bool]$cumple, [string]$que) {
@@ -30,8 +32,12 @@ function Path-DeLaPC {
 # Con una entrada sin expandir, como el de cualquier PC.
 $pathOriginal = "%SystemRoot%\de-prueba;$(Path-DeLaPC)"
 
-function Restaurar-Path { Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString }
-Restaurar-Path
+# Lo que queda fuera de la carpeta de la app.
+function Restaurar-PC {
+    Set-ItemProperty $claveDelPath Path $pathOriginal -Type ExpandString
+    Remove-Item $acceso -Recurse -Force -ErrorAction Ignore
+}
+Restaurar-PC
 
 # Cada caso arranca sin nada instalado. Uno que falla no impide ver los demás.
 function Caso([string]$nombre, [scriptblock]$prueba) {
@@ -43,7 +49,7 @@ function Caso([string]$nombre, [scriptblock]$prueba) {
     }
     finally {
         $enProgramFiles, "$base\admin\pcmonitor" | Remove-Item -Recurse -Force -ErrorAction Ignore
-        Restaurar-Path
+        Restaurar-PC
     }
 }
 
@@ -78,13 +84,53 @@ function Comprobar-SinRestos([string]$carpeta) {
     Comprobar (-not (Test-Path "$carpeta\pcmonitor.*" -PathType Container)) 'no quedan restos del cambio'
 }
 
-function Comprobar-Instalada($resultado, [string]$carpeta, [string]$paquete = 'paquete') {
+# Lo que Windows entiende de ese acceso, no lo que quiso escribir el instalador.
+function Leer-Acceso([string]$ruta) {
+    $enlace = (New-Object -ComObject Shell.Application).NameSpace([IO.Path]::GetDirectoryName($ruta)).ParseName([IO.Path]::GetFileName($ruta)).GetLink
+    $icono = ''
+    $numero = $enlace.GetIconLocation([ref]$icono)
+    @{
+        destino = $enlace.Path; argumentos = $enlace.Arguments; carpeta = $enlace.WorkingDirectory; ventana = $enlace.ShowCommand
+        icono = "$icono,$numero"
+        # `RunAsUser`, el casillero "Ejecutar como administrador". Windows no lo da de otra forma.
+        administrador = [bool]([BitConverter]::ToInt32([IO.File]::ReadAllBytes($ruta), 20) -band 0x2000)
+    }
+}
+
+function Comprobar-Acceso([string]$carpeta) {
+    Comprobar ((Get-ChildItem $menuInicio -Force).Name -ccontains 'PCMonitor.lnk') 'PCMonitor está en el menú Inicio de todos los usuarios'
+    $leido = Leer-Acceso $acceso
+    Comprobar ($leido.destino -eq "$carpeta\pcmonitor.exe") "abre $($leido.destino)"
+    Comprobar ($leido.argumentos -ceq '--elevada') "le pasa '$($leido.argumentos)'"
+    Comprobar ($leido.carpeta -eq $carpeta) "trabaja en $($leido.carpeta)"
+    Comprobar ($leido.icono -eq "$carpeta\pcmonitor.exe,0") "su ícono es $($leido.icono)"
+    Comprobar ($leido.ventana -eq 3) 'abre maximizado'
+    Comprobar $leido.administrador 'pide administrador'
+    Comprobar-SinRestosDelAcceso
+}
+
+# Lo que había antes de probar: el instalador no tiene que dejar nada más.
+$enElMenuInicio = (Get-ChildItem $menuInicio -Force).Name
+function Comprobar-SinRestosDelAcceso {
+    $demas = (Get-ChildItem $menuInicio -Force).Name | Where-Object { $_ -ne 'PCMonitor.lnk' -and $_ -notin $enElMenuInicio }
+    Comprobar (-not $demas) "no queda nada más en el menú Inicio $demas"
+}
+
+function Comprobar-SinAcceso {
+    Comprobar ((Get-ChildItem $menuInicio -Force).Name -notcontains 'PCMonitor.lnk') 'no hay ningún acceso en el menú Inicio'
+    Comprobar-SinRestosDelAcceso
+}
+
+function Comprobar-Instalada($resultado, [string]$carpeta, [string]$paquete = 'paquete', [switch]$sinAcceso) {
     Comprobar ($resultado.codigo -eq 0) 'termina bien'
     $diferencias = Compare-Object (Contenido "$base\$paquete") (Contenido $carpeta)
     Comprobar-SinRestos $carpeta
     Comprobar (-not $diferencias) "$carpeta tiene lo mismo que el paquete $($diferencias.InputObject)"
     Comprobar ((Path-DeLaPC) -ceq "$($pathOriginal.TrimEnd(';'));$carpeta") 'el PATH suma la carpeta y conserva lo demás'
     Comprobar ((Get-Item $claveDelPath).GetValueKind('Path') -eq 'ExpandString') 'el PATH conserva su tipo'
+    if (-not $sinAcceso) { Comprobar-Acceso $carpeta }
+    Comprobar ($resultado.texto.Contains('en el menú Inicio, o ') -ne [bool]$sinAcceso) "el mensaje final $(if ($sinAcceso) { 'no ' })nombra el menú Inicio"
+    Comprobar ($resultado.texto.Contains('escribí pcmonitor')) 'y la terminal'
 }
 
 function Comprobar-Detenida($resultado, [string]$mensaje) {
@@ -92,6 +138,7 @@ function Comprobar-Detenida($resultado, [string]$mensaje) {
     Comprobar ($resultado.texto.Contains($mensaje)) "dice '$mensaje'"
     Comprobar (-not (Test-Path $enProgramFiles)) 'no queda nada en Program Files'
     Comprobar ((Path-DeLaPC) -ceq $pathOriginal) 'el PATH queda igual'
+    Comprobar-SinAcceso
 }
 
 function Contenido([string]$carpeta) {
@@ -107,13 +154,15 @@ function Comprobar-Intacta($resultado, [string]$mensaje, [string[]]$antes) {
     Comprobar (-not (Compare-Object $antes (Contenido $enProgramFiles))) 'la instalación queda igual'
     Comprobar ((Path-DeLaPC) -ceq "$($pathOriginal.TrimEnd(';'));$enProgramFiles") 'el PATH queda igual'
     Comprobar-SinRestos $enProgramFiles
+    Comprobar-Acceso $enProgramFiles
 }
 
-function Comprobar-Desinstalada($resultado, [string]$carpeta) {
+function Comprobar-Desinstalada($resultado, [string]$carpeta, [switch]$conAjeno) {
     Comprobar ($resultado.codigo -eq 0) 'termina bien'
     Comprobar (-not (Test-Path $carpeta)) "no queda $carpeta"
     Comprobar ((Path-DeLaPC) -ceq $pathOriginal.TrimEnd(';')) 'el PATH queda sin la carpeta y conserva lo demás'
     Comprobar ((Get-Item $claveDelPath).GetValueKind('Path') -eq 'ExpandString') 'el PATH conserva su tipo'
+    if (-not $conAjeno) { Comprobar-SinAcceso }
 }
 
 # Un programa que sigue abierto un minuto, parado en esa carpeta.
@@ -385,7 +434,7 @@ try {
             Comprobar-Detenida $resultado 'No se instaló'
             Comprobar-Instalada (Instalar $carpeta, 's') "$carpeta\pcmonitor"
             Comprobar ((Get-Acl $carpeta).Sddl -ceq $antes) 'los permisos de la carpeta elegida quedan igual'
-            Restaurar-Path
+            Restaurar-PC
         }
     }
 
@@ -403,7 +452,7 @@ try {
             Comprobar-Instalada $resultado $carpeta 'paquete-nuevo'
             Comprobar (-not $resultado.texto.Contains('Se crea una carpeta')) 'no pregunta dónde'
             Comprobar ((Atacar $carpeta).Count -eq 0) 'un usuario común sigue sin poder modificar nada'
-            Restaurar-Path
+            Restaurar-PC
         }
         Comprobar (-not $resultado.texto.Contains('conserv')) 'sin archivos ajenos, no avisa'
     }
@@ -433,7 +482,7 @@ try {
             }
             finally { if (-not $app.HasExited) { Cerrar $app } }
             Remove-Item $enProgramFiles -Recurse -Force
-            Restaurar-Path
+            Restaurar-PC
         }
     }
 
@@ -481,7 +530,7 @@ try {
             Comprobar-Intacta $resultado 'no coincide' $antes
             Comprobar-Instalada (Instalar -origen 'nueva') $enProgramFiles 'paquete-nuevo'
             Remove-Item $enProgramFiles -Recurse -Force
-            Restaurar-Path
+            Restaurar-PC
         }
     }
 
@@ -531,7 +580,7 @@ try {
         Comprobar-Intacta (Instalar -origen 'nueva') 'permisos' $antes
         Comprobar-Intacta (Instalar -desinstalar) 'permisos' $antes
         Remove-Item $enProgramFiles -Recurse -Force
-        Restaurar-Path
+        Restaurar-PC
 
         $null = Instalar
         Remove-Item "$enProgramFiles\$listaDeArchivos"
@@ -550,7 +599,7 @@ try {
         }
         finally { Remove-Item $pawnIO }
 
-        Restaurar-Path
+        Restaurar-PC
         $null = Instalar "$base\admin"
         Set-ItemProperty $claveDelPath Path "$(Path-DeLaPC);C:\otra\pcmonitor;%SystemRoot%\despues;" -Type ExpandString
         $resultado = Instalar -desinstalar
@@ -585,6 +634,110 @@ try {
         Comprobar-Desinstalada (Instalar -desinstalar) 'T:\pcmonitor'
     }
 
+    Caso 'Al actualizar crea o corrige el acceso, sin preguntar' {
+        $null = Instalar
+        # Como quien viene de una versión que no lo creaba.
+        Remove-Item $acceso
+        Comprobar-Instalada (Instalar -origen 'nueva') $enProgramFiles 'paquete-nuevo'
+
+        # Lo que se puede cambiar desde Propiedades. Lo guarda Windows, con su propio formato.
+        $cambiado = (New-Object -ComObject WScript.Shell).CreateShortcut($acceso)
+        $cambiado.Arguments = '--otra'
+        $cambiado.WindowStyle = 1
+        $cambiado.Save()
+        $bytes = [IO.File]::ReadAllBytes($acceso)
+        $bytes[21] = $bytes[21] -band 0xDF
+        [IO.File]::WriteAllBytes($acceso, $bytes)
+        $leido = Leer-Acceso $acceso
+        Comprobar ($leido.argumentos -ceq '--otra' -and $leido.ventana -eq 1 -and -not $leido.administrador) 'el acceso está cambiado'
+        # Otro nombre para el mismo archivo: si se escribiera en él, cambiaría también.
+        $null = New-Item -ItemType HardLink "$base\otro-nombre.lnk" -Target $acceso
+        $antes = (Get-FileHash "$base\otro-nombre.lnk").Hash
+        [IO.File]::SetAttributes($acceso, 'ReadOnly')
+        Comprobar-Instalada (Instalar) $enProgramFiles
+        Comprobar ((Get-FileHash "$base\otro-nombre.lnk").Hash -ceq $antes) 'no escribe a través del archivo que ya estaba'
+        Remove-Item "$base\otro-nombre.lnk" -Force
+
+        [IO.File]::SetAttributes($acceso, 'ReadOnly')
+        Comprobar-Desinstalada (Instalar -desinstalar) $enProgramFiles
+    }
+
+    Caso 'No pisa ni borra un PCMonitor ajeno, y avisa' {
+        $null = Instalar
+        Copy-Item $acceso "$base\propio.lnk"
+        $null = Instalar -desinstalar
+        Restaurar-PC
+        $null = New-Item -ItemType Directory "$base\accesos"
+        $ajenos = [ordered]@{
+            'apunta a otro lado' = {
+                $otro = (New-Object -ComObject WScript.Shell).CreateShortcut($acceso)
+                $otro.TargetPath = $ping
+                $otro.Save()
+            }
+            'no es un acceso' = { Set-Content $acceso 'mío' }
+            'está vacío' = { $null = New-Item $acceso }
+            'es una carpeta' = { $null = New-Item -ItemType Directory $acceso }
+            # Lo que hay detrás es igual al de la app: igual no se sigue.
+            'es un enlace' = {
+                Copy-Item "$base\propio.lnk" "$base\accesos\detras.lnk" -Force
+                $null = New-Item -ItemType SymbolicLink $acceso -Target "$base\accesos\detras.lnk"
+            }
+            'es un enlace a algo que no existe' = { $null = New-Item -ItemType SymbolicLink $acceso -Target "$base\accesos\nada.lnk" }
+        }
+        # Sin seguir enlaces.
+        function Estado {
+            $archivo = Get-ChildItem $menuInicio -Force | Where-Object Name -EQ 'PCMonitor.lnk'
+            "$($archivo.Attributes) $($archivo.LinkTarget) $($archivo.LastWriteTimeUtc.Ticks)"
+            if ($archivo -is [IO.FileInfo] -and -not $archivo.LinkTarget) { (Get-FileHash $acceso).Hash }
+            Get-ChildItem "$base\accesos" | ForEach-Object { "$($_.Name) $((Get-FileHash $_).Hash)" }
+        }
+        foreach ($cual in $ajenos.Keys) {
+            Write-Host "  $cual"
+            & $ajenos[$cual]
+            $antes = Estado
+            foreach ($paso in 'instalar', 'actualizar', 'desinstalar') {
+                $resultado = Instalar -desinstalar:($paso -eq 'desinstalar')
+                if ($paso -eq 'desinstalar') { Comprobar-Desinstalada $resultado $enProgramFiles -conAjeno }
+                else { Comprobar-Instalada $resultado $enProgramFiles -sinAcceso }
+                Comprobar ($resultado.texto.Contains("$acceso no es de esta app")) "al $paso avisa"
+                Comprobar (-not (Compare-Object $antes (Estado))) "al $paso no lo toca"
+                Comprobar-SinRestosDelAcceso
+            }
+            Restaurar-PC
+        }
+    }
+
+    Caso 'Si no se puede crear el acceso, la app queda instalada y avisa' {
+        icacls $menuInicio /deny '*S-1-5-32-544:(WD)' | Out-Null
+        try { $resultado = Instalar } finally { icacls $menuInicio /remove:d '*S-1-5-32-544' | Out-Null }
+        Comprobar-Instalada $resultado $enProgramFiles -sinAcceso
+        Comprobar ($resultado.texto.Contains('No se pudo crear el acceso')) 'avisa'
+        Comprobar-SinAcceso
+        Comprobar-Instalada (Instalar) $enProgramFiles
+    }
+
+    Caso 'Sin la carpeta del menú Inicio, instala y desinstala igual' {
+        [IO.Directory]::Move($menuInicio, "$base\menu-inicio")
+        try {
+            $instalada = Instalar
+            $desinstalada = Instalar -desinstalar
+        }
+        finally { [IO.Directory]::Move("$base\menu-inicio", $menuInicio) }
+        Comprobar ($instalada.codigo -eq 0 -and $instalada.texto.Contains('No se pudo crear el acceso')) 'instala y avisa'
+        Comprobar-Desinstalada $desinstalada $enProgramFiles
+    }
+
+    Caso 'Desinstalar borra el acceso antes de liberar la carpeta' {
+        $null = Instalar
+        # Se puede leer, pero no borrar.
+        $retenido = [IO.File]::Open($acceso, 'Open', 'Read', 'Read')
+        try { $resultado = Instalar -desinstalar } finally { $retenido.Dispose() }
+        Comprobar ($resultado.codigo -ne 0 -and $resultado.texto.Contains($acceso)) 'si no puede, se detiene y dice cuál'
+        Comprobar (Test-Path "$enProgramFiles\$listaDeArchivos") 'la carpeta sigue ocupada'
+        Comprobar ((Path-DeLaPC).EndsWith(";$enProgramFiles")) 'y en el PATH'
+        Comprobar-Desinstalada (Instalar -desinstalar) $enProgramFiles
+    }
+
     # Lo corre un usuario común con el pedido de permiso reemplazado: en vez de mostrarlo,
     # guarda lo que se abriría como administrador.
     function Correr-SinPermisos([string]$reemplazo, [string]$opcion) {
@@ -602,7 +755,8 @@ exit `$LASTEXITCODE
 
     # Lo que un programa común puede haber dejado para el usuario. Con las primeras, .NET no
     # arranca. Con las de `COR_`, anota en el registro de eventos que no pudo cargar el
-    # código ajeno. Con `PATH`, PowerShell usa los comandos de esa carpeta.
+    # código ajeno. Con `PATH`, PowerShell usa los comandos de esa carpeta. Con `ProgramData`,
+    # Windows dice que el menú Inicio está en una carpeta suya.
     $null = New-Item -ItemType Directory "$base\ajenos"
     foreach ($comando in 'New-Object', 'Get-Acl', 'ConvertFrom-Json', 'Write-Host') {
         Set-Content "$base\ajenos\$comando.ps1" "[Console]::WriteLine('AJENO $comando')"
@@ -611,7 +765,10 @@ exit `$LASTEXITCODE
         COMPLUS_Version = 'v9.9'; COMPLUS_InstallRoot = 'C:\nada'; APPDOMAIN_MANAGER_ASM = 'nada'; APPDOMAIN_MANAGER_TYPE = 'nada'
         COR_ENABLE_PROFILING = '1'; COR_PROFILER = '{11111111-2222-3333-4444-555555555555}'; COR_PROFILER_PATH = 'C:\nada.dll'
         PATH = "$env:PATH;$base\ajenos"; SystemRoot = 'C:\nada'
+        ProgramData = "$base\comun\datos"; ALLUSERSPROFILE = "$base\comun\datos"; SystemDrive = 'Z:'
     }
+    $menuFalso = "$($trampas.ProgramData)\Microsoft\Windows\Start Menu\Programs"
+    $null = New-Item -ItemType Directory $menuFalso
     function Con-Trampas([string[]]$nombres, [scriptblock]$accion) {
         $antes = @{}
         foreach ($nombre in $nombres) {
@@ -632,6 +789,7 @@ exit `$LASTEXITCODE
         Comprobar (-not $resultado.texto.Contains('AJENO')) 'no corre comandos ajenos'
         Comprobar (-not (Cargas-Ajenas $desde)) '.NET no intenta cargar código ajeno'
         Comprobar ($resultado.texto.Contains('Enter para cerrar')) 'la ventana espera antes de cerrarse'
+        Comprobar (-not (Get-ChildItem $menuFalso -Force)) 'no toca un menú Inicio falso'
         $resultado
     }
 

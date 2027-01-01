@@ -24,6 +24,11 @@ $ErrorActionPreference = 'Stop'
 # cualquier otro comando.
 $env:PATH = [Environment]::SystemDirectory
 $env:PSModulePath = "$PSHOME\Modules"
+# Windows la usa para decir dónde está el menú Inicio, y un programa común la puede cambiar: el
+# script escribiría y borraría como administrador donde ese programa quiera. En esa clave, solo
+# escribe un administrador. Va antes de preguntar por la carpeta, porque Windows recuerda la respuesta.
+$perfiles = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList')
+$env:ProgramData = $perfiles.GetValue('ProgramData', $null, 'DoNotExpandEnvironmentNames') -replace '^%SystemDrive%', $env:PATH.Substring(0, 2)
 
 $claveDelPath = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 # Administradores y el sistema, todo; los usuarios comunes, leer y ejecutar. `OW` le saca al dueño de
@@ -271,14 +276,18 @@ function Borrar-LoInstalado([string]$ruta) {
     }
 }
 
-function Mover-Archivo([string]$nombre, [string]$desde, [string]$hasta) {
-    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$hasta\$nombre"))
+# Un antivirus puede tener abierto por un momento un archivo recién escrito.
+function Insistir([scriptblock]$accion) {
     foreach ($intento in 1..10) {
-        try { [IO.File]::Move("$desde\$nombre", "$hasta\$nombre"); break }
-        # Un antivirus puede tener abierto por un momento un archivo recién escrito.
+        try { & $accion; return }
         catch { if ($intento -eq 10) { throw } }
         Start-Sleep -Milliseconds 200
     }
+}
+
+function Mover-Archivo([string]$nombre, [string]$desde, [string]$hasta) {
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$hasta\$nombre"))
+    Insistir { [IO.File]::Move("$desde\$nombre", "$hasta\$nombre") }
     Quitar-CarpetasVacias $desde $nombre
 }
 
@@ -403,6 +412,182 @@ function Quitar-DelPath([string]$ruta) {
     Guardar-Path (@((Leer-Path).Split(';') | Where-Object { $_ -ne $ruta }) -join ';')
 }
 
+# El menú Inicio de todos los usuarios.
+function Ruta-DelAcceso {
+    # Aunque no exista: ahí no hay ningún acceso que borrar, y no tiene que frenar la desinstalación.
+    $carpeta = [Environment]::GetFolderPath('CommonPrograms', 'DoNotVerify')
+    if (-not $carpeta) { throw 'Windows no dice dónde está el menú Inicio.' }
+    "$carpeta\PCMonitor.lnk"
+}
+
+# La forma en que Windows guarda una ruta en los accesos. No está documentada, así que la arma él.
+# No se usa `Add-Type`, que compila en la carpeta temporal del usuario, ni COM, que busca sus
+# componentes en el registro: ahí otro programa podría dejar código suyo.
+function Ruta-ParaWindows([string]$ruta) {
+    $ensamblado = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly((New-Object Reflection.AssemblyName 'pcmonitor'), 'Run')
+    $tipo = $ensamblado.DefineDynamicModule('pcmonitor').DefineType('Shell', 'Public')
+    foreach ($funcion in @('ILCreateFromPathW', [IntPtr], [string]), @('ILGetSize', [uint32], [IntPtr]), @('ILFree', [void], [IntPtr])) {
+        $metodo = $tipo.DefinePInvokeMethod($funcion[0], "$([Environment]::SystemDirectory)\shell32.dll", 'Public, Static, PinvokeImpl',
+            'Standard', $funcion[1], [Type[]]@($funcion[2]), 'Winapi', 'Unicode')
+        $metodo.SetImplementationFlags('PreserveSig')
+    }
+    $shell = $tipo.CreateType()
+    $lista = $shell::ILCreateFromPathW($ruta)
+    if ($lista -eq [IntPtr]::Zero) { throw "Windows no encuentra $ruta." }
+    try {
+        $bytes = New-Object byte[] ([int]$shell::ILGetSize($lista))
+        [Runtime.InteropServices.Marshal]::Copy($lista, $bytes, 0, $bytes.Length)
+    }
+    finally { $shell::ILFree($lista) }
+    , $bytes
+}
+
+# Lo que identifica a un acceso de Windows.
+$firmaDelAcceso = ([guid]'00021401-0000-0000-C000-000000000046').ToByteArray()
+
+# El contenido del acceso, con el formato que publica Microsoft: [MS-SHLLINK].
+function Armar-Acceso([string]$ejecutable) {
+    $unicode = [Text.Encoding]::Unicode
+    $flujo = New-Object IO.MemoryStream
+    $salida = New-Object IO.BinaryWriter $flujo
+
+    # Encabezado. Las opciones dicen qué partes siguen, más dos: `RunAsUser` pide administrador y
+    # `ForceNoLinkTrack` evita que Windows busque el ejecutable en otro lado si no lo encuentra.
+    $partes = 0x1 -bor 0x2 -bor 0x10 -bor 0x20 -bor 0x40 -bor 0x80
+    $salida.Write([int]0x4C)
+    $salida.Write($firmaDelAcceso)
+    $salida.Write([int]($partes -bor 0x2000 -bor 0x40000))
+    # Un archivo común, sin fechas ni tamaño, con el primer ícono.
+    $salida.Write([int]0x20)
+    $salida.Write((New-Object byte[] 32))
+    # Maximizada, y sin atajo de teclado.
+    $salida.Write([int]3)
+    $salida.Write((New-Object byte[] 12))
+
+    # El destino, como lo usa Windows.
+    [byte[]]$lista = Ruta-ParaWindows $ejecutable
+    $salida.Write([uint16]$lista.Length)
+    $salida.Write($lista)
+
+    # El destino, como lo lee `Destino-DelAcceso`: dónde empieza cada parte y después las partes,
+    # que son el disco, la ruta sin acentos y la ruta completa.
+    # La completa tiene que empezar en una posición par: si no, Windows la descarta al guardar.
+    $sinAcentos = [Text.Encoding]::ASCII.GetBytes("$ejecutable`0$(if ($ejecutable.Length % 2 -eq 0) { "`0" })")
+    $completa = $unicode.GetBytes("$ejecutable`0")
+    $encabezado = 0x24
+    $disco = 17
+    $inicioSinAcentos = $encabezado + $disco
+    $inicioCompleta = $inicioSinAcentos + $sinAcentos.Length + 1
+    $fin = $inicioCompleta + $completa.Length
+    # El 1 dice que está en un disco de esta PC. `$inicioCompleta - 1` y `$fin` son textos vacíos.
+    foreach ($numero in ($fin + 2), $encabezado, 1, $encabezado, $inicioSinAcentos, 0, ($inicioCompleta - 1), $inicioCompleta, $fin) {
+        $salida.Write([int]$numero)
+    }
+    # El disco: tamaño, tipo (3 es fijo), número de serie y nombre, que está vacío.
+    foreach ($numero in $disco, 3, 0, 16) { $salida.Write([int]$numero) }
+    $salida.Write([byte]0)
+    $salida.Write($sinAcentos)
+    $salida.Write([byte]0)
+    $salida.Write($completa)
+    $salida.Write([uint16]0)
+
+    # La carpeta de trabajo, los argumentos y el ícono. Con `--elevada`, la app sabe que Windows ya
+    # pidió el permiso y que tiene que esperar Enter si falla.
+    foreach ($texto in [IO.Path]::GetDirectoryName($ejecutable), '--elevada', $ejecutable) {
+        $salida.Write([uint16]$texto.Length)
+        $salida.Write($unicode.GetBytes($texto))
+    }
+    $salida.Write([int]0)
+    , $flujo.ToArray()
+}
+
+# A dónde apunta. Vacío si no es un acceso o no apunta a un archivo de esta PC.
+function Destino-DelAcceso([byte[]]$bytes) {
+    function Numero([int]$desde) { [BitConverter]::ToInt32($bytes, $desde) }
+    function Texto([int]$desde, [Text.Encoding]$codificacion) {
+        $texto = $codificacion.GetString($bytes, $desde, $bytes.Length - $desde)
+        $texto.Substring(0, $texto.IndexOf([char]0))
+    }
+    try {
+        if ((Numero 0) -ne 0x4C -or [BitConverter]::ToString($bytes, 4, 16) -ne [BitConverter]::ToString($firmaDelAcceso)) { return }
+        $partes = Numero 20
+        if (-not ($partes -band 0x2)) { return }
+        $datos = 0x4C
+        if ($partes -band 0x1) { $datos += 2 + [BitConverter]::ToUInt16($bytes, $datos) }
+        if (-not ((Numero ($datos + 8)) -band 1)) { return }
+        # La ruta viene en dos partes. En Unicode, solo si Windows lo necesitó.
+        if ((Numero ($datos + 4)) -ge 0x24) { $lugares = 28, 32; $codificacion = [Text.Encoding]::Unicode }
+        else { $lugares = 16, 24; $codificacion = [Text.Encoding]::GetEncoding(0) }
+        -join ($lugares | ForEach-Object { Texto ($datos + (Numero ($datos + $_))) $codificacion })
+    }
+    # Le falta algo: no es un acceso.
+    catch { }
+}
+
+# 'falta', 'propio' o 'ajeno'. Es propio si apunta al ejecutable instalado.
+function Estado-DelAcceso([string]$ruta, [string]$ejecutable) {
+    # No sigue enlaces.
+    try { $atributos = [IO.File]::GetAttributes($ruta) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return 'falta' }
+    if ($atributos -band [IO.FileAttributes]'Directory, ReparsePoint') { return 'ajeno' }
+    # Un acceso pesa unos pocos KB.
+    if ((New-Object IO.FileInfo $ruta).Length -gt 1MB) { return 'ajeno' }
+    if ((Destino-DelAcceso ([IO.File]::ReadAllBytes($ruta))) -eq $ejecutable) { 'propio' } else { 'ajeno' }
+}
+
+function Avisar-AccesoAjeno([string]$ruta) {
+    Write-Host "$ruta no es de esta app. No se tocó." -ForegroundColor Yellow
+}
+
+# Crea el acceso o lo corrige. Si no puede, avisa: la app ya quedó instalada. Devuelve si está.
+function Poner-Acceso([string]$destino) {
+    try {
+        $ejecutable = "$destino\pcmonitor.exe"
+        $ruta = Ruta-DelAcceso
+        $estadoActual = Estado-DelAcceso $ruta $ejecutable
+        if ($estadoActual -eq 'ajeno') {
+            Avisar-AccesoAjeno $ruta
+            Write-Host 'Si querés el de pcmonitor, movelo a otro lado y volvé a correr el script.'
+            return $false
+        }
+        # Se escribe con un nombre que nadie puede haber ocupado antes. Cambiarle el nombre no sigue
+        # enlaces ni escribe en el archivo que ya estaba.
+        $temporal = "$ruta.$([guid]::NewGuid().ToString('N'))"
+        try {
+            $contenido = Armar-Acceso $ejecutable
+            $archivo = [IO.File]::Open($temporal, [IO.FileMode]::CreateNew)
+            try { $archivo.Write($contenido, 0, $contenido.Length) } finally { $archivo.Dispose() }
+            if ($estadoActual -eq 'propio') {
+                # Si es de solo lectura, Windows no deja cambiarlo.
+                [IO.File]::SetAttributes($ruta, 'Normal')
+                Insistir { [IO.File]::Replace($temporal, $ruta, [NullString]::Value) }
+            }
+            else { Insistir { [IO.File]::Move($temporal, $ruta) } }
+        }
+        # Si no se puede, importa más el error de antes.
+        finally { try { [IO.File]::Delete($temporal) } catch { } }
+        $true
+    }
+    catch {
+        Write-Host "No se pudo crear el acceso del menú Inicio. $($_.Exception.GetBaseException().Message) Para intentarlo de nuevo, volvé a correr el script." -ForegroundColor Yellow
+        $false
+    }
+}
+
+function Quitar-Acceso([string]$destino) {
+    try {
+        $ruta = Ruta-DelAcceso
+        switch (Estado-DelAcceso $ruta "$destino\pcmonitor.exe") {
+            'propio' {
+                [IO.File]::SetAttributes($ruta, 'Normal')
+                Insistir { [IO.File]::Delete($ruta) }
+            }
+            'ajeno' { Avisar-AccesoAjeno $ruta }
+        }
+    }
+    catch { throw "No se pudo borrar el acceso del menú Inicio $ruta. $($_.Exception.GetBaseException().Message) Volvé a correr el script para terminar." }
+}
+
 function Buscar-Instalada {
     foreach ($entrada in (Leer-Path).Split(';')) {
         if ($entrada -notlike '?:*\pcmonitor') { continue }
@@ -483,7 +668,9 @@ function Instalar {
         Actualizar (Bajar-Paquete) $destino
     }
     else { Instalar-DeCero (Bajar-Paquete) $destino }
-    Write-Host "Listo: pcmonitor quedó en $destino. Abrí una terminal nueva y escribí pcmonitor."
+    # Recién ahora: si algo falló antes, no queda un acceso que no abre nada.
+    $comoAbrirla = if (Poner-Acceso $destino) { 'Buscá PCMonitor en el menú Inicio, o abrí' } else { 'Abrí' }
+    Write-Host "Listo: pcmonitor quedó en $destino. $comoAbrirla una terminal nueva y escribí pcmonitor."
     Avisar-SiFaltaPawnIO
 }
 
@@ -500,7 +687,8 @@ function Desinstalar {
     }
     try { Borrar-LoInstalado $destino }
     catch { throw "$($_.Exception.GetBaseException().Message) Cerrá lo que esté usando esa carpeta y volvé a correr el script para terminar." }
-    # Antes que la carpeta: el PATH nunca apunta a un nombre libre.
+    # Antes que la carpeta: ni el acceso ni el PATH apuntan nunca a un nombre libre.
+    Quitar-Acceso $destino
     Quitar-DelPath $destino
     [IO.File]::Delete("$destino\$archivoDeLista")
     Write-Host 'Listo: pcmonitor se desinstaló.'
