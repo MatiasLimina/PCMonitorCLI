@@ -938,6 +938,7 @@ Start-Sleep 90
                     # El acceso de otro programa, que dejó un administrador.
                     Set-Content "$escritorio\Otro.lnk" 'de otro programa'
                     icacls "$escritorio\Otro.lnk" /setowner '*S-1-5-32-544' | Out-Null
+                    Comprobar ((Get-Acl "$escritorio\Otro.lnk").Sddl.StartsWith('O:BA')) 'es de los administradores'
                 }
                 $proceso = Dejar-Corriendo $comando
                 try {

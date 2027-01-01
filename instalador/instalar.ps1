@@ -666,8 +666,9 @@ function Abrir-Escritorio([string]$carpeta) {
     $abierta.Dispose()
 }
 
-# Si tiene los permisos con los que lo crea este script. Un usuario común no puede imitarlos ni darle a
-# otro archivo esos permisos. Sirve cuando alguien lo tiene retenido y no se puede ver a dónde apunta.
+# Si tiene los permisos con los que lo crea este script. Sirve cuando alguien lo tiene retenido y no se
+# puede ver a dónde apunta. Solo los puede imitar quien ya tenga control total sobre un archivo de los
+# administradores; en ese caso, la desinstalación se detiene hasta que lo suelte.
 function Parece-ElDelEscritorio([string]$ruta) {
     # Antes que los permisos, porque `Get-Acl` sigue los enlaces.
     if ([IO.File]::GetAttributes($ruta) -band [IO.FileAttributes]'Directory, ReparsePoint') { return $false }
