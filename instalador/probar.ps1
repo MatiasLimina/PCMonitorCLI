@@ -865,6 +865,11 @@ exit `$LASTEXITCODE
         }
         function Devolver-Escritorio {
             if (-not (Test-Path "$escritorio-real")) { return }
+            if ((Get-ChildItem C:\Users\Public -Force | Where-Object FullName -EQ $escritorio) -and -not (Get-Item $escritorio -Force -ErrorAction Ignore).LinkType) {
+                # Puede no dejar entrar a los administradores.
+                takeown /f $escritorio | Out-Null
+                icacls $escritorio /grant '*S-1-5-32-544:F' | Out-Null
+            }
             if ([IO.File]::Exists($escritorio)) { [IO.File]::Delete($escritorio) }
             elseif (Get-Item $escritorio -Force -ErrorAction Ignore) { [IO.Directory]::Delete($escritorio) }
             Mover-Carpeta "$escritorio-real" $escritorio
@@ -964,13 +969,19 @@ Start-Sleep 90
         finally { Devolver-Escritorio }
     }
 
+    # Hace que Windows diga que esa carpeta está donde no hay nada. Moverla falla a veces, porque la usa.
+    function Sin-Carpeta([string]$nombre, [scriptblock]$accion) {
+        $carpetas = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+        $antes = (Get-Item $carpetas).GetValue($nombre, $null, 'DoNotExpandEnvironmentNames')
+        Set-ItemProperty $carpetas $nombre 'C:\no-existe\carpeta' -Type ExpandString
+        try { & $accion } finally { Set-ItemProperty $carpetas $nombre $antes -Type ExpandString }
+    }
+
     Caso 'Sin la carpeta del escritorio, instala y desinstala igual' {
-        Mover-Carpeta $escritorio "$escritorio-real"
-        try {
-            $instalada = Instalar '', 's'
-            $desinstalada = Instalar -desinstalar
+        Sin-Carpeta 'Common Desktop' {
+            $script:instalada = Instalar '', 's'
+            $script:desinstalada = Instalar -desinstalar
         }
-        finally { Mover-Carpeta "$escritorio-real" $escritorio }
         Comprobar ($instalada.codigo -eq 0 -and $instalada.texto.Contains('No se pudo crear el acceso del escritorio')) 'instala y avisa'
         Comprobar-Desinstalada $desinstalada $enProgramFiles
     }
@@ -985,12 +996,10 @@ Start-Sleep 90
     }
 
     Caso 'Sin la carpeta del menú Inicio, instala y desinstala igual' {
-        Mover-Carpeta $menuInicio "$base\menu-inicio"
-        try {
-            $instalada = Instalar
-            $desinstalada = Instalar -desinstalar
+        Sin-Carpeta 'Common Programs' {
+            $script:instalada = Instalar
+            $script:desinstalada = Instalar -desinstalar
         }
-        finally { Mover-Carpeta "$base\menu-inicio" $menuInicio }
         Comprobar ($instalada.codigo -eq 0 -and $instalada.texto.Contains('No se pudo crear el acceso')) 'instala y avisa'
         Comprobar-Desinstalada $desinstalada $enProgramFiles
     }
